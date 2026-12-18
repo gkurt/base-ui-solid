@@ -1,4 +1,4 @@
-import { $PROXY } from 'solid-js';
+import { $PROXY, untrack } from 'solid-js';
 
 /**
  * A source can be a props object (possibly a Solid props proxy with getters)
@@ -49,17 +49,29 @@ export function mergeProps<T = Record<string, any>>(...sources: PropsSource[]): 
   const getValue = (key: string | symbol): any => {
     if (key === $PROXY) return proxy;
     if (typeof key === 'symbol') return undefined;
-    const resolved = sources.map(resolve).filter(Boolean) as Record<string, any>[];
     if (key === 'ref') {
-      const refs = resolved.filter((s) => 'ref' in s).map((s) => s.ref).filter((r) => typeof r === 'function');
-      if (refs.length === 0) return undefined;
-      if (refs.length === 1) return refs[0];
-      return (el: Element) => refs.forEach((r) => r(el));
+      // Refs are read inside Solid's spread effect too; resolve untracked so they run once.
+      return untrack(() => {
+        const refs = sources
+          .map(resolve)
+          .filter((s): s is Record<string, any> => !!s && typeof s.ref === 'function')
+          .map((s) => s.ref);
+        if (refs.length === 0) return undefined;
+        if (refs.length === 1) return refs[0];
+        return (el: Element) => refs.forEach((r) => r(el));
+      });
     }
     if (key === 'children') {
-      for (let i = resolved.length - 1; i >= 0; i--) if ('children' in resolved[i]) return resolved[i].children;
+      // Resolve function sources untracked: Solid reads `children` inside the spread's
+      // insert effect, and tracking state there would recreate children on every change.
+      for (let i = sources.length - 1; i >= 0; i--) {
+        const src = sources[i];
+        const r = typeof src === 'function' ? untrack(() => resolve(src)) : resolve(src);
+        if (r && 'children' in r) return r.children;
+      }
       return undefined;
     }
+    const resolved = sources.map(resolve).filter(Boolean) as Record<string, any>[];
     if (key === 'class') {
       const parts = resolved.map((s) => s.class).filter((c) => typeof c === 'string' && c.length > 0);
       return parts.length ? parts.join(' ') : undefined;

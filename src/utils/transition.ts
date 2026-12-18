@@ -2,10 +2,32 @@ import { createEffect, createSignal, on, onCleanup, type Accessor } from 'solid-
 
 export type TransitionStatus = 'starting' | 'ending' | 'idle' | undefined;
 
+/**
+ * Next animation frame, with a timeout fallback: rAF is paused in background tabs/hidden
+ * webviews, which would otherwise leave popups stuck in their starting/ending state.
+ */
+export function nextFrame(cb: () => void): () => void {
+  let done = false;
+  const run = () => {
+    if (done) return;
+    done = true;
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    cb();
+  };
+  const frame = requestAnimationFrame(run);
+  const timer = setTimeout(run, 50);
+  return () => {
+    done = true;
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
 /** Waits for all CSS animations/transitions on `el` to finish (immediately when unsupported). */
 export function onAnimationsFinished(el: HTMLElement | undefined | null, cb: () => void) {
   let cancelled = false;
-  const frame = requestAnimationFrame(() => {
+  const cancelFrame = nextFrame(() => {
     if (cancelled) return;
     const animations = el && typeof el.getAnimations === 'function' ? el.getAnimations() : [];
     if (animations.length === 0) return cb();
@@ -15,7 +37,7 @@ export function onAnimationsFinished(el: HTMLElement | undefined | null, cb: () 
   });
   return () => {
     cancelled = true;
-    cancelAnimationFrame(frame);
+    cancelFrame();
   };
 }
 
@@ -35,11 +57,9 @@ export function createTransitionStatus(open: Accessor<boolean>, element: Accesso
       if (isOpen) {
         setMounted(true);
         setStatus('starting');
-        const f1 = requestAnimationFrame(() => {
-          const f2 = requestAnimationFrame(() => setStatus('idle'));
-          cancel = () => cancelAnimationFrame(f2);
+        cancel = nextFrame(() => {
+          cancel = nextFrame(() => setStatus('idle'));
         });
-        cancel = () => cancelAnimationFrame(f1);
       } else if (mounted()) {
         setStatus('ending');
         cancel = onAnimationsFinished(element(), () => {

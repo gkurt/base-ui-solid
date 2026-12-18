@@ -200,8 +200,10 @@ function CollapsiblePanel(props: CollapsiblePanelProps) {
           get id() {
             return ctx.panelId();
           },
-          get hidden() {
-            return panel.hidden();
+          // `attr:` so Solid sets the attribute; the `hidden` property would coerce 'until-found' to true.
+          get 'attr:hidden'() {
+            const h = panel.hidden();
+            return h === true ? '' : h;
           },
           get style() {
             return panel.style();

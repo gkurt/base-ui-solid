@@ -76,3 +76,52 @@ describe('core render/merge semantics', () => {
     expect(getByRole('button')).toHaveAttribute('data-panel-open');
   });
 });
+
+describe('Switch inside a label', () => {
+  it('toggles exactly once per click on the switch or the label text', () => {
+    const onChange = vi.fn();
+    const { getByRole, getByText } = render(() => (
+      <label>
+        <Switch.Root onCheckedChange={onChange} />
+        Notifications
+      </label>
+    ));
+    fireEvent.click(getByRole('switch'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(getByText('Notifications'));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  });
+});
+
+describe('children stability', () => {
+  it('does not recreate children when component state changes', () => {
+    let created = 0;
+    const Child = () => {
+      created++;
+      return <span>child</span>;
+    };
+    const { getByRole } = render(() => (
+      <Toggle>
+        <Child />
+      </Toggle>
+    ));
+    fireEvent.click(getByRole('button'));
+    fireEvent.click(getByRole('button'));
+    expect(created).toBe(1);
+  });
+});
+
+describe('Switch.Thumb', () => {
+  it('receives state attributes from the root', () => {
+    const { getByRole, getByTestId } = render(() => (
+      <Switch.Root>
+        <Switch.Thumb data-testid="thumb" />
+      </Switch.Root>
+    ));
+    expect(getByTestId('thumb')).toHaveAttribute('data-unchecked');
+    fireEvent.click(getByRole('switch'));
+    expect(getByTestId('thumb')).toHaveAttribute('data-checked');
+  });
+});

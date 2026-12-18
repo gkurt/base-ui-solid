@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, type Accessor } from 'solid-js';
+import { createSignal, getOwner, onCleanup, type Accessor } from 'solid-js';
 import type { Orientation } from './types';
 import type { TextDirection } from './misc';
 
@@ -22,16 +22,22 @@ const defaultDisabled = (el: HTMLElement) =>
  * Items register their element; order follows the DOM.
  */
 export function createComposite(options: CompositeOptions) {
-  const [elements, setElements] = createSignal<HTMLElement[]>([]);
+  const [registered, setRegistered] = createSignal<HTMLElement[]>([]);
   const [highlightedIndex, setHighlightedIndex] = createSignal(0);
   const isDisabled = options.isDisabled ?? defaultDisabled;
 
   const sort = (list: HTMLElement[]) =>
     [...list].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 
+  // Sorted on read: refs fire before nodes are inserted, so DOM order is only known later.
+  // `version` is bumped after mount so readers (e.g. tabIndex getters) re-sort with real positions.
+  const [version, setVersion] = createSignal(0);
+  const elements = () => (version(), sort(registered()));
+
   const register = (el: HTMLElement) => {
-    setElements((prev) => sort([...prev, el]));
-    onCleanup(() => setElements((prev) => prev.filter((e) => e !== el)));
+    setRegistered((prev) => (prev.includes(el) ? prev : [...prev, el]));
+    queueMicrotask(() => setVersion((v) => v + 1));
+    if (getOwner()) onCleanup(() => setRegistered((prev) => prev.filter((e) => e !== el)));
   };
 
   const indexOf = (el: HTMLElement | undefined) => (el ? elements().indexOf(el) : -1);

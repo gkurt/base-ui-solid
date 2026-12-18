@@ -1,0 +1,15 @@
+.switch { position: relative; display: inline-flex; width: 40px; height: 22px; border-radius: 999px; background: #d4d4d8; padding: 2px; cursor: pointer; transition: background .15s; }
+.switch[data-checked] { background: var(--accent); }
+.switch[data-disabled] { opacity: .5; cursor: not-allowed; }
+.switch-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: transform .15s; }
+.switch-thumb[data-checked] { transform: translateX(18px); }
+.toggle[data-pressed] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.sep { background: var(--border); }
+.sep[data-orientation='horizontal'] { height: 1px; width: 100%; }
+.sep[data-orientation='vertical'] { width: 1px; align-self: stretch; }
+.collapsible { width: 320px; }
+.collapsible-panel { overflow: hidden; height: var(--collapsible-panel-height); transition: height .2s ease; }
+.collapsible-panel[data-starting-style], .collapsible-panel[data-ending-style] { height: 0; }
+.collapsible-panel > div { padding: 12px 0; color: var(--muted); }
+.trigger-icon { display: inline-block; transition: transform .2s; }
+[data-panel-open] .trigger-icon { transform: rotate(90deg); }

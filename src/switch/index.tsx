@@ -65,17 +65,20 @@ function SwitchRoot(props: SwitchRootProps) {
     },
   };
 
-  const toggle = (event: Event) => {
-    if (disabled() || props.readOnly) return;
-    const next = !checked();
+  /** Applies a change coming from the hidden input (the single source of user changes). */
+  const commit = (next: boolean, event: Event) => {
     const details = createChangeEventDetails(REASONS.none, event);
     props.onCheckedChange?.(next, details);
-    if (details.isCanceled) return;
-    setChecked(next);
-    field?.markDirty(next);
+    if (!details.isCanceled) {
+      setChecked(next);
+      field?.markDirty(next);
+    }
+    // Re-sync the native input with the (possibly controlled or canceled) state.
+    if (input) input.checked = checked();
   };
 
-  const root = renderElement({
+  // Lazy so children (e.g. Switch.Thumb) are created inside the context provider below.
+  const root = () => renderElement({
     tag: 'span',
     props,
     state,
@@ -106,7 +109,13 @@ function SwitchRoot(props: SwitchRootProps) {
         get 'aria-describedby'() {
           return field?.describedBy();
         },
-        onClick: toggle,
+        onClick(event: MouseEvent) {
+          if (disabled() || props.readOnly) return;
+          // Like Base UI: cancel the click's default (so a wrapping <label> doesn't also
+          // activate the input) and forward it to the hidden input, which owns the change.
+          event.preventDefault();
+          input?.click();
+        },
         onBlur: () => field?.markTouched(),
         onFocus: () => field?.setFocused(true),
         onFocusOut: () => field?.setFocused(false),
@@ -116,7 +125,7 @@ function SwitchRoot(props: SwitchRootProps) {
 
   return (
     <SwitchContext.Provider value={state}>
-      {root}
+      {root()}
       <input
         ref={(el) => {
           input = el;
@@ -132,11 +141,12 @@ function SwitchRoot(props: SwitchRootProps) {
         name={props.name ?? field?.name()}
         value={props.value ?? 'on'}
         form={props.form}
-        onChange={(e) => {
-          // Keep the hidden input in sync if something toggles it (e.g. a wrapping <label>).
-          if (e.currentTarget.checked !== checked()) toggle(e);
-          if (input) input.checked = checked();
+        onClick={(e) => {
+          // The forwarded click must not bubble: ancestors already saw the original one.
+          e.stopPropagation();
+          if (props.readOnly) e.preventDefault();
         }}
+        onChange={(e) => commit(e.currentTarget.checked, e)}
       />
     </SwitchContext.Provider>
   );
