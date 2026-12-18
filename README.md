@@ -58,7 +58,12 @@ Each component directory lists its own skipped features in its tests or code com
   - `src/menu/shared.tsx`, used by Menu, Select and Tooltip. Its list navigation and typeahead live here too.
 - `playground/`: Vite app. Each `demos/*.tsx` file default-exports `{ title, render }[]`.
 
+## Upstream
+
+Ported from Base UI at `37df60d` (2026-12-18). The porting rules are in `AGENTS.md`: mirror upstream structure, and port shared modules before components.
+
 ## Known follow-ups
 
-- The two overlay stacks (`popover/shared` and `menu/shared`) grew independently and should be merged into one popup store in `utils`.
+- Restructure into upstream's layout: `src/base-utils`, `src/internals` and `src/utils/popups`, with per-part component folders (mapping in `AGENTS.md`).
+- Replace `popover/shared.tsx` and `menu/shared.tsx` with a port of upstream's popup store (`utils/popups/store.ts`, `popupRoot.tsx`, `popupStoreUtils.ts`), plus per-component stores (`DialogStore`, `PopoverStore`, `MenuStore`, `TooltipStore`, `PreviewCardStore`, `ValuePopupStore`).
 - `stableChildren` / `withResolvedChildren` were workarounds for the children-recreation bug, which is now fixed in `mergeProps`. They can be removed.
