@@ -3,7 +3,8 @@
 // Solid: `React.RefObject<T>` becomes `{ current: T }` and `React.HTMLProps` the port's `HTMLProps`.
 // Upstream takes `UseFloatingOptions`/`UseFloatingReturn` from `@floating-ui/react-dom`, which has no
 // Solid build. `UsePositionOptions`/`UsePositionFloatingReturn` below restate the parts of those
-// types that Base UI uses, on top of `@floating-ui/dom`, for the port of `positioning/useFloating`.
+// types that Base UI uses, on top of `@floating-ui/dom`, for `positioning/floatingUIReactDOM.ts`
+// (the port of react-dom's `useFloating`).
 import type {
   ComputePositionConfig,
   ComputePositionReturn,
@@ -26,8 +27,17 @@ type Prettify<T> = {
 /**
  * Solid-only: the options of `@floating-ui/react-dom`'s `useFloating` (see the file header).
  */
-type UsePositionOptions = Prettify<
+export type UsePositionOptions = Prettify<
   Partial<ComputePositionConfig> & {
+    /**
+     * Object of external elements as an alternative to the `refs` object setters.
+     */
+    elements?:
+      | {
+          reference?: ReferenceType | null | undefined;
+          floating?: HTMLElement | null | undefined;
+        }
+      | undefined;
     /**
      * Whether the floating element is open, so the position is only computed while it is.
      */
@@ -48,7 +58,7 @@ type UsePositionOptions = Prettify<
 /**
  * Solid-only: the return value of `@floating-ui/react-dom`'s `useFloating` (see the file header).
  */
-type UsePositionFloatingReturn<RT extends ReferenceType = ReferenceType> = Prettify<
+export type UsePositionFloatingReturn<RT extends ReferenceType = ReferenceType> = Prettify<
   ComputePositionReturn & {
     /**
      * Whether the position has been computed since the floating element opened.

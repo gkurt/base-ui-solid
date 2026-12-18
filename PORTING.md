@@ -72,6 +72,12 @@ A React component body runs on every render. A Solid component body runs once. S
 - ARIA booleans are strings (`aria-selected={'true'}`): Solid 2 renders `true` as `""`.
 - A hook whose store can change upstream (a detached trigger moving from its handle's store to the Root's) accepts `S | Accessor<S>`; hooks whose store is fixed take it plain.
 - Upstream's `enabled ? {...} : {}` / `undefined`-while-disabled prop returns become `createLiveProps`.
+- `@floating-ui/react-dom` imports become `@floating-ui/dom` (same middleware and types; `port-verbatim.py` rewrites them). Its `useFloating` hook is ported in `utils/popups/positioning/floatingUIReactDOM.ts`. Middleware `deps` arguments are dropped; the middleware array is a memo.
+- Remounting with `key={k}` becomes `<Show when={k()} keyed>{(_k) => ...}</Show>`, reading children through a getter inside. `Show` function children must declare a parameter.
+- Hook results that upstream callers destructure return accessors for their reactive fields; otherwise use getters.
+- A component's `ref` stays in its element props; an upstream `forwardedRef` option becomes optional.
+- Refs whose `null` call matters (e.g. `arrowRef`) take `null` explicitly, and the component calls them from `onCleanup`.
+- jsdom positioning tests stub `documentElement.clientWidth/clientHeight`, element `offsetWidth/offsetHeight` and the anchor's `getBoundingClientRect` (Floating UI measures the floating element from CSS).
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).

@@ -23,13 +23,15 @@ def main() -> None:
     root, paths = sys.argv[1], sys.argv[2:]
     for path in paths:
         source = open(os.path.join(root, 'packages', path), encoding='utf8').read()
-        if re.search(r"from ['\"]react['\"]|from ['\"]react-dom|\bReact\.", source):
+        if re.search(r"from ['\"]react['\"]|from ['\"]react-dom['\"]|\bReact\.|\buse(Floating|FloatingRootContext)\(", source):
             raise SystemExit(f'{path} imports React: translate it by hand')
         target = target_of(path)
         os.makedirs(os.path.dirname(target), exist_ok=True)
 
         source = re.sub(r"(['\"])@base-ui/utils/([^'\"]+)(['\"])", lambda m: f"{m.group(1)}{rewrite_path(m.group(2), target)}{m.group(3)}", source)
         source = source.replace("'use client';\n", '')
+        # @floating-ui/dom exports the same middleware and types as @floating-ui/react-dom.
+        source = re.sub(r"(['\"])@floating-ui/react-dom(['\"])", r"\1@floating-ui/dom\2", source)
         with open(target, 'w', encoding='utf8', newline='\n') as out:
             out.write(f'// Port of packages/{path} (verbatim)\n{source}')
         print(f'{path} -> {target}')

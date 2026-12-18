@@ -1,0 +1,166 @@
+// Port of packages/react/src/utils/popups/positioning/useFloating.ts
+//
+// Solid: runs once. `options` is read lazily (pass getters for values that change), and the result's
+// values that upstream recomputes on every render are getters: `x`, `y`, `placement`, `strategy`,
+// `middlewareData`, `isPositioned`, `floatingStyles`, and `elements.*`. `refs`, `update` and
+// `context` are stable objects, and `context` reads through to the same getters.
+// `@floating-ui/react-dom`'s `useFloating` is ported in `./floatingUIReactDOM`.
+import { createEffect, merge, untrack } from 'solid-js';
+import { useFloating as usePosition } from './floatingUIReactDOM';
+import type { VirtualElement } from '@floating-ui/dom';
+import { isElement } from '@floating-ui/utils/dom';
+import { signal } from '../../../base-utils/signal';
+import type {
+  PopupPositioningContext,
+  PopupInteractionStore,
+  ReferenceType,
+  UseFloatingOptions,
+  UseFloatingReturn,
+} from '../types';
+
+/**
+ * Provides data to position a floating element and context to add interactions.
+ * The caller supplies the root store, which owns the reference and floating elements.
+ * @see https://floating-ui.com/docs/useFloating
+ */
+export function useBaseUIFloating(
+  options: UseFloatingOptions & { rootStore: PopupInteractionStore },
+): UseFloatingReturn {
+  const store = untrack(() => options.rootStore);
+
+  const anchor = store.useState('anchor');
+  const positionerElement = store.useState('positionerElement');
+  const anchorElement = store.useState('anchorElement');
+  const open = store.useState('open');
+
+  const [positionerAnchor, setPositionerAnchor] = signal<ReferenceType | null>(null);
+
+  const tree = store.useState('popupTree');
+  const popupNodeId = store.useState('popupNodeId');
+
+  const storeElements = {
+    get reference() {
+      return anchor();
+    },
+    get floating() {
+      return positionerElement();
+    },
+  };
+
+  const position = usePosition(
+    merge(options, {
+      get elements() {
+        const reference = positionerAnchor();
+        return {
+          ...storeElements,
+          ...(reference && { reference }),
+        };
+      },
+    }),
+  );
+
+  const setPositionReference = (node: ReferenceType | null) => {
+    const computedPositionReference = isElement(node)
+      ? ({
+          getBoundingClientRect: () => node.getBoundingClientRect(),
+          getClientRects: () => node.getClientRects(),
+          contextElement: node,
+        } satisfies VirtualElement)
+      : node;
+    // Keep the Positioner's anchor in state when the store also has an anchor, so the store's
+    // doesn't replace it on future renders.
+    setPositionerAnchor(() => computedPositionReference);
+    position.refs.setReference(computedPositionReference);
+  };
+
+  const refs = {
+    ...position.refs,
+    setPositionReference,
+  };
+
+  const elements = {
+    get reference() {
+      return position.elements.reference;
+    },
+    get floating() {
+      return position.elements.floating;
+    },
+    get domReference() {
+      return anchorElement();
+    },
+  };
+
+  // Solid: upstream spreads `position`; its values are getters here, so the context reads through.
+  const context: PopupPositioningContext = {
+    get x() {
+      return position.x;
+    },
+    get y() {
+      return position.y;
+    },
+    get strategy() {
+      return position.strategy;
+    },
+    get placement() {
+      return position.placement;
+    },
+    get middlewareData() {
+      return position.middlewareData;
+    },
+    get isPositioned() {
+      return position.isPositioned;
+    },
+    get floatingStyles() {
+      return position.floatingStyles;
+    },
+    update: position.update,
+    get open() {
+      return open();
+    },
+    refs,
+    elements,
+    rootStore: store,
+  };
+
+  // Solid: upstream assigns the context after every render. The context is a stable object that
+  // reads the latest values, so it is assigned again only when the tree node it belongs to changes.
+  createEffect(
+    () => ({ popupTree: tree(), nodeId: popupNodeId() }),
+    ({ popupTree, nodeId }) => {
+      store.context.positioning = context;
+
+      const node = popupTree?.getNode(nodeId);
+      if (node) {
+        node.context = context;
+      }
+    },
+  );
+
+  return {
+    get x() {
+      return position.x;
+    },
+    get y() {
+      return position.y;
+    },
+    get strategy() {
+      return position.strategy;
+    },
+    get placement() {
+      return position.placement;
+    },
+    get middlewareData() {
+      return position.middlewareData;
+    },
+    get isPositioned() {
+      return position.isPositioned;
+    },
+    get floatingStyles() {
+      return position.floatingStyles;
+    },
+    update: position.update,
+    context,
+    refs,
+    elements,
+  } as UseFloatingReturn;
+}

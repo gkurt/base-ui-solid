@@ -1,0 +1,8 @@
+// Port of packages/react/src/utils/popups/positioning/adaptiveOriginConstants.ts (verbatim)
+// Self-contained stand-in for Floating UI's `Middleware` type. Referencing the real type in
+// store state makes `tsc` declaration emit reference `Platform`/`detectOverflow` from
+// `@floating-ui/core` internals, which fails as non-portable (TS2883) in consuming builds.
+export type AdaptiveOriginMiddleware = {
+  name: string;
+  fn: (...args: any[]) => any;
+};
