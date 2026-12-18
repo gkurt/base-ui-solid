@@ -12,7 +12,8 @@ import { REASONS } from '../../../internals/reasons';
 import { PopupTriggerMap } from '../popupTriggerMap';
 import { FloatingRootStore } from '../floating-root/FloatingRootStore';
 import { useClientPoint } from './useClientPoint';
-import { useTestFloating, useTestInteractions } from './testInteractions';
+import { useTestInteractions } from '../../../../test/useTestInteractions';
+import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
 type Coords = { x: number; y: number };
 

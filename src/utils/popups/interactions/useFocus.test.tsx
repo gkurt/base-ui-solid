@@ -11,7 +11,8 @@ import { REASONS } from '../../../internals/reasons';
 import type { FloatingRootStore } from '../floating-root/FloatingRootStore';
 import { useFocus } from './useFocus';
 import type { UseFocusProps } from './useFocus';
-import { useTestFloating, useTestInteractions } from './testInteractions';
+import { useTestInteractions } from '../../../../test/useTestInteractions';
+import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
 function App(props: UseFocusProps & { onStore?: (store: FloatingRootStore) => void }) {
   const [open, setOpen] = signal(false);

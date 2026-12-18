@@ -15,26 +15,9 @@ import { mergeProps } from '../../../merge-props';
 import { useFloatingRootStore } from '../floating-root/useFloatingRootStore';
 import { useListNavigation } from './useListNavigation';
 import type { UseListNavigationProps } from './useListNavigation';
+import { useTestInteractions } from '../../../../test/useTestInteractions';
+import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
-function useTestFloating(options: { open: () => boolean; onOpenChange: (open: boolean) => void }) {
-  const [reference, setReference] = signal<Element | null>(null);
-  const [floating, setFloating] = signal<HTMLElement | null>(null);
-  const store = useFloatingRootStore({
-    get open() {
-      return options.open();
-    },
-    onOpenChange: options.onOpenChange,
-    elements: {
-      get anchor() {
-        return reference();
-      },
-      get positionerElement() {
-        return floating();
-      },
-    },
-  });
-  return { store, setReference, setFloating };
-}
 
 /**
  * The floating element. Clears it from the store when it unmounts (Solid never calls a ref with

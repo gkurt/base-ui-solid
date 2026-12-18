@@ -13,7 +13,8 @@ import { REASONS } from '../../../internals/reasons';
 import type { FloatingRootStore } from '../floating-root/FloatingRootStore';
 import { useClick } from './useClick';
 import type { UseClickProps } from './useClick';
-import { useTestFloating, useTestInteractions } from './testInteractions';
+import { useTestInteractions } from '../../../../test/useTestInteractions';
+import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
 function App(
   props: UseClickProps & {

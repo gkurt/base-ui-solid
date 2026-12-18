@@ -18,29 +18,8 @@ import { useHoverPopupInteraction } from './useHoverPopupInteraction';
 import { getHoverIntent } from './hoverIntent';
 import { useHoverTriggerInteraction } from './useHoverTriggerInteraction';
 import type { UseHoverTriggerInteractionProps } from './useHoverTriggerInteraction';
+import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
-function useTestFloating(options: {
-  open: () => boolean;
-  onOpenChange: (open: boolean, details: BaseUIChangeEventDetails<string>) => void;
-}) {
-  const [reference, setReference] = signal<Element | null>(null);
-  const [floating, setFloating] = signal<HTMLElement | null>(null);
-  const store = useFloatingRootStore({
-    get open() {
-      return options.open();
-    },
-    onOpenChange: options.onOpenChange,
-    elements: {
-      get anchor() {
-        return reference();
-      },
-      get positionerElement() {
-        return floating();
-      },
-    },
-  });
-  return { store, setReference, setFloating };
-}
 
 /**
  * Renders the floating element and clears it from the store when it unmounts (Solid never calls a

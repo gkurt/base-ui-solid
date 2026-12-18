@@ -13,7 +13,7 @@ import { useFloatingRootStore } from '../floating-root/useFloatingRootStore';
 import { PopupTree, PopupTreeNode, usePopupParentNodeId, usePopupTree } from '../tree/PopupTree';
 import { useDismiss } from './useDismiss';
 import type { UseDismissProps } from './useDismiss';
-import { useTestInteractions } from './testInteractions';
+import { useTestInteractions } from '../../../../test/useTestInteractions';
 
 function Popup(props: {
   label: string;

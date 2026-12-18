@@ -13,33 +13,8 @@ import { PopupTreeContext, PopupTreeNode } from '../tree/PopupTree';
 import { PopupTreeRegistry } from '../tree/PopupTreeRegistry';
 import { useHoverPopupInteraction } from './useHoverPopupInteraction';
 import { useHoverTriggerInteraction } from './useHoverTriggerInteraction';
+import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
-function useTestFloating(options: {
-  open: () => boolean;
-  onOpenChange: (open: boolean) => void;
-  nodeId?: string | undefined;
-}) {
-  const [reference, setReference] = signal<Element | null>(null);
-  const [floating, setFloating] = signal<HTMLElement | null>(null);
-  const store = useFloatingRootStore({
-    get open() {
-      return options.open();
-    },
-    onOpenChange: options.onOpenChange,
-    elements: {
-      get anchor() {
-        return reference();
-      },
-      get positionerElement() {
-        return floating();
-      },
-    },
-    get nodeId() {
-      return options.nodeId;
-    },
-  });
-  return { store, setReference, setFloating };
-}
 
 function Floating(props: { setFloating: (node: HTMLElement | null) => void; children?: JSX.Element }) {
   onCleanup(() => props.setFloating(null));

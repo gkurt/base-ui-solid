@@ -11,6 +11,8 @@ import { signal } from '../../../base-utils/signal';
 import { useFloatingRootStore } from '../floating-root/useFloatingRootStore';
 import { usePopupTypeahead } from './usePopupTypeahead';
 import type { UsePopupTypeaheadProps } from './usePopupTypeahead';
+import { useTestInteractions } from '../../../../test/useTestInteractions';
+import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -20,25 +22,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function useTestFloating(options: { open: () => boolean; onOpenChange?: (open: boolean) => void }) {
-  const [reference, setReference] = signal<Element | null>(null);
-  const [floating, setFloating] = signal<HTMLElement | null>(null);
-  const store = useFloatingRootStore({
-    get open() {
-      return options.open();
-    },
-    onOpenChange: (open) => options.onOpenChange?.(open),
-    elements: {
-      get anchor() {
-        return reference();
-      },
-      get positionerElement() {
-        return floating();
-      },
-    },
-  });
-  return { store, setReference, setFloating };
-}
 
 /**
  * Types `key` into the focused element, or the body.
