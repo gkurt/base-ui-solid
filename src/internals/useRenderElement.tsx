@@ -1,0 +1,230 @@
+// Port of packages/react/src/internals/useRenderElement.tsx
+//
+// Solid: called once at component setup; everything stays live through getters.
+// - `componentProps` is the component's props object (`render`, `class`, `style` are read from it).
+// - `state` is an object with getters. The state attributes are recomputed when it changes.
+// - `render` is read once: a tag name or `(props, state) => JSX`. React elements (cloned upstream)
+//   have no Solid counterpart.
+// - `enabled` is read once. Conditional parts are wrapped in `<Show>` by their caller.
+import { createMemo, untrack, $PROXY } from 'solid-js';
+import { dynamic, type JSX } from '@solidjs/web';
+import { useMergedRefs, useMergedRefsN } from '../base-utils/useMergedRefs';
+import { warn } from '../base-utils/warn';
+import { EMPTY_OBJECT } from '../base-utils/empty';
+import type { ClassValue, ComponentRenderFn, ElementType, HTMLProps, StyleValue } from './types';
+import type { StateAttributesMapping } from './getStateAttributesProps';
+import { getStateAttributesProps } from './getStateAttributesProps';
+import { resolveClassName } from '../utils/resolveClassName';
+import { resolveStyle } from '../utils/resolveStyle';
+import { mergePropsN } from '../merge-props';
+
+type IntrinsicTagName = ElementType;
+type Ref<T> = ((instance: T) => void) | { current: T | null } | null | undefined;
+
+/**
+ * Renders a Base UI element.
+ *
+ * @param element The default HTML element to render. Can be overridden by the `render` prop.
+ * @param componentProps An object containing the `render`, `class` and `style` props to be used for element customization. Other props are ignored.
+ * @param params Additional parameters for rendering the element.
+ */
+export function useRenderElement<
+  State extends Record<string, any>,
+  RenderedElementType extends Element,
+  TagName extends IntrinsicTagName | undefined,
+  Enabled extends boolean | undefined = undefined,
+>(
+  element: TagName,
+  componentProps: UseRenderElementComponentProps<State>,
+  params: UseRenderElementParameters<State, RenderedElementType, TagName, Enabled> = {},
+): Enabled extends false ? null : JSX.Element {
+  const { ref, props } = params;
+  const state = params.state ?? (EMPTY_OBJECT as State);
+
+  if (params.enabled === false) {
+    return null as Enabled extends false ? null : JSX.Element;
+  }
+
+  const renderProp = untrack(() => componentProps.render);
+
+  // Solid: the state attributes' key set changes with the state, so they are a live props object.
+  const stateProps = createLiveProps(() =>
+    getStateAttributesProps(state, params.stateAttributesMapping),
+  );
+  const mergedProps = props
+    ? mergePropsN<Record<string, any>>([stateProps, ...resolveRenderFunctionProps(props)])
+    : stateProps;
+
+  const outRef = untrack(() => {
+    const ownRef = mergedProps.ref as Ref<RenderedElementType>;
+    return Array.isArray(ref)
+      ? useMergedRefsN<RenderedElementType>([ownRef, ...ref])
+      : useMergedRefs<RenderedElementType>(ownRef, ref as Ref<RenderedElementType>);
+  });
+
+  const outProps = mergePropsN<Record<string, any>>([
+    mergedProps,
+    {
+      get ref() {
+        return outRef ?? undefined;
+      },
+      get class() {
+        return resolveClassName<State, ClassValue>(componentProps.class, state);
+      },
+      get style() {
+        return resolveStyle(componentProps.style as any, state);
+      },
+    },
+  ]);
+
+  return evaluateRenderProp(element, renderProp, outProps, state) as Enabled extends false
+    ? null
+    : JSX.Element;
+}
+
+function resolveRenderFunctionProps(
+  props: NonNullable<UseRenderElementParameters<any, any, any, any>['props']>,
+): Array<Record<string, any> | ((props: any) => any) | undefined> {
+  return Array.isArray(props) ? props : [props];
+}
+
+/** Solid-only: a props object whose keys follow `compute`. */
+function createLiveProps(compute: () => Record<string, string>) {
+  const current = createMemo(compute);
+  const proxy: any = new Proxy(
+    {},
+    {
+      get(_, key) {
+        if (key === $PROXY) {
+          return proxy;
+        }
+        return typeof key === 'string' ? current()[key] : undefined;
+      },
+      has(_, key) {
+        return key === $PROXY || (typeof key === 'string' && key in current());
+      },
+      ownKeys: () => Object.keys(current()),
+      getOwnPropertyDescriptor(_, key) {
+        return { configurable: true, enumerable: true, get: () => current()[key as string] };
+      },
+    },
+  );
+  return proxy as Record<string, string>;
+}
+
+const COMPONENT_IDENTIFIER_PATTERN = /^[A-Z][A-Za-z0-9$]*$/;
+const LOWERCASE_CHARACTER_PATTERN = /[a-z]/;
+
+function evaluateRenderProp<S>(
+  element: IntrinsicTagName | undefined,
+  render: UseRenderElementComponentProps<S>['render'],
+  props: Record<string, any>,
+  state: S,
+): JSX.Element {
+  if (render) {
+    if (typeof render === 'function') {
+      if (process.env.NODE_ENV !== 'production') {
+        warnIfRenderPropLooksLikeComponent(render);
+      }
+      return render(props as HTMLProps, state);
+    }
+
+    // Solid: a tag name replaces the default element (React elements are cloned upstream).
+    return renderTag(render, props, false);
+  }
+  // `element` is always provided when there is no `render` prop.
+  return renderTag(element as IntrinsicTagName, props, true);
+}
+
+function warnIfRenderPropLooksLikeComponent(renderFn: { name: string }) {
+  const functionName = renderFn.name;
+  if (functionName.length === 0) {
+    return;
+  }
+
+  if (!COMPONENT_IDENTIFIER_PATTERN.test(functionName)) {
+    return;
+  }
+
+  if (!LOWERCASE_CHARACTER_PATTERN.test(functionName)) {
+    return;
+  }
+
+  warn(
+    `The \`render\` prop received a function named \`${functionName}\` that starts with an uppercase letter.`,
+    'This usually means a component was passed directly as `render={Component}`.',
+    'Base UI calls `render` as a plain function with the props and state.',
+    'If this is an intentional render callback, rename it to start with a lowercase letter.',
+    'Use `render={(props) => <Component {...props} />}` instead.',
+    'https://base-ui.com/r/invalid-render-prop',
+  );
+}
+
+function renderTag(Tag: IntrinsicTagName, props: Record<string, any>, isDefault: boolean) {
+  const Element = dynamic(() => Tag);
+  // Upstream defaults `type="button"` and `alt=""` for its own default elements.
+  if (isDefault && Tag === 'button') {
+    return <Element type="button" {...props} />;
+  }
+  if (isDefault && Tag === 'img') {
+    return <Element alt="" {...props} />;
+  }
+  return <Element {...props} />;
+}
+
+type RenderFunctionProps<TagName> = TagName extends IntrinsicTagName
+  ? JSX.IntrinsicElements[TagName]
+  : JSX.HTMLAttributes<any>;
+
+export type UseRenderElementParameters<
+  State,
+  RenderedElementType extends Element,
+  TagName,
+  Enabled extends boolean | undefined,
+> = {
+  /**
+   * If `false`, the hook will skip most of its internal logic and return `null`.
+   * This is useful for rendering a component conditionally.
+   * @default true
+   */
+  enabled?: Enabled | undefined;
+  /**
+   * The ref to apply to the rendered element.
+   */
+  ref?: Ref<RenderedElementType> | Ref<RenderedElementType>[] | undefined;
+  /**
+   * The state of the component.
+   */
+  state?: State | undefined;
+  /**
+   * Intrinsic props to be spread on the rendered element.
+   */
+  props?:
+    | RenderFunctionProps<TagName>
+    | Record<string, any>
+    | Array<Record<string, any> | undefined | ((props: any) => any)>
+    | undefined;
+  /**
+   * A mapping of state to `data-*` attributes.
+   */
+  stateAttributesMapping?: StateAttributesMapping<State> | undefined;
+};
+
+export interface UseRenderElementComponentProps<State> {
+  /**
+   * The class to apply to the rendered element.
+   * Can be a value or a function that accepts the state and returns one.
+   */
+  class?: ClassValue | ((state: State) => ClassValue | undefined) | undefined;
+  /**
+   * The render prop: a tag name, or a function that returns the element to render.
+   */
+  render?: undefined | IntrinsicTagName | ComponentRenderFn<HTMLProps, State>;
+  /**
+   * The style to apply to the rendered element.
+   * Can be a style object or a function that accepts the state and returns a style object.
+   */
+  style?: StyleValue | ((state: State) => StyleValue | undefined) | undefined;
+}
+
+export interface UseRenderElementState {}
