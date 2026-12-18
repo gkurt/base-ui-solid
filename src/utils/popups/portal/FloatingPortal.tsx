@@ -1,0 +1,400 @@
+// Port of packages/react/src/utils/popups/portal/FloatingPortal.tsx
+//
+// Solid:
+// - `ReactDOM.createPortal` becomes `<Portal mount>` from `@solidjs/web`. Solid's `Portal` inserts
+//   its children straight into the container (no wrapper), and moves them when `mount` changes, so
+//   the portal element survives a container change instead of remounting.
+// - `useFloatingPortalNode` returns accessors for `node` and `nodeId`; `subtree` is JSX.
+// - The context value is static with a `portalNode` getter. `FloatingPortal` hands the provider in
+//   as the children of the portal node, so `useFloatingPortalNode` still reads the parent portal.
+// - Guard refs are `{ current }` objects that the guards clear when they unmount (Solid never
+//   calls refs with `null`).
+import { createEffect, createContext, onCleanup, omit, Show, useContext } from 'solid-js';
+import type { Accessor } from 'solid-js';
+import { Portal } from '@solidjs/web';
+import type { JSX } from '@solidjs/web';
+import { isNode } from '@floating-ui/utils/dom';
+import { addEventListener } from '../../../base-utils/addEventListener';
+import { mergeCleanups } from '../../../base-utils/mergeCleanups';
+import { useId } from '../../../base-utils/useId';
+import { signal } from '../../../base-utils/signal';
+import { FocusGuard } from '../focus/FocusGuard';
+import {
+  enableFocusInside,
+  disableFocusInside,
+  getPreviousTabbable,
+  getNextTabbable,
+  isOutsideEvent,
+} from '../focus/tabbable';
+import { createChangeEventDetails } from '../../../internals/createBaseUIEventDetails';
+import { REASONS } from '../../../internals/reasons';
+import { createAttribute } from '../createAttribute';
+import { useRenderElement } from '../../../internals/useRenderElement';
+import type { UseRenderElementComponentProps } from '../../../internals/useRenderElement';
+import { ownerVisuallyHidden } from '../../../internals/constants';
+import type { BaseUIComponentProps } from '../../../internals/types';
+import { createFlushBeforePaint } from '../../../internals/createFlushBeforePaint';
+
+type FocusManagerState = null | {
+  modal: boolean;
+  open: boolean;
+  onOpenChange(
+    open: boolean,
+    data?: { reason?: string | undefined; event?: Event | undefined },
+  ): void;
+  domReference: Element | null;
+  closeOnFocusOut: boolean;
+};
+
+type RefObject<T> = { current: T };
+
+const PortalContext = createContext<null | {
+  /**
+   * Solid: a getter that reads the portal node signal.
+   */
+  readonly portalNode: HTMLElement | null;
+  setFocusManagerState: (
+    value: FocusManagerState | ((prev: FocusManagerState) => FocusManagerState),
+  ) => void;
+  beforeInsideRef: RefObject<HTMLSpanElement | null>;
+  afterInsideRef: RefObject<HTMLSpanElement | null>;
+  beforeOutsideRef: RefObject<HTMLSpanElement | null>;
+  afterOutsideRef: RefObject<HTMLSpanElement | null>;
+}>(null);
+
+export const usePortalContext = () => useContext(PortalContext);
+
+const attr = createAttribute('portal');
+// A separate queue: a shared batch could run an animation completion that removes the container
+// before this read commits.
+const flushContainerUpdates = createFlushBeforePaint();
+
+function PortalContent(props: { node: HTMLElement | null; children: JSX.Element }) {
+  // Solid: upstream skips a `node` present at mount, because a remounted React portal element
+  // still holds the old, removed element. Solid's portal element is not remounted on a container
+  // change (see the file header), so the content renders whenever the node is set.
+  return <Show when={props.node}>{props.children}</Show>;
+}
+
+export interface UseFloatingPortalNodeProps {
+  ref?: ((instance: HTMLDivElement) => void) | RefObject<HTMLDivElement | null> | undefined;
+  container?:
+    | HTMLElement
+    | ShadowRoot
+    | null
+    | RefObject<HTMLElement | ShadowRoot | null>
+    | undefined;
+  componentProps: UseRenderElementComponentProps<any>;
+  // Solid: `Record<string, any>`, as the component's `BaseUIEvent` handlers aren't assignable to
+  // `JSX.HTMLAttributes` (upstream: `React.HTMLAttributes<HTMLDivElement>`).
+  elementProps?: Record<string, any> | undefined;
+  children?: JSX.Element;
+}
+
+export interface UseFloatingPortalNodeResult {
+  node: Accessor<HTMLElement | null>;
+  /**
+   * The `id` attribute of the portal node.
+   */
+  nodeId: Accessor<string | undefined>;
+  subtree: JSX.Element;
+}
+
+export function useFloatingPortalNode(
+  props: UseFloatingPortalNodeProps,
+): UseFloatingPortalNodeResult {
+  const uniqueId = useId();
+  const portalContext = usePortalContext();
+  const parentPortalNode = () => portalContext?.portalNode;
+
+  const [containerElement, setContainerElement] = signal<HTMLElement | ShadowRoot | null>(null);
+  const [portalNode, setPortalNode] = signal<HTMLElement | null>(null);
+  const setPortalNodeRef = (node: HTMLElement | null) => {
+    if (node !== null) {
+      // the effect below watching containerProp / parentPortalNode
+      // sets setPortalNode(null) when the container becomes null.
+      // So even though the ref callback now ignores null, the portal node still gets cleared.
+      setPortalNode(node);
+    }
+  };
+
+  const containerRef: RefObject<HTMLElement | ShadowRoot | null> = { current: null };
+
+  createEffect(
+    () => [props.container, parentPortalNode()] as const,
+    ([containerProp, parentNode]) => {
+      // Wait for the container to be resolved if explicitly `null`.
+      if (containerProp === null) {
+        if (containerRef.current) {
+          containerRef.current = null;
+          setPortalNode(null);
+          setContainerElement(null);
+        }
+        return undefined;
+      }
+
+      let cancelled = false;
+      function resolveContainer() {
+        if (cancelled) {
+          return;
+        }
+
+        const resolvedContainer =
+          (containerProp && (isNode(containerProp) ? containerProp : containerProp.current)) ??
+          parentNode ??
+          document.body;
+
+        if (containerRef.current !== resolvedContainer) {
+          containerRef.current = resolvedContainer;
+          // Solid: the portal node is kept, as `<Portal>` moves it into the new container rather
+          // than remounting it (upstream clears it until the new element's ref runs).
+          setContainerElement(resolvedContainer);
+        }
+      }
+
+      if (containerProp && !isNode(containerProp) && !containerProp.current) {
+        // Solid: refs attach while the tree is created, before effects run. A ref that is still
+        // empty may belong to an element rendered later in this flush, so retry before paint
+        // (upstream re-renders through a `containerCheck` state and resolves after that commit).
+        flushContainerUpdates(resolveContainer);
+      } else {
+        resolveContainer();
+      }
+
+      return () => {
+        cancelled = true;
+      };
+    },
+  );
+
+  const elementProps = () => props.elementProps;
+
+  const renderPortalElement = () =>
+    useRenderElement('div', props.componentProps, {
+      ref: [props.ref, setPortalNodeRef],
+      props: [
+        {
+          get id() {
+            return uniqueId();
+          },
+          [attr]: '',
+          // Solid: the content is the portal element's child, after any children the `render`
+          // function renders itself.
+          get children() {
+            return <PortalContent node={portalNode()}>{props.children}</PortalContent>;
+          },
+        },
+        elementProps() ?? {},
+      ],
+    });
+
+  const portalSubtree = (
+    <Show when={containerElement()}>
+      {(container) => <Portal mount={container() as HTMLElement}>{renderPortalElement()}</Portal>}
+    </Show>
+  );
+
+  return {
+    node: portalNode,
+    // `id` and `render` props can override or remove the generated ID. Solid: the props decide the
+    // ID (a `render` function that drops it can't be detected), as the element can't be inspected
+    // before it renders.
+    nodeId: () => elementProps()?.id ?? uniqueId(),
+    subtree: portalSubtree,
+  };
+}
+
+/**
+ * Portals the floating element into a given container element — by default,
+ * outside of the app root and into the body.
+ * This is necessary to ensure the floating element can appear outside any
+ * potential parent containers that cause clipping (such as `overflow: hidden`),
+ * while retaining its location in the React tree.
+ * @see https://floating-ui.com/docs/FloatingPortal
+ * @internal
+ */
+export function FloatingPortal(componentProps: FloatingPortal.Props<any>) {
+  const elementProps = omit(
+    componentProps,
+    'render',
+    'class',
+    'style',
+    'children',
+    'container',
+    'portalOwnerRole',
+  );
+
+  const beforeOutsideRef: RefObject<HTMLSpanElement | null> = { current: null };
+  const afterOutsideRef: RefObject<HTMLSpanElement | null> = { current: null };
+  const beforeInsideRef: RefObject<HTMLSpanElement | null> = { current: null };
+  const afterInsideRef: RefObject<HTMLSpanElement | null> = { current: null };
+
+  const [focusManagerState, setFocusManagerState] = signal<FocusManagerState>(null);
+  const focusInsideDisabledRef = { current: false };
+
+  // Solid: assigned below; the context getter reads it lazily.
+  let portalNodeAccessor: Accessor<HTMLElement | null> = () => null;
+
+  const portalContextValue = {
+    beforeOutsideRef,
+    afterOutsideRef,
+    beforeInsideRef,
+    afterInsideRef,
+    get portalNode() {
+      return portalNodeAccessor();
+    },
+    setFocusManagerState,
+  };
+
+  const {
+    node: portalNode,
+    nodeId: portalNodeId,
+    subtree: portalSubtree,
+  } = useFloatingPortalNode({
+    get container() {
+      return componentProps.container;
+    },
+    componentProps,
+    elementProps,
+    // Solid: the provider wraps the content inside the portal node (see the file header).
+    get children() {
+      return <PortalContext value={portalContextValue}>{componentProps.children}</PortalContext>;
+    },
+  });
+  portalNodeAccessor = portalNode;
+
+  const modal = () => focusManagerState()?.modal;
+  const open = () => focusManagerState()?.open;
+
+  const shouldRenderGuards = () => {
+    const state = focusManagerState();
+    return !!state && !state.modal && state.open && !!portalNode();
+  };
+
+  // https://codesandbox.io/s/tabbable-portal-f4tng?file=/src/TabbablePortal.tsx
+  createEffect(
+    () => [portalNode(), modal()] as const,
+    ([node, isModal]) => {
+      if (!node || isModal) {
+        return undefined;
+      }
+
+      // Make sure elements inside the portal element are tabbable only when the
+      // portal has already been focused, either by tabbing into a focus trap
+      // element outside or using the mouse.
+      function onFocus(event: FocusEvent) {
+        if (!node || !isOutsideEvent(event)) {
+          return;
+        }
+
+        if (event.type === 'focusin') {
+          // Focus can also arrive without a related target, such as when a popup in a sibling
+          // portal returns focus after its focused element was removed.
+          if (focusInsideDisabledRef.current) {
+            enableFocusInside(node);
+            focusInsideDisabledRef.current = false;
+          }
+        } else if (event.relatedTarget) {
+          disableFocusInside(node);
+          focusInsideDisabledRef.current = true;
+        }
+      }
+
+      // Listen to the event on the capture phase so they run before the focus
+      // trap elements onFocus prop is called.
+      return mergeCleanups(
+        addEventListener(node, 'focusin', onFocus, true),
+        addEventListener(node, 'focusout', onFocus, true),
+      );
+    },
+  );
+
+  createEffect(
+    () => [open(), portalNode()] as const,
+    ([isOpen, node]) => {
+      if (!node || isOpen !== true || !focusInsideDisabledRef.current) {
+        return;
+      }
+
+      // Restore tabbability before the focus manager's queued focus-on-open step runs.
+      enableFocusInside(node);
+      focusInsideDisabledRef.current = false;
+    },
+  );
+
+  return (
+    <>
+      {portalSubtree}
+      <Show when={shouldRenderGuards()}>
+        {(() => {
+          // Solid-only: clear the guard refs when the guards unmount.
+          onCleanup(() => {
+            beforeOutsideRef.current = null;
+            afterOutsideRef.current = null;
+          });
+          return (
+            <>
+              <FocusGuard
+                data-type="outside"
+                ref={(el: HTMLSpanElement) => {
+                  beforeOutsideRef.current = el;
+                }}
+                onFocus={(event) => {
+                  if (isOutsideEvent(event, portalNode() ?? undefined)) {
+                    beforeInsideRef.current?.focus();
+                  } else {
+                    const domReference = focusManagerState()?.domReference ?? null;
+                    const prevTabbable = getPreviousTabbable(domReference);
+                    prevTabbable?.focus();
+                  }
+                }}
+              />
+              <span
+                role={componentProps.portalOwnerRole}
+                aria-owns={portalNodeId()}
+                style={ownerVisuallyHidden}
+              />
+              <FocusGuard
+                data-type="outside"
+                ref={(el: HTMLSpanElement) => {
+                  afterOutsideRef.current = el;
+                }}
+                onFocus={(event) => {
+                  if (isOutsideEvent(event, portalNode() ?? undefined)) {
+                    afterInsideRef.current?.focus();
+                  } else {
+                    const state = focusManagerState();
+                    const domReference = state?.domReference ?? null;
+                    const nextTabbable = getNextTabbable(domReference);
+                    nextTabbable?.focus();
+
+                    if (state?.closeOnFocusOut) {
+                      state.onOpenChange(false, createChangeEventDetails(REASONS.focusOut, event));
+                    }
+                  }
+                }}
+              />
+            </>
+          );
+        })()}
+      </Show>
+    </>
+  );
+}
+
+export interface FloatingPortalState {}
+
+export namespace FloatingPortal {
+  export type State = FloatingPortalState;
+  export interface Props<TState> extends BaseUIComponentProps<'div', TState> {
+    /**
+     * A parent element to render the portal element into.
+     */
+    container?: UseFloatingPortalNodeProps['container'] | undefined;
+    /**
+     * @ignore
+     * The role for the hidden `aria-owns` owner element.
+     */
+    portalOwnerRole?: JSX.AriaAttributes['role'] | undefined;
+  }
+}

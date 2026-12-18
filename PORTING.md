@@ -61,6 +61,11 @@ A React component body runs on every render. A Solid component body runs once. S
 - Callbacks that can run inside an effect's apply phase read reactive values with `untrack` (or receive them from the compute), to avoid `STRICT_READ_UNTRACKED`.
 - React "once per commit" latches reset when the snapshot is taken (in the memo), not in a later effect: effects of the same flush can run after a memo recomputes.
 - Resolvers that read `render.props` (React element render props) reduce to the component's own props; their React-element test cases are dropped.
+- In JSX use `tabindex` (lowercase) and string ARIA values (`aria-hidden="true"`).
+- `ReactDOM.createPortal` becomes `<Portal mount>` (no wrapper element; it moves its content when `mount` changes). A provider made by the portal component goes in as the portal node's children, so the component's own hooks still read the parent context.
+- Element refs kept in `{ current }` objects are cleared by an `onCleanup` in the owner of the conditional block (e.g. a `Show` child), never inside the ref.
+- Context values that upstream rebuilds when an element changes are static objects with getters; effects that depended on the context identity read those getters in their compute.
+- `createElementRef` publishes in its creator's `onSettled`: only use it for elements rendered in the same settle (not content that waits for a portal node).
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).
