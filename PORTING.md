@@ -66,6 +66,9 @@ A React component body runs on every render. A Solid component body runs once. S
 - Element refs kept in `{ current }` objects are cleared by an `onCleanup` in the owner of the conditional block (e.g. a `Show` child), never inside the ref.
 - Context values that upstream rebuilds when an element changes are static objects with getters; effects that depended on the context identity read those getters in their compute.
 - `createElementRef` publishes in its creator's `onSettled`: only use it for elements rendered in the same settle (not content that waits for a portal node).
+- Capture-phase props (`onClickCapture`, ...) have no Solid equivalent: attach native capture listeners to the element from an effect, and comment that React-tree portal propagation is lost.
+- Interaction hooks return one live props object, `createLiveProps(() => enabled() ? { reference, floating } : {})`, with the bags built once; handlers read options and store state when they fire.
+- Tests that mock `requestAnimationFrame` synchronously call `resetAnimationFrameScheduler()` in `beforeEach`.
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).
