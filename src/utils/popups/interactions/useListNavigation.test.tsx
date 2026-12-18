@@ -9,13 +9,10 @@ import { createSignal, For, omit, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { vi, it, describe, expect } from 'vitest';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
-import { signal } from '../../../base-utils/signal';
 import type { HTMLProps } from '../../../internals/types';
 import { mergeProps } from '../../../merge-props';
-import { useFloatingRootStore } from '../floating-root/useFloatingRootStore';
 import { useListNavigation } from './useListNavigation';
 import type { UseListNavigationProps } from './useListNavigation';
-import { useTestInteractions } from '../../../../test/useTestInteractions';
 import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
 

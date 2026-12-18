@@ -7,11 +7,8 @@
 import { createSignal, For, Show } from 'solid-js';
 import { vi, expect, beforeEach, afterEach, describe, it } from 'vitest';
 import { fireEvent, flush, render, screen } from 'test-utils';
-import { signal } from '../../../base-utils/signal';
-import { useFloatingRootStore } from '../floating-root/useFloatingRootStore';
 import { usePopupTypeahead } from './usePopupTypeahead';
 import type { UsePopupTypeaheadProps } from './usePopupTypeahead';
-import { useTestInteractions } from '../../../../test/useTestInteractions';
 import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
 
 beforeEach(() => {

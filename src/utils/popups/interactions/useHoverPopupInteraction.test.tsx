@@ -7,8 +7,6 @@ import { createSignal, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { vi, expect, describe, it, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { fireEvent, flush, render, screen } from 'test-utils';
-import { signal } from '../../../base-utils/signal';
-import { useFloatingRootStore } from '../floating-root/useFloatingRootStore';
 import { PopupTreeContext, PopupTreeNode } from '../tree/PopupTree';
 import { PopupTreeRegistry } from '../tree/PopupTreeRegistry';
 import { useHoverPopupInteraction } from './useHoverPopupInteraction';
