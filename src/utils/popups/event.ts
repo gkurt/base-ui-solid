@@ -1,12 +1,14 @@
-// Port of packages/react/src/utils/popups/event.ts (verbatim)
+// Port of packages/react/src/utils/popups/event.ts
+// Solid: events are native; React.SyntheticEvent types become DOM event types.
 import { platform } from '../../base-utils/platform';
 
-export function stopEvent(event: Event | React.SyntheticEvent) {
+export function stopEvent(event: Event) {
   event.preventDefault();
   event.stopPropagation();
 }
 
-export function isReactEvent(event: any): event is React.SyntheticEvent {
+// Solid: always false for native events; kept so upstream call sites port unchanged.
+export function isReactEvent(event: any): event is Event & { nativeEvent: Event } {
   return 'nativeEvent' in event;
 }
 
@@ -58,7 +60,7 @@ export function isMouseLikePointerType(pointerType: string | undefined, strict?:
   return values.includes(pointerType);
 }
 
-export function isClickLikeEvent(event: Event | React.SyntheticEvent) {
+export function isClickLikeEvent(event: Event) {
   const type = event.type;
   return type === 'click' || type === 'mousedown' || type === 'keydown' || type === 'keyup';
 }
@@ -66,6 +68,6 @@ export function isClickLikeEvent(event: Event | React.SyntheticEvent) {
 // WebKit fires zero-delta `mousemove`/`pointermove` events when the list scrolls
 // beneath a stationary pointer, moving the highlight during keyboard navigation.
 // https://github.com/mui/base-ui/issues/4002
-export function isStationaryWebKitPointer(event: React.MouseEvent | React.PointerEvent) {
+export function isStationaryWebKitPointer(event: MouseEvent | PointerEvent) {
   return platform.engine.webkit && event.movementX === 0 && event.movementY === 0;
 }

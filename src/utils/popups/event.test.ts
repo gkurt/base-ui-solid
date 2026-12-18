@@ -1,12 +1,12 @@
 // Port of packages/react/src/utils/popups/event.test.ts
 import { describe, expect, it, vi } from 'vitest';
-import { platform } from '@base-ui/utils/platform';
+import { platform } from '../../base-utils/platform';
 import { isVirtualPointerEvent } from './event';
 
 // The predicate short-circuits under jsdom, so pin the shape checks with the flag off.
-vi.mock('@base-ui/utils/platform', async () => {
+vi.mock('../../base-utils/platform', async () => {
   const actual =
-    await vi.importActual<typeof import('@base-ui/utils/platform')>('@base-ui/utils/platform');
+    await vi.importActual<typeof import('../../base-utils/platform')>('../../base-utils/platform');
   return {
     platform: {
       ...actual.platform,

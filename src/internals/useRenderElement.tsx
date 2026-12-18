@@ -6,7 +6,8 @@
 // - `render` is read once: a tag name or `(props, state) => JSX`. React elements (cloned upstream)
 //   have no Solid counterpart.
 // - `enabled` is read once. Conditional parts are wrapped in `<Show>` by their caller.
-import { createMemo, untrack, $PROXY } from 'solid-js';
+import { untrack } from 'solid-js';
+import { createLiveProps } from '../base-utils/createLiveProps';
 import { dynamic, type JSX } from '@solidjs/web';
 import { useMergedRefs, useMergedRefsN } from '../base-utils/useMergedRefs';
 import { warn } from '../base-utils/warn';
@@ -86,30 +87,6 @@ function resolveRenderFunctionProps(
   props: NonNullable<UseRenderElementParameters<any, any, any, any>['props']>,
 ): Array<Record<string, any> | ((props: any) => any) | undefined> {
   return Array.isArray(props) ? props : [props];
-}
-
-/** Solid-only: a props object whose keys follow `compute`. */
-function createLiveProps(compute: () => Record<string, string>) {
-  const current = createMemo(compute);
-  const proxy: any = new Proxy(
-    {},
-    {
-      get(_, key) {
-        if (key === $PROXY) {
-          return proxy;
-        }
-        return typeof key === 'string' ? current()[key] : undefined;
-      },
-      has(_, key) {
-        return key === $PROXY || (typeof key === 'string' && key in current());
-      },
-      ownKeys: () => Object.keys(current()),
-      getOwnPropertyDescriptor(_, key) {
-        return { configurable: true, enumerable: true, get: () => current()[key as string] };
-      },
-    },
-  );
-  return proxy as Record<string, string>;
 }
 
 const COMPONENT_IDENTIFIER_PATTERN = /^[A-Z][A-Za-z0-9$]*$/;

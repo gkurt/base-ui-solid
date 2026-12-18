@@ -23,7 +23,7 @@ def main() -> None:
     root, paths = sys.argv[1], sys.argv[2:]
     for path in paths:
         source = open(os.path.join(root, 'packages', path), encoding='utf8').read()
-        if re.search(r"from ['\"]react['\"]|from ['\"]react-dom", source):
+        if re.search(r"from ['\"]react['\"]|from ['\"]react-dom|\bReact\.", source):
             raise SystemExit(f'{path} imports React: translate it by hand')
         target = target_of(path)
         os.makedirs(os.path.dirname(target), exist_ok=True)

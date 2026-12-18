@@ -56,6 +56,11 @@ A React component body runs on every render. A Solid component body runs once. S
 - A hook result that upstream recomputes each render is returned as an **accessor** (`() => T`) or as a getter on the returned object. Keep upstream's field names.
 - A changing positional hook argument becomes `Accessor<T>` (default `() => value` where upstream has a default value).
 - A props getter keeps upstream's key set: decide conditional keys when the getter is called, not with getters returning `undefined` (a present key overrides props merged to its left).
+- A props object whose key set changes (upstream rebuilds it each render) is `createLiveProps(() => ({...}))` from `base-utils/createLiveProps`.
+- React's derived-state pattern (`setState` during render) becomes a writable derived signal, `createSignal((prev) => adjust(source(), prev))`, with the same `adjust` applied after each setter write. Reference: `internals/useTransitionStatus.ts`.
+- Callbacks that can run inside an effect's apply phase read reactive values with `untrack` (or receive them from the compute), to avoid `STRICT_READ_UNTRACKED`.
+- React "once per commit" latches reset when the snapshot is taken (in the memo), not in a later effect: effects of the same flush can run after a memo recomputes.
+- Resolvers that read `render.props` (React element render props) reduce to the component's own props; their React-element test cases are dropped.
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).
