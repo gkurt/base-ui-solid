@@ -1,6 +1,6 @@
 import { createContext, createEffect, onCleanup, Show, untrack, useContext, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { createStrictContext, renderElement, signal, type BaseUIComponentProps, type Orientation } from '../utils';
+import { createStrictContext, renderElement, signal, type BaseUIComponentProps, type Orientation } from '../_prototype';
 
 const MIN_THUMB_SIZE = 16;
 const SCROLL_TIMEOUT = 500;

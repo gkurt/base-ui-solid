@@ -10,7 +10,7 @@ import {
   type BaseUIComponentProps,
   type FocusTarget,
   type TransitionStatus,
-} from '../utils';
+} from '../_prototype';
 import {
   createOverlayStore,
   OverlayBackdrop,

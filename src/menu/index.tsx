@@ -17,7 +17,7 @@ import {
   type Side,
   type TransitionStatus,
   createElementRef,
-} from '../utils';
+} from '../_prototype';
 import { Separator } from '../separator';
 import {
   createListNavigation,

@@ -1,4 +1,4 @@
-import { renderElement, type BaseUIComponentProps, type Orientation } from '../utils';
+import { renderElement, type BaseUIComponentProps, type Orientation } from '../_prototype';
 
 export interface SeparatorState {
   orientation: Orientation;

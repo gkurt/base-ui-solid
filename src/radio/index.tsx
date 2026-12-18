@@ -1,5 +1,5 @@
 import { createContext, Show, useContext } from 'solid-js';
-import { buttonProps, renderElement, visuallyHidden, type BaseUIComponentProps } from '../utils';
+import { buttonProps, renderElement, visuallyHidden, type BaseUIComponentProps } from '../_prototype';
 import { useRadioGroupContext } from '../radio-group/context';
 
 export interface RadioRootState {

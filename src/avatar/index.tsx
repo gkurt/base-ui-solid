@@ -1,5 +1,5 @@
 import { createEffect, Show, untrack, type Accessor } from 'solid-js';
-import { createStrictContext, renderElement, signal, type BaseUIComponentProps } from '../utils';
+import { createStrictContext, renderElement, signal, type BaseUIComponentProps } from '../_prototype';
 
 export type ImageLoadingStatus = 'idle' | 'loading' | 'loaded' | 'error';
 export interface AvatarRootState {

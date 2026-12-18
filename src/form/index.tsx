@@ -1,6 +1,6 @@
-import { signal } from '../utils/signal';
+import { signal } from '../base-utils/signal';
 import { createEffect } from 'solid-js';
-import { createChangeEventDetails, renderElement, REASONS, type BaseUIChangeEventDetails, type BaseUIComponentProps } from '../utils';
+import { createChangeEventDetails, renderElement, REASONS, type BaseUIChangeEventDetails, type BaseUIComponentProps } from '../_prototype';
 import { FormContext, type FormContextValue, type FormErrors, type FormValidationMode, type FormValues, type RegisteredField } from './context';
 
 export * from './context';

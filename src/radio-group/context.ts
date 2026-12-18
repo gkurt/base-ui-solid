@@ -1,5 +1,5 @@
 import { createContext, useContext, type Accessor } from 'solid-js';
-import type { createComposite } from '../utils';
+import type { createComposite } from '../_prototype';
 
 export interface RadioGroupContextValue {
   value: Accessor<unknown>;

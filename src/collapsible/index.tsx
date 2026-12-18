@@ -13,7 +13,7 @@ import {
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
   type TransitionStatus,
-} from '../utils';
+} from '../_prototype';
 
 export const openMapping = {
   open: (v: boolean) => (v ? { 'data-open': '' } : { 'data-closed': '' }),

@@ -1,4 +1,4 @@
-import { signal } from '../utils/signal';
+import { signal } from '../base-utils/signal';
 import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
 import {
   clamp,
@@ -10,7 +10,7 @@ import {
   REASONS,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
-} from '../utils';
+} from '../_prototype';
 import { fieldValidityMapping, useFieldControl, type FieldRootState } from '../field/context';
 import { fieldControlProps } from '../field';
 import { roundValueToStep } from '../slider';

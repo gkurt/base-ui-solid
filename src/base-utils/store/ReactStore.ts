@@ -1,0 +1,248 @@
+// Port of packages/utils/src/store/ReactStore.ts
+//
+// Solid: the `use*` methods are called once, at component setup.
+// - `useState` returns an accessor.
+// - `useSyncedValue(s)` / `useControlledProp` take accessors (or getter objects). The key is
+//   *derived* from them, so readers see the new value in the same flush. Listeners (`observe`,
+//   `subscribe`) are still notified when the source changes.
+// - `useContextCallback` takes an accessor, so the context always calls the latest prop handler.
+import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
+import { Store } from './Store';
+import { useStore } from './useStore';
+import { NOOP } from '../empty';
+
+/**
+ * A Store that supports controlled state keys, non-reactive values and provides utility methods for React.
+ */
+export class ReactStore<
+  State extends object,
+  Context = Record<string, never>,
+  Selectors extends Record<string, SelectorFunction<State>> = Record<string, never>,
+> extends Store<State> {
+  /**
+   * Creates a new ReactStore instance.
+   *
+   * @param state Initial state of the store.
+   * @param context Non-reactive context values.
+   * @param selectors Optional selectors for use with `useState`.
+   */
+  constructor(state: State, context: Context = {} as Context, selectors?: Selectors) {
+    super(state);
+    this.context = context;
+    this.selectors = selectors;
+  }
+
+  /**
+   * Non-reactive values such as refs, callbacks, etc.
+   */
+  declare readonly context: Context;
+
+  declare private selectors: Selectors | undefined;
+
+  /**
+   * Synchronizes a single external value into the store.
+   *
+   * Solid: the key is read from `value` from now on (same flush, no effect relay).
+   */
+  useSyncedValue<Key extends keyof State>(key: Key, value: Accessor<State[Key]>) {
+    this.deriveKey(key, value, false);
+  }
+
+  /**
+   * Synchronizes a single external value into the store and
+   * cleans it up (sets to `undefined`) on unmount.
+   */
+  public useSyncedValueWithCleanup<Key extends KeysAllowingUndefined<State>>(
+    key: Key,
+    value: Accessor<State[Key]>,
+  ) {
+    this.deriveKey(key, value, false);
+    onCleanup(() => {
+      this.derivedKeys.delete(key);
+      this.set(key, undefined as State[Key]);
+    });
+  }
+
+  /**
+   * Synchronizes multiple external values into the store.
+   * Each value must match its state key. Pass an exact known subset rather than a broad
+   * `Partial<State>`, which may contain `undefined` for required state fields.
+   *
+   * Solid: pass an object with getters, e.g. `{ get disabled() { return props.disabled; } }`.
+   *
+   * @param statePart An exact subset of state fields to synchronize. Unknown keys are not accepted.
+   */
+  public useSyncedValues<const Key extends keyof State>(statePart: Pick<State, Key>) {
+    for (const key of Object.keys(statePart) as Key[]) {
+      this.deriveKey(key, () => statePart[key], false);
+    }
+  }
+
+  /**
+   * Registers a controllable prop pair (`controlled`, `defaultValue`) for a specific key. If `controlled`
+   * is non-undefined, the store's state at `key` is updated to match `controlled`.
+   *
+   * Solid: while `controlled()` is defined, the key reads it; otherwise the stored value.
+   */
+  useControlledProp<Key extends keyof State>(
+    key: Key,
+    controlled: Accessor<State[Key] | undefined>,
+  ): void {
+    this.deriveKey(key, controlled, true);
+
+    if (process.env.NODE_ENV !== 'production') {
+      const previouslyControlled = untrack(controlled) !== undefined;
+      createEffect(
+        () => controlled() !== undefined,
+        (isControlled) => {
+          if (previouslyControlled !== isControlled) {
+            console.error(
+              `A component is changing the ${
+                previouslyControlled ? '' : 'un'
+              }controlled state of ${key.toString()} to be ${previouslyControlled ? 'un' : ''}controlled. Elements should not switch from uncontrolled to controlled (or vice versa).`,
+            );
+          }
+        },
+      );
+    }
+  }
+
+  /** Gets the current value from the store using a selector with the provided key.
+   *
+   * @param key Key of the selector to use.
+   */
+  select<Key extends keyof Selectors>(
+    key: Key,
+    ...args: SelectorArgs<Selectors[Key]>
+  ): ReturnType<Selectors[Key]>;
+
+  select(key: keyof Selectors, a1?: unknown, a2?: unknown, a3?: unknown) {
+    const selector = this.selectors![key];
+    return selector(this.state, a1, a2, a3);
+  }
+
+  /**
+   * Returns a value from the store's state using a selector function.
+   * Used to subscribe to specific parts of the state.
+   *
+   * Solid: returns an accessor.
+   *
+   * @param key Key of the selector to use.
+   */
+  useState<Key extends keyof Selectors>(
+    key: Key,
+    ...args: SelectorArgs<Selectors[Key]>
+  ): () => ReturnType<Selectors[Key]>;
+
+  useState(key: keyof Selectors, a1?: unknown, a2?: unknown, a3?: unknown) {
+    return useStore(this, this.selectors![key], a1, a2, a3);
+  }
+
+  /**
+   * Assigns a function to the context.
+   *
+   * Solid: `fn` is an accessor (usually `() => props.onX`), so the context always calls the
+   * latest handler; upstream wraps it with `useStableCallback` for the same reason.
+   *
+   * @param key Key of the event callback. Must be a function in the context.
+   * @param fn Accessor of the function to assign.
+   */
+  useContextCallback<Key extends ContextFunctionKeys<Context>>(
+    key: Key,
+    fn: Accessor<ContextFunction<Context, Key> | undefined>,
+  ) {
+    const stableFunction = ((...args: unknown[]) =>
+      ((fn() ?? NOOP) as (...a: unknown[]) => unknown)(...args)) as ContextFunction<Context, Key>;
+    (this.context as Record<Key, ContextFunction<Context, Key>>)[key] = stableFunction;
+  }
+
+  /**
+   * Returns a stable setter function for a specific key in the store's state.
+   * It's commonly used to pass as a ref callback to elements.
+   *
+   * @param key Key of the state to set.
+   */
+  useStateSetter<const Key extends keyof State>(key: Key) {
+    return (value: State[Key]) => {
+      this.set(key, value);
+    };
+  }
+
+  /**
+   * Observes changes derived from the store's selectors and calls the listener when the selected value changes.
+   *
+   * @param key Key of the selector to observe.
+   * @param listener Listener function called when the selector result changes.
+   */
+  observe<Key extends keyof Selectors>(
+    selector: Key,
+    listener: (
+      newValue: ReturnType<Selectors[Key]>,
+      oldValue: ReturnType<Selectors[Key]>,
+      store: this,
+    ) => void,
+  ): () => void;
+
+  observe<Selector extends ObserveSelector<State>>(
+    selector: Selector,
+    listener: (newValue: ReturnType<Selector>, oldValue: ReturnType<Selector>, store: this) => void,
+  ): () => void;
+
+  observe(
+    selector: keyof Selectors | ObserveSelector<State>,
+    listener: (newValue: any, oldValue: any, store: this) => void,
+  ) {
+    let selectFn: ObserveSelector<State>;
+
+    if (typeof selector === 'function') {
+      selectFn = selector;
+    } else {
+      selectFn = this.selectors![selector] as ObserveSelector<State>;
+    }
+
+    let prevValue = selectFn(this.state);
+
+    listener(prevValue, prevValue, this);
+
+    return this.subscribe((nextState) => {
+      const nextValue = selectFn(nextState);
+      if (!Object.is(prevValue, nextValue)) {
+        const oldValue = prevValue;
+        prevValue = nextValue;
+        listener(nextValue, oldValue, this);
+      }
+    });
+  }
+
+  /** Solid-only: makes `key` read from `read`, and notifies listeners when it changes. */
+  private deriveKey(key: PropertyKey, read: () => unknown, fallback: boolean) {
+    this.derivedKeys.set(key, { read, fallback });
+    createEffect(
+      () => read(),
+      () => this.notifyListeners(),
+      { defer: true },
+    );
+  }
+}
+
+type MaybeCallable = (...args: any[]) => any;
+
+type ContextFunctionKeys<Context> = {
+  [Key in keyof Context]-?: Extract<Context[Key], MaybeCallable> extends never ? never : Key;
+}[keyof Context];
+
+type ContextFunction<Context, Key extends keyof Context> = Extract<Context[Key], MaybeCallable>;
+
+type KeysAllowingUndefined<State> = {
+  [Key in keyof State]-?: undefined extends State[Key] ? Key : never;
+}[keyof State];
+
+type ObserveSelector<State> = (state: State) => any;
+
+type SelectorFunction<State> = (state: State, ...args: any[]) => any;
+
+type Tail<T extends readonly any[]> = T extends readonly [any, ...infer Rest] ? Rest : [];
+
+type SelectorArgs<Selector> = Selector extends (...params: infer Params) => any
+  ? Tail<Params>
+  : never;

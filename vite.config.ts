@@ -2,8 +2,10 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import solid from '@solidjs/vite-plugin';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   root: 'playground',
+  // Upstream's dev-only checks read process.env.NODE_ENV.
+  define: { 'process.env.NODE_ENV': JSON.stringify(mode === 'production' ? 'production' : 'development') },
   plugins: [solid()],
   server: { port: 5199 },
   resolve: {
@@ -13,8 +15,8 @@ export default defineConfig({
   test: {
     root: '.',
     environment: 'jsdom',
-    include: ['src/**/*.test.tsx'],
+    include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./test/setup.ts'],
     server: { deps: { inline: [/solid-js/, /@solidjs/] } },
   },
-} as any);
+}) as any);

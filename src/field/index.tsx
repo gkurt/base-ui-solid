@@ -1,4 +1,4 @@
-import { signal } from '../utils/signal';
+import { signal } from '../base-utils/signal';
 import { createMemo, onCleanup, Show, untrack} from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import {
@@ -9,7 +9,7 @@ import {
   REASONS,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
-} from '../utils';
+} from '../_prototype';
 import { useFormContext, type FormValidationMode, type FormValues } from '../form/context';
 import { useFieldsetContext } from '../fieldset/context';
 import {

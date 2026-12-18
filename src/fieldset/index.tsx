@@ -1,6 +1,6 @@
-import { signal } from '../utils/signal';
+import { signal } from '../base-utils/signal';
 import { onCleanup, untrack } from 'solid-js';
-import { createBaseUIId, renderElement, type BaseUIComponentProps } from '../utils';
+import { createBaseUIId, renderElement, type BaseUIComponentProps } from '../_prototype';
 import { FieldsetContext, useFieldsetContext, type FieldsetContextValue } from './context';
 
 export interface FieldsetState {

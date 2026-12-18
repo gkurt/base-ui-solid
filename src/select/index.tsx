@@ -14,8 +14,8 @@ import {
   type Side,
   type TransitionStatus,
   createElementRef,
-} from '../utils';
-import { mergeProps, signal } from '../utils';
+} from '../_prototype';
+import { mergeProps, signal } from '../_prototype';
 import { Menu } from '../menu';
 import { Separator } from '../separator';
 import {

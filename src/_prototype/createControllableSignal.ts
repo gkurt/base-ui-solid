@@ -1,5 +1,5 @@
 import { untrack, type Accessor } from 'solid-js';
-import { signal } from './signal';
+import { signal } from '../base-utils/signal';
 
 /**
  * Equivalent of Base UI's `useControlled`: reads from the controlled prop when it's defined,

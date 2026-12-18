@@ -8,7 +8,7 @@ import {
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
   type Orientation,
-} from '../utils';
+} from '../_prototype';
 import { ToggleGroupContext, type ToggleGroupContextValue } from './context';
 
 export * from './context';

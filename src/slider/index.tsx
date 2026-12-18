@@ -1,4 +1,4 @@
-import { signal } from '../utils/signal';
+import { signal } from '../base-utils/signal';
 import { onCleanup, Show, type Accessor, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import {
@@ -14,7 +14,7 @@ import {
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
   type Orientation,
-} from '../utils';
+} from '../_prototype';
 import { fieldValidityMapping, useFieldControl, type FieldRootState } from '../field/context';
 
 export interface SliderRootState extends FieldRootState {

@@ -6,7 +6,7 @@ import {
   REASONS,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
-} from '../utils';
+} from '../_prototype';
 import { useToggleGroupContext } from '../toggle-group/context';
 
 export interface ToggleState {

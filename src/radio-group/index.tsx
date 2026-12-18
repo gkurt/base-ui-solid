@@ -8,7 +8,7 @@ import {
   useDirection,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
-} from '../utils';
+} from '../_prototype';
 import { fieldValidityMapping, useFieldControl, type FieldRootState } from '../field/context';
 import { fieldControlProps } from '../field';
 import { RadioGroupContext, type RadioGroupContextValue } from './context';

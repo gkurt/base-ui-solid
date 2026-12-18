@@ -1,4 +1,4 @@
-export * from './utils';
+export * from './_prototype';
 export { Separator } from './separator';
 export { Toggle } from './toggle';
 export { Switch } from './switch';

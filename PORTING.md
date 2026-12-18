@@ -1,0 +1,77 @@
+# Translating Base UI (React) to Solid 2.0
+
+These are the conventions every ported file follows. The aim: put an upstream file and its port side by side and read them line for line. Keep upstream's names, order, comments, JSDoc and dev warnings. Only change what Solid forces.
+
+Upstream clone: `C:\Users\Krtgo\AppData\Local\Temp\claude\s\571278889145\scratchpad\baseui-ref` (commit in README).
+Solid 2.0 reference: `node_modules/solid-js/CHEATSHEET.md` and `node_modules/solid-js/skills/`.
+
+## Files
+
+- One port per upstream file, at the mirrored path (see `AGENTS.md`). Keep the file name, including the `use` prefix.
+- First line: `// Port of packages/<pkg>/src/<path>` (several lines if the file merges more than one).
+- Drop `'use client'`, `React.useDebugValue` and `/* eslint-disable */` comments that only concern React rules.
+- Imports: `@base-ui/utils/x` becomes the relative path to `src/base-utils/x`. React imports become `solid-js` / `@solidjs/web`.
+- Upstream tests: port pure (non-React) `*.test.ts` / `*.spec.ts` next to the module as `*.test.ts`. Hook and component tests are rewritten against our `test-utils` when the behaviour is not already covered.
+- Upstream modules that only exist for React's sake are not ported (list in "Not ported" below). Where upstream code calls them, drop the call and leave `// React-only: <name>`.
+
+## Components run once
+
+A React component body runs on every render. A Solid component body runs once. So:
+
+| Upstream | Port |
+| --- | --- |
+| `props.x` read during render | read `props.x` inside a getter, accessor or JSX, never destructured at setup |
+| `const { a = 1, ...other } = props` | `const a = () => props.a ?? 1`; `const other = omit(props, 'a', ...)` |
+| `React.useState(init)` | `const [x, setX] = signal(init)` (`base-utils/signal`, owned writes allowed); reads become `x()` |
+| `React.useRef(v)` | `const ref = { current: v }` (keep `.current`) |
+| `useRefWithInit(fn)` | `{ current: fn() }` |
+| `useStableCallback(fn)`, `React.useCallback(fn, deps)` | `fn` (functions are already stable) |
+| `useValueAsRef(value)` | an accessor: `() => value` |
+| `React.useMemo(() => f(a, b), [a, b])` | `createMemo(() => f(a(), b()))`, or a plain function when cheap |
+| `useIsoLayoutEffect(fn, deps)`, `React.useEffect(fn, deps)` | `createEffect(() => [deps...], ([...]) => { body; return cleanup; })` (two-phase; the compute reads every dependency) |
+| effect with `[]` deps | `onSettled(() => { body; return cleanup; })` |
+| `useOnMount(fn)` | `onSettled(fn)` |
+| `React.createContext<T \| undefined>(undefined)` | `createContext<T \| undefined>(undefined)` (default-less contexts throw in Solid 2) |
+| `<Ctx.Provider value={v}>` | `<Ctx value={v}>` |
+| `React.forwardRef` | plain function component; `ref` is a prop |
+| `useMergedRefs(a, b)` | `useMergedRefs(a, b)` port: returns one ref function that calls each |
+| `React.ReactNode` / `React.ReactElement` | `JSX.Element` from `@solidjs/web` |
+| `React.cloneElement`, `React.Children` | not available. Use the `render` prop function form instead |
+| `ReactDOM.flushSync(fn)` | `fn(); flush()` |
+| `useTimeout()` / `Timeout` | the ported `Timeout` class, cleared in `onCleanup` |
+
+## Values that change: accessors and getters
+
+- A hook parameter that upstream recomputes each render is passed as a **getter** on the params object. Inside the hook, read it lazily: `params.disabled`, or `const disabled = () => params.disabled ?? false`. Never destructure reactive params.
+- A hook result that upstream recomputes each render is returned as an **accessor** (`() => T`) or as a getter on the returned object. Keep upstream's field names.
+- `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
+- State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).
+
+## Writes in Solid 2.0
+
+- Writes become visible after a flush. Code that writes and then reads in the same handler reads the **plain** value it just wrote (or `store.state`, which updates synchronously), never the signal.
+- Signals written from refs, effects or bodies need `ownedWrite` (`signal()` sets it).
+- A ref must not write a signal that its own element's spread reads (`EFFECT_WRITES_OWN_SOURCE`). Element refs that upstream keeps in state use `createElementRef()` or `store.useStateSetter(key)`, which publish after mount.
+- Don't relay values with effects when the value is derived. Compute it (`EFFECT_RELAY_TEAR`). `ReactStore.useSyncedValue` / `useControlledProp` follow this by deriving the key from the accessor.
+
+## Store (`base-utils/store`)
+
+`Store`, `ReactStore`, `createSelector` and `createSelectorMemoized` keep upstream's API. Differences:
+
+- `store.state` updates synchronously and `subscribe` listeners fire synchronously, as upstream.
+- `store.useState(key, ...args)` and `useStore(store, selector, ...args)` return an **accessor**. Reads are tracked per state key.
+- `useSyncedValue(key, accessor)`, `useSyncedValues({ get a() {...} })` and `useControlledProp(key, accessor)` take accessors or getter objects. The key reads straight from the source in the same flush instead of being copied by an effect.
+- `useContextCallback(key, fn)` assigns `fn` (no stable wrapper needed). `useStateSetter(key)` returns a ref-safe setter.
+
+## useRenderElement
+
+`useRenderElement(element, componentProps, params)` keeps upstream's signature and returns `JSX.Element`.
+
+- `componentProps` is the Solid props object: `render`, `className`/`class`, `style`.
+- `params.state` is a getter object; `params.ref` is a ref or an array of refs; `params.props` is a props object or an array of them, merged with upstream's `mergeProps` semantics.
+- `params.stateAttributesMapping` and `params.enabled` work as upstream.
+- `render` takes a tag name or `(props, state) => JSX`. A React element in `render` has no Solid counterpart.
+
+## Not ported (React-only)
+
+`reactVersion`, `safeReact`, `fastHooks`, `getReactElementRef`, `useForcedRerendering`, `useIsoLayoutEffect` (use `createEffect`), `useStableCallback`, `useValueAsRef`, `useRefWithInit`, `useOnFirstRender`, `hydration`, `useIsHydrating`, `PrehydrationScript`, `StoreInspector` (dev tool).

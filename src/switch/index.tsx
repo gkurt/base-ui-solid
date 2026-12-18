@@ -9,7 +9,7 @@ import {
   visuallyHidden,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
-} from '../utils';
+} from '../_prototype';
 import { useFieldControl } from '../field/context';
 
 export interface SwitchRootState {

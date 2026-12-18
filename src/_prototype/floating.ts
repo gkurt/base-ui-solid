@@ -12,7 +12,7 @@ import {
 } from '@floating-ui/dom';
 import { createEffect, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { signal } from './signal';
+import { signal } from '../base-utils/signal';
 import type { Align, Side } from './types';
 
 export interface AnchorPositioningOptions {

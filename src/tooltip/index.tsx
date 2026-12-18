@@ -11,7 +11,7 @@ import {
   type BaseUIComponentProps,
   type Side,
   type TransitionStatus,
-} from '../utils';
+} from '../_prototype';
 import {
   createPopupRoot,
   PopupArrow,

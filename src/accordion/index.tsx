@@ -16,7 +16,7 @@ import {
   type Orientation,
   type TransitionStatus,
   createElementRef,
-} from '../utils';
+} from '../_prototype';
 
 export type AccordionValue = readonly any[];
 

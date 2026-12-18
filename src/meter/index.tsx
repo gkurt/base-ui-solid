@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { createBaseUIId, createStrictContext, renderElement, signal, type BaseUIComponentProps } from '../utils';
+import { createBaseUIId, createStrictContext, renderElement, signal, type BaseUIComponentProps } from '../_prototype';
 import { formatRangeValue } from '../progress';
 
 export interface MeterRootState {}

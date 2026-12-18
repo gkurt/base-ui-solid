@@ -5,7 +5,7 @@ import {
   REASONS,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
-} from '../utils';
+} from '../_prototype';
 import { useFieldControl } from '../field/context';
 import { CheckboxGroupContext, type CheckboxGroupContextValue } from './context';
 

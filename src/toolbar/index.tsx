@@ -9,7 +9,7 @@ import {
   useDirection,
   type BaseUIComponentProps,
   type Orientation,
-} from '../utils';
+} from '../_prototype';
 
 export interface ToolbarRootState {
   disabled: boolean;

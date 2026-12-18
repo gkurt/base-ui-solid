@@ -14,7 +14,7 @@ import {
   type BaseUIComponentProps,
   type Side,
   type TransitionStatus,
-} from '../utils';
+} from '../_prototype';
 
 /**
  * Previously memoized children to work around children re-creation in utils/mergeProps.

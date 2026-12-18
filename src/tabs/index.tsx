@@ -15,7 +15,7 @@ import {
   type BaseUIComponentProps,
   type Orientation,
   createElementRef,
-} from '../utils';
+} from '../_prototype';
 
 export type TabValue = any;
 export type ActivationDirection = 'left' | 'right' | 'up' | 'down' | 'none';
