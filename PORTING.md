@@ -38,7 +38,10 @@ A React component body runs on every render. A Solid component body runs once. S
 | `React.ReactNode` / `React.ReactElement` | `JSX.Element` from `@solidjs/web` |
 | `React.cloneElement`, `React.Children` | not available. Use the `render` prop function form instead |
 | `ReactDOM.flushSync(fn)` | `fn(); flush()` |
-| `useTimeout()` / `Timeout` | the ported `Timeout` class, cleared in `onCleanup` |
+| `useTimeout()` / `Timeout` | the ported `Timeout` class, cleared in `onCleanup` (same for `useAnimationFrame`, `useInterval`) |
+| `React.CSSProperties` objects | `JSX.CSSProperties`: kebab-case property names, explicit units (`'1px'`, not `1`) |
+| `useId(idProp)` | `useId(() => props.id)` returns an accessor |
+| `useControlled({ controlled, default })` | `controlled` is an accessor; returns `[Accessor<T>, setter]` |
 
 ## Values that change: accessors and getters
 
@@ -74,4 +77,4 @@ A React component body runs on every render. A Solid component body runs once. S
 
 ## Not ported (React-only)
 
-`reactVersion`, `safeReact`, `fastHooks`, `getReactElementRef`, `useForcedRerendering`, `useIsoLayoutEffect` (use `createEffect`), `useStableCallback`, `useValueAsRef`, `useRefWithInit`, `useOnFirstRender`, `hydration`, `useIsHydrating`, `PrehydrationScript`, `StoreInspector` (dev tool).
+`reactVersion`, `safeReact`, `fastHooks`, `getReactElementRef`, `useForcedRerendering`, `useOnMount` (use `onSettled`), `useIsoLayoutEffect` (use `createEffect`), `useStableCallback`, `useValueAsRef`, `useRefWithInit`, `useOnFirstRender`, `hydration`, `useIsHydrating`, `PrehydrationScript`, `StoreInspector` (dev tool).
