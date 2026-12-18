@@ -69,6 +69,9 @@ A React component body runs on every render. A Solid component body runs once. S
 - Capture-phase props (`onClickCapture`, ...) have no Solid equivalent: attach native capture listeners to the element from an effect, and comment that React-tree portal propagation is lost.
 - Interaction hooks return one live props object, `createLiveProps(() => enabled() ? { reference, floating } : {})`, with the bags built once; handlers read options and store state when they fire.
 - Tests that mock `requestAnimationFrame` synchronously call `resetAnimationFrameScheduler()` in `beforeEach`.
+- ARIA booleans are strings (`aria-selected={'true'}`): Solid 2 renders `true` as `""`.
+- A hook whose store can change upstream (a detached trigger moving from its handle's store to the Root's) accepts `S | Accessor<S>`; hooks whose store is fixed take it plain.
+- Upstream's `enabled ? {...} : {}` / `undefined`-while-disabled prop returns become `createLiveProps`.
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).

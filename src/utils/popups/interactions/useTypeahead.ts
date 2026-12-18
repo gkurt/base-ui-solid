@@ -1,0 +1,237 @@
+// Port of packages/react/src/utils/popups/interactions/useTypeahead.ts
+//
+// Solid: runs once at setup. `props` is read lazily (when a key is pressed), so pass getters for
+// values that change. Callbacks are plain functions; events are native.
+import { useTimeout } from '../../../base-utils/useTimeout';
+import { EMPTY_ARRAY } from '../../../base-utils/empty';
+import { isElementVisible, isListIndexDisabled } from '../../../internals/composite/listIndex';
+import type { DisabledIndices } from '../../../internals/composite/listIndex';
+import { stopEvent } from '../event';
+
+export interface UseTypeaheadProps {
+  /**
+   * Returns the label of the item at an index, or `null` when it has none. Labels are read one at
+   * a time, so a match near the active item doesn't read the rest.
+   */
+  getLabel: (index: number) => string | null;
+  /**
+   * Returns how many items there are.
+   */
+  getCount: () => number;
+  /**
+   * Returns the index of the active (focused or highlighted) item in the list. It's read when a
+   * key is pressed, so the active item doesn't have to be known during render.
+   */
+  getActiveIndex: () => number | null;
+  /**
+   * Callback invoked with the matching index if found as the user types.
+   */
+  onMatch?: ((index: number, event: KeyboardEvent) => void) | undefined;
+  /**
+   * Optional list of item elements, by index.
+   * When an element exists for an index, typeahead skips it if it is hidden by
+   * `display: none`, `visibility: hidden|collapse`, other browser-reported
+   * visibility checks, or native disabled state.
+   */
+  elementsRef?: { current: Array<HTMLElement | null> } | undefined;
+  /**
+   * Indices that are disabled, either as an array or a predicate (the same shape as
+   * `useListNavigation`'s `disabledIndices`). Disabled items are skipped while matching,
+   * so a single keypress advances to the next selectable item (matching native `<select>`
+   * and arrow-key navigation). The explicit disabled check doesn't read `elementsRef`, so
+   * consumers whose items stay mounted-but-hidden while closed can still skip disabled items
+   * without passing `elementsRef`.
+   */
+  disabledIndices?: DisabledIndices | undefined;
+  /**
+   * Callback invoked with the current typing activity as the user types.
+   */
+  onTyping?: ((isTyping: boolean) => void) | undefined;
+  /**
+   * The number of milliseconds to wait before resetting the typed string.
+   * @default 750
+   */
+  resetMs?: number | undefined;
+  /**
+   * The index of the selected item in the list, if available.
+   * @default null
+   */
+  selectedIndex?: number | null | undefined;
+  /**
+   * Whether typing keys are stopped from reaching other handlers. Space is always stopped while
+   * the user is typing.
+   * @default false
+   */
+  stopTypingKeys?: boolean | undefined;
+}
+
+export interface UseTypeaheadReturnValue {
+  /**
+   * Handles a key press, matching the typed string against the list.
+   */
+  onKeyDown: (event: KeyboardEvent) => void;
+  /** Whether a key would continue an existing search. */
+  isTyping: () => boolean;
+  /**
+   * Ends the typing session, so the next key press starts a new search from the active item.
+   */
+  endSession: () => void;
+  /**
+   * Ends the typing session and forgets the last match.
+   */
+  reset: () => void;
+}
+
+/**
+ * Matches items as the user types. Keys typed in quick succession build one search, which
+ * starts from the item after the active one and resets after a pause. Typing the same letter
+ * again cycles through the items that start with it.
+ */
+export function useTypeahead(props: UseTypeaheadProps): UseTypeaheadReturnValue {
+  // Solid: read when called, so the latest props are used.
+  const getLabel = (index: number) => props.getLabel(index);
+  const getCount = () => props.getCount();
+  const getActiveIndex = () => props.getActiveIndex();
+
+  const onTyping = (isTyping: boolean) => props.onTyping?.(isTyping);
+
+  const timeout = useTimeout();
+  const stringRef = { current: '' };
+  const prevIndexRef: { current: number | null } = { current: -1 };
+  const matchIndexRef: { current: number | null } = { current: null };
+
+  const isTyping = () => stringRef.current !== '';
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const {
+      elementsRef,
+      onMatch: onMatchProp,
+      disabledIndices,
+      resetMs = 750,
+      selectedIndex = null,
+      stopTypingKeys = false,
+    } = props;
+
+    function getElement(index: number) {
+      return elementsRef?.current[index];
+    }
+
+    function isItemAvailable(index: number) {
+      const element = getElement(index);
+      if ((element && !isElementVisible(element)) || element?.matches(':disabled')) {
+        return false;
+      }
+      // Visibility and native disabled state are handled above; pass an empty
+      // element list so `isListIndexDisabled` resolves only the explicit
+      // `disabledIndices` (array/predicate) and skips its own fallbacks.
+      // Consumers that don't pass `disabledIndices` keep matching every visible
+      // item except native disabled elements provided through `elementsRef`.
+      return disabledIndices == null || !isListIndexDisabled(EMPTY_ARRAY, index, disabledIndices);
+    }
+
+    function getMatchingIndex(string: string, startIndex = 0) {
+      const count = getCount();
+      if (count === 0) {
+        return -1;
+      }
+
+      const normalizedStartIndex = ((startIndex % count) + count) % count;
+      const lowerString = string.toLowerCase();
+
+      for (let offset = 0; offset < count; offset += 1) {
+        const index = (normalizedStartIndex + offset) % count;
+        const text = getLabel(index);
+        if (!text?.toLowerCase().startsWith(lowerString) || !isItemAvailable(index)) {
+          continue;
+        }
+        return index;
+      }
+      return -1;
+    }
+
+    if (stringRef.current.length > 0 && event.key === ' ') {
+      // Space should continue the in-progress typeahead session.
+      stopEvent(event);
+      onTyping?.(true);
+    }
+
+    if (stringRef.current.length > 0 && stringRef.current[0] !== ' ') {
+      if (getMatchingIndex(stringRef.current) === -1 && event.key !== ' ') {
+        onTyping?.(false);
+      }
+    }
+
+    if (
+      // Character key.
+      event.key.length !== 1 ||
+      // Modifier key.
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    if (stopTypingKeys && event.key !== ' ') {
+      stopEvent(event);
+      onTyping?.(true);
+    }
+
+    // Capture whether this is a new typing session before mutating the string.
+    const isNewSession = stringRef.current === '';
+    if (isNewSession) {
+      prevIndexRef.current = selectedIndex ?? getActiveIndex() ?? -1;
+    }
+
+    // Cycle on a repeated letter unless the doubled prefix itself matches an available
+    // item. For example, "aa" finds Aaron, but Aaron doesn't prevent cycling with "bb".
+    if (stringRef.current === event.key && getMatchingIndex(event.key + event.key) === -1) {
+      stringRef.current = '';
+      prevIndexRef.current = matchIndexRef.current;
+    }
+
+    stringRef.current += event.key;
+    timeout.start(resetMs, () => {
+      stringRef.current = '';
+      prevIndexRef.current = matchIndexRef.current;
+      onTyping?.(false);
+    });
+
+    // Compute the starting index for this search.
+    // If this is a new typing session (string is empty), base it on the current
+    // selection/active item; otherwise continue from the last matched index.
+    const prevIndex = isNewSession
+      ? (selectedIndex ?? getActiveIndex() ?? -1)
+      : prevIndexRef.current;
+    const startIndex = (prevIndex ?? 0) + 1;
+
+    const index = getMatchingIndex(stringRef.current, startIndex);
+
+    if (index !== -1) {
+      onMatchProp?.(index, event);
+      matchIndexRef.current = index;
+    } else if (event.key !== ' ') {
+      stringRef.current = '';
+      onTyping?.(false);
+    }
+  };
+
+  const endSession = () => {
+    timeout.clear();
+    stringRef.current = '';
+    prevIndexRef.current = matchIndexRef.current;
+    onTyping?.(false);
+  };
+
+  const reset = () => {
+    timeout.clear();
+    matchIndexRef.current = null;
+
+    if (stringRef.current !== '') {
+      stringRef.current = '';
+      onTyping?.(false);
+    }
+  };
+
+  return { onKeyDown, isTyping, endSession, reset };
+}
