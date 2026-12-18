@@ -162,7 +162,10 @@ function createMergedProxy<T>(layers: PropsOf[]): T {
       },
       ownKeys: () => keys(),
       getOwnPropertyDescriptor(_, key) {
-        return { configurable: true, enumerable: true, get: () => read(key as string) };
+        if (typeof key === 'symbol' || !keys().includes(key)) {
+          return undefined;
+        }
+        return { configurable: true, enumerable: true, get: () => read(key) };
       },
       set: () => true,
     },

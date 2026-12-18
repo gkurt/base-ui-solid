@@ -31,13 +31,16 @@ A React component body runs on every render. A Solid component body runs once. S
 | `useIsoLayoutEffect(fn, deps)`, `React.useEffect(fn, deps)` | `createEffect(() => [deps...], ([...]) => { body; return cleanup; })` (two-phase; the compute reads every dependency) |
 | effect with `[]` deps | `onSettled(() => { body; return cleanup; })` |
 | `useOnMount(fn)` | `onSettled(fn)` |
-| `React.createContext<T \| undefined>(undefined)` | `createContext<T \| null>(null)`, read with `useContext(Ctx) ?? undefined`: in Solid 2 reading a context whose default is `undefined` throws outside a provider. Contexts with a real default (e.g. direction `'ltr'`) keep it |
+| `React.createContext<T \| undefined>(undefined)` | `createContext<T \| null>(null)`, read with `useContext(Ctx) ?? undefined`. Verified: in Solid 2, reading a context whose default is `undefined` (or missing) throws outside a provider. Contexts with a real upstream default keep it (`createContext<T>(DEFAULT)`) |
 | `<Ctx.Provider value={v}>` | `<Ctx value={v}>` |
 | `React.forwardRef` | plain function component; `ref` is a prop |
 | `onFocus` / `onBlur` on a container, relying on React's bubbling | `onFocusIn` / `onFocusOut` (Solid binds the native, non-bubbling events) |
 | `useForcedRerendering` + layout-effect flush | a version signal tracked by a two-phase `createEffect` |
 | a ref callback re-created when its deps change | register in the ref, re-register from a deferred effect on the deps, unregister with `onCleanup` in the body (not allowed inside refs; Solid never calls refs with `null`) |
 | a component that provides a context and renders its own element | call `useRenderElement` inside the provider's children, so the element resolves the context |
+| `React.Dispatch<SetStateAction<T>>`, `React.RefObject<T>` | `(value: T \| ((prev: T) => T)) => void`, `{ current: T }` |
+| `htmlFor` | `for` |
+| an effect that runs after every commit (no deps) | an effect on the inputs it reads; comment what is lost |
 | `useMergedRefs(a, b)` | `useMergedRefs(a, b)` port: returns one ref function that calls each |
 | `React.ReactNode` / `React.ReactElement` | `JSX.Element` from `@solidjs/web` |
 | `React.cloneElement`, `React.Children` | not available. Use the `render` prop function form instead |
@@ -51,6 +54,8 @@ A React component body runs on every render. A Solid component body runs once. S
 
 - A hook parameter that upstream recomputes each render is passed as a **getter** on the params object. Inside the hook, read it lazily: `params.disabled`, or `const disabled = () => params.disabled ?? false`. Never destructure reactive params.
 - A hook result that upstream recomputes each render is returned as an **accessor** (`() => T`) or as a getter on the returned object. Keep upstream's field names.
+- A changing positional hook argument becomes `Accessor<T>` (default `() => value` where upstream has a default value).
+- A props getter keeps upstream's key set: decide conditional keys when the getter is called, not with getters returning `undefined` (a present key overrides props merged to its left).
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).
