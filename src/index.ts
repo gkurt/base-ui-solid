@@ -28,3 +28,6 @@ export { Dialog } from './dialog';
 export { AlertDialog } from './alert-dialog';
 export { Popover } from './popover';
 export { PreviewCard } from './preview-card';
+export { Tooltip } from './tooltip';
+export { Menu } from './menu';
+export { Select } from './select';

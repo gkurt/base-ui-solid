@@ -119,7 +119,6 @@ export function createAnchorPositioning(options: AnchorPositioningOptions) {
     transform: `translate(${Math.round(x())}px, ${Math.round(y())}px)`,
     '--transform-origin': transformOrigin(),
     ...vars(),
-    ...(positioned() ? {} : { visibility: 'hidden' }),
   });
 
   const arrowStyles = (): JSX.CSSProperties => {
@@ -129,5 +128,5 @@ export function createAnchorPositioning(options: AnchorPositioningOptions) {
     return s;
   };
 
-  return { floatingStyles, arrowStyles, side: renderedSide, align: renderedAlign, anchorHidden };
+  return { floatingStyles, arrowStyles, side: renderedSide, align: renderedAlign, anchorHidden, positioned };
 }

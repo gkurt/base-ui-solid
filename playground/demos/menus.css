@@ -1,0 +1,59 @@
+/* Demo styles for Tooltip / Menu / Select — driven entirely by Base UI data attributes. */
+.mx-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.mx-note { font-size: 13px; color: #6b7280; }
+.mx-toolbar { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid #e5e7eb; border-radius: 8px; background: #f9fafb; }
+
+.mx-button, .mx-icon-button {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px;
+  border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: #111827;
+  font: inherit; font-size: 14px; cursor: default; user-select: none;
+}
+.mx-icon-button { width: 34px; height: 32px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+.mx-button:hover, .mx-icon-button:hover { background: #f3f4f6; }
+.mx-button[data-popup-open], .mx-icon-button[data-popup-open] { background: #f3f4f6; }
+.mx-button:focus-visible, .mx-icon-button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+
+/* Popups */
+.mx-popup {
+  box-sizing: border-box; min-width: 180px; padding: 4px; border-radius: 10px;
+  background: #fff; color: #111827; outline: 0;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 10px 24px -6px rgb(0 0 0 / 0.18);
+  transform-origin: var(--transform-origin);
+  transition: transform 150ms, opacity 150ms;
+}
+.mx-popup[data-starting-style], .mx-popup[data-ending-style] { opacity: 0; transform: scale(0.92); }
+.mx-select-popup { min-width: var(--anchor-width); max-height: var(--available-height); overflow-y: auto; }
+
+.mx-item {
+  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px;
+  border-radius: 6px; font-size: 14px; outline: 0; cursor: default; user-select: none;
+}
+.mx-item[data-highlighted] { background: #111827; color: #fff; }
+.mx-item[data-disabled] { color: #9ca3af; }
+.mx-check-item { display: grid; grid-template-columns: 14px 1fr; padding-left: 8px; }
+.mx-check-text { grid-column: 2; }
+.mx-indicator { grid-column: 1; display: flex; }
+.mx-submenu-trigger { justify-content: space-between; }
+.mx-submenu-trigger[data-popup-open]:not([data-highlighted]) { background: #f3f4f6; }
+.mx-separator { height: 1px; margin: 4px 6px; background: #e5e7eb; }
+.mx-group-label { padding: 4px 10px; font-size: 12px; color: #6b7280; }
+
+/* Select trigger */
+.mx-select-trigger { min-width: 180px; justify-content: space-between; }
+.mx-select-trigger[data-placeholder] { color: #6b7280; }
+.mx-select-icon { display: flex; transition: transform 150ms; }
+.mx-select-icon[data-popup-open] { transform: rotate(180deg); }
+
+/* Tooltip */
+.mx-tooltip {
+  padding: 4px 8px; border-radius: 6px; background: #111827; color: #fff; font-size: 13px;
+  transform-origin: var(--transform-origin);
+  transition: transform 150ms, opacity 150ms;
+}
+.mx-tooltip[data-starting-style], .mx-tooltip[data-ending-style] { opacity: 0; transform: scale(0.9); }
+.mx-tooltip[data-instant] { transition-duration: 0ms; }
+.mx-tooltip-arrow { display: flex; color: #111827; }
+.mx-tooltip-arrow[data-side='top'] { bottom: -9px; }
+.mx-tooltip-arrow[data-side='bottom'] { top: -9px; transform: rotate(180deg); }
+.mx-tooltip-arrow[data-side='left'] { right: -14px; transform: rotate(-90deg); }
+.mx-tooltip-arrow[data-side='right'] { left: -14px; transform: rotate(90deg); }
