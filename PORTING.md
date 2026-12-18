@@ -81,6 +81,14 @@ A React component body runs on every render. A Solid component body runs once. S
 - `useSyncedValue(key, accessor)`, `useSyncedValues({ get a() {...} })` and `useControlledProp(key, accessor)` take accessors or getter objects. The key reads straight from the source in the same flush instead of being copied by an effect.
 - `useContextCallback(key, fn)` assigns `fn` (no stable wrapper needed). `useStateSetter(key)` returns a ref-safe setter.
 
+Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupStore`'s pattern: a store that overrides `setState` calls `this.resolveSyncedKeys(newState)` and reads the previous state from `this.committedState` (see `value-popup/ValuePopupStore.ts`). Hooks that take a store accept a `Pick` of the `ReactStore` members they use (a class with private members makes TypeScript reject subclass stores with more state). Seeding a store from props at setup uses `untrack`. Context values from providers are static: put changing values behind getters.
+
+## Testing
+
+- Shared test helpers live in `test/` (upstream: `packages/react/test`).
+- `vitest run` hides console output: run with `--silent=false` to see Solid dev diagnostics.
+- Solid runs effects in creation order, while React runs a child's layout effects before its parent's: a test that relies on that order renders the parent's hook after its children.
+
 ## useRenderElement
 
 `useRenderElement(element, componentProps, params)` keeps upstream's signature and returns `JSX.Element`.

@@ -1,5 +1,5 @@
 // Port of packages/react/src/internals/useAnimationsFinished.ts
-import { flush, type Accessor } from 'solid-js';
+import { flush, type Accessor, untrack } from 'solid-js';
 import { useAnimationFrame } from '../base-utils/useAnimationFrame';
 import { NOOP } from '../base-utils/empty';
 import { resolveRef } from '../utils/resolveRef';
@@ -117,7 +117,8 @@ export function useAnimationsFinished(
   ) => {
     frame.cancel();
 
-    const waitForStartingStyleRemoved = read(waitForStartingStyleRemovedParam);
+    // Runs inside effect callbacks: read without tracking (STRICT_READ_UNTRACKED).
+    const waitForStartingStyleRemoved = untrack(() => read(waitForStartingStyleRemovedParam));
     const batch = read(batchParam);
 
     const element =

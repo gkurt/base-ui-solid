@@ -158,6 +158,33 @@ describe('ReactStore', () => {
     });
   });
 
+  it('readers that tracked a key before syncing started switch to the source', () => {
+    createRoot((dispose) => {
+      const store = makeStore();
+      const seen: number[] = [];
+      createEffect(store.useState('value'), (v) => {
+        seen.push(v);
+      });
+      flush();
+      store.useSyncedValue('value', () => 9);
+      flush();
+      expect(seen).toEqual([0, 9]);
+      dispose();
+    });
+  });
+
+  it('keeps the last synced value after the owner is disposed', () => {
+    const store = makeStore();
+    createRoot((dispose) => {
+      const [value] = createSignal(4, { ownedWrite: true });
+      store.useSyncedValue('value', value);
+      dispose();
+    });
+    expect(store.state.value).toBe(4);
+    store.set('value', 5);
+    expect(store.state.value).toBe(5);
+  });
+
   describe('observe', () => {
     it('calls the listener immediately and when the selected value changes', () => {
       const store = makeStore();

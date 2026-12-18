@@ -181,6 +181,16 @@ export class Store<State> {
     return Reflect.ownKeys(this.raw as object);
   }
 
+  /** @internal Solid: re-runs the tracked readers of `key` (its source changed outside `setState`). */
+  protected touchKey(key: PropertyKey) {
+    this.keyVersions.get(key)?.[1]((v) => v + 1);
+  }
+
+  /** @internal Solid: stores a value without notifying (the readers already see it). */
+  protected writeRawKey(key: PropertyKey, value: unknown) {
+    this.raw = { ...this.raw, [key]: value };
+  }
+
   private versionOf(key: PropertyKey) {
     let version = this.keyVersions.get(key);
     if (!version) {

@@ -216,12 +216,26 @@ export class ReactStore<
 
   /** Solid-only: makes `key` read from `read`, and notifies listeners when it changes. */
   private deriveKey(key: PropertyKey, read: () => unknown, fallback: boolean) {
-    this.derivedKeys.set(key, { read, fallback });
+    const entry = { read, fallback };
+    this.derivedKeys.set(key, entry);
+    // Readers that tracked the stored value before syncing started must switch to the source.
+    this.touchKey(key);
     createEffect(
       () => read(),
       () => this.notifyListeners(),
       { defer: true },
     );
+    // When the owner goes away, keep the last value and stop reading its (disposed) source.
+    onCleanup(() => {
+      if (this.derivedKeys.get(key) !== entry) {
+        return;
+      }
+      const last = untrack(read);
+      this.derivedKeys.delete(key);
+      if (last !== undefined || !fallback) {
+        this.writeRawKey(key, last);
+      }
+    });
   }
 }
 
