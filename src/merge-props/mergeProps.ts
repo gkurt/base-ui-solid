@@ -21,7 +21,8 @@ import { mergeObjects } from '../base-utils/mergeObjects';
 import type { BaseUIEvent } from '../internals/types';
 
 type PropsOf = Record<string, any>;
-type InputProps<T extends PropsOf = PropsOf> = T | ((otherProps: T) => T) | undefined | null;
+// Solid: inputs are untyped props objects; the result type is a parameter (upstream: an element type).
+type InputProps = PropsOf | ((otherProps: any) => PropsOf) | undefined | null;
 
 const EMPTY_PROPS = {};
 
@@ -50,12 +51,12 @@ const EMPTY_PROPS = {};
  * @returns The merged props.
  * @public
  */
-export function mergeProps<T extends PropsOf = PropsOf>(
-  a: InputProps<T>,
-  b: InputProps<T>,
-  c?: InputProps<T>,
-  d?: InputProps<T>,
-  e?: InputProps<T>,
+export function mergeProps<T = PropsOf>(
+  a: InputProps,
+  b: InputProps,
+  c?: InputProps,
+  d?: InputProps,
+  e?: InputProps,
 ): T {
   return mergePropsN([a, b, c, d, e]);
 }
@@ -70,7 +71,7 @@ export function mergeProps<T extends PropsOf = PropsOf>(
  * @see mergeProps
  * @public
  */
-export function mergePropsN<T extends PropsOf = PropsOf>(props: InputProps<T>[]): T {
+export function mergePropsN<T = PropsOf>(props: InputProps[]): T {
   // The layers merged so far. A props getter replaces them with its result.
   let layers: PropsOf[] = [];
   for (const inputProps of props) {
@@ -78,7 +79,7 @@ export function mergePropsN<T extends PropsOf = PropsOf>(props: InputProps<T>[])
       continue;
     }
     if (isPropsGetter(inputProps)) {
-      const previous = layers.length === 0 ? (EMPTY_PROPS as T) : createMergedProxy<T>(layers);
+      const previous = layers.length === 0 ? EMPTY_PROPS : createMergedProxy<PropsOf>(layers);
       // Getter-returned handlers intentionally keep their existing semantics.
       layers = [inputProps(previous) ?? EMPTY_PROPS];
     } else {
@@ -88,7 +89,7 @@ export function mergePropsN<T extends PropsOf = PropsOf>(props: InputProps<T>[])
   return createMergedProxy<T>(layers);
 }
 
-function createMergedProxy<T extends PropsOf>(layers: PropsOf[]): T {
+function createMergedProxy<T>(layers: PropsOf[]): T {
   const handlerCache = new Map<string, { handlers: Function[]; fn: Function }>();
 
   const keys = () => {
@@ -248,9 +249,7 @@ function isEventHandlerKey(key: string) {
   return code >= 65 /* A */ && code <= 90 /* Z */;
 }
 
-function isPropsGetter<T extends PropsOf>(
-  inputProps: InputProps<T>,
-): inputProps is (props: T) => T {
+function isPropsGetter(inputProps: InputProps): inputProps is (props: any) => PropsOf {
   return typeof inputProps === 'function';
 }
 

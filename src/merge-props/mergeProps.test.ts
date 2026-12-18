@@ -83,7 +83,7 @@ describe('mergeProps', () => {
     const mergedProps = mergeProps(
       {},
       {
-        onMouseDown(event) {
+        onMouseDown(event: any) {
           event.preventBaseUIHandler();
           prevented = event.baseUIHandlerPrevented === true;
         },
@@ -100,7 +100,7 @@ describe('mergeProps', () => {
 
     const mergedProps = mergeProps(
       {
-        onMouseDown(event) {
+        onMouseDown(event: any) {
           event.preventBaseUIHandler();
           prevented = event.baseUIHandlerPrevented === true;
         },
@@ -120,7 +120,7 @@ describe('mergeProps', () => {
 
     const mergedProps = mergePropsN([
       {
-        onMouseDown(event) {
+        onMouseDown(event: any) {
           event.preventBaseUIHandler();
           prevented = event.baseUIHandlerPrevented === true;
         },
@@ -141,7 +141,7 @@ describe('mergeProps', () => {
     const mergedProps = mergeProps(
       {},
       {
-        onContextMenu(event) {
+        onContextMenu(event: any) {
           event.preventBaseUIHandler();
           prevented = event.baseUIHandlerPrevented === true;
         },
@@ -155,7 +155,7 @@ describe('mergeProps', () => {
 
   it('leaves functions with non-event prop names unwrapped', () => {
     const props = { isActive: vi.fn(), OnClick: vi.fn(), on: vi.fn(), onchange: vi.fn() };
-    const merged = mergeProps<React.ComponentType<typeof props>>(props, undefined);
+    const merged = mergeProps<typeof props>(props, undefined);
 
     expect(merged.isActive).toBe(props.isActive);
     expect(merged.OnClick).toBe(props.OnClick);
@@ -280,7 +280,7 @@ describe('mergeProps', () => {
         },
       },
       {
-        onClick: function onClick1(event) {
+        onClick: function onClick1(event: any) {
           event.preventBaseUIHandler();
         },
       },
@@ -302,7 +302,7 @@ describe('mergeProps', () => {
         },
       },
       {
-        onClick(event: BaseUIEvent<React.MouseEvent>) {
+        onClick(event: BaseUIEvent<MouseEvent>) {
           event.preventBaseUIHandler();
           log.push('1');
         },
@@ -396,12 +396,12 @@ describe('mergeProps', () => {
 
     const mergedProps = mergeProps<any>(
       {
-        onMouseDown(_event: BaseUIEvent<React.MouseEvent>, details: { reason: string }) {
+        onMouseDown(_event: BaseUIEvent<MouseEvent>, details: { reason: string }) {
           log.push(['ours', details.reason]);
         },
       },
       {
-        onMouseDown(_event: BaseUIEvent<React.MouseEvent>, details: { reason: string }) {
+        onMouseDown(_event: BaseUIEvent<MouseEvent>, details: { reason: string }) {
           log.push(['theirs', details.reason]);
         },
       },
@@ -439,7 +439,7 @@ describe('mergeProps', () => {
         onClick() {},
       },
       {
-        onClick(event) {
+        onClick(event: any) {
           event.preventBaseUIHandler();
           observedFlag = event.baseUIHandlerPrevented;
         },
@@ -559,7 +559,7 @@ describe('mergeProps', () => {
           },
         },
         (props) => ({
-          onClick(event: BaseUIEvent<React.MouseEvent>) {
+          onClick(event: BaseUIEvent<MouseEvent>) {
             // Call preventBaseUIHandler to signal prevention
             event.preventBaseUIHandler();
             log.push('getter-handler');
@@ -592,7 +592,7 @@ describe('mergeProps', () => {
           },
         },
         (props) => ({
-          onClick(event: BaseUIEvent<React.MouseEvent>) {
+          onClick(event: BaseUIEvent<MouseEvent>) {
             // Call preventBaseUIHandler to signal prevention
             event.preventBaseUIHandler();
             log.push('getter-handler');
