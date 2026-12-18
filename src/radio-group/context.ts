@@ -12,5 +12,5 @@ export interface RadioGroupContextValue {
   registerValue(el: HTMLElement, value: unknown): void;
   touched(): void;
 }
-export const RadioGroupContext = createContext<RadioGroupContextValue>();
-export const useRadioGroupContext = () => useContext(RadioGroupContext);
+export const RadioGroupContext = createContext<RadioGroupContextValue | null>(null);
+export const useRadioGroupContext = () => useContext(RadioGroupContext) ?? undefined;

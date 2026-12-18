@@ -1,5 +1,5 @@
-import { createSignal, type JSX } from 'solid-js';
-import { createBaseUIId, createStrictContext, renderElement, type BaseUIComponentProps } from '../utils';
+import type { JSX } from '@solidjs/web';
+import { createBaseUIId, createStrictContext, renderElement, signal, type BaseUIComponentProps } from '../utils';
 
 export type ProgressStatus = 'indeterminate' | 'progressing' | 'complete';
 export interface ProgressRootState {
@@ -42,7 +42,7 @@ export interface ProgressRootProps extends BaseUIComponentProps<'div', ProgressR
 }
 
 function ProgressRoot(props: ProgressRootProps) {
-  const [labelId, setLabelId] = createSignal<string>();
+  const [labelId, setLabelId] = signal<string>();
   const min = () => props.min ?? 0;
   const max = () => props.max ?? 100;
   const value = () =>

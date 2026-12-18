@@ -1,10 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Popover } from './index';
 import { PreviewCard } from '../preview-card';
 
 afterEach(() => {
-  document.body.replaceChildren();
   vi.useRealTimers();
 });
 
@@ -94,13 +93,16 @@ describe('Popover', () => {
     const trigger = screen.getByText('Open');
     fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
     vi.advanceTimersByTime(50);
+    flush();
     expect(screen.queryByTestId('popup')).toBeNull();
     vi.advanceTimersByTime(60);
+    flush();
     expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
     expect(onOpenChange).toHaveBeenLastCalledWith(true, expect.objectContaining({ reason: 'trigger-hover' }));
     expect(trigger).not.toHaveAttribute('data-pressed');
     fireEvent.pointerLeave(trigger, { pointerType: 'mouse' });
     vi.advanceTimersByTime(1);
+    flush();
     expect(onOpenChange).toHaveBeenLastCalledWith(false, expect.objectContaining({ reason: 'trigger-hover' }));
   });
 
@@ -130,8 +132,10 @@ describe('PreviewCard', () => {
     expect(trigger.tagName).toBe('A');
     fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
     vi.advanceTimersByTime(599);
+    flush();
     expect(screen.queryByTestId('popup')).toBeNull();
     vi.advanceTimersByTime(1);
+    flush();
     expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
     expect(trigger).toHaveAttribute('data-popup-open');
   });
@@ -152,6 +156,7 @@ describe('PreviewCard', () => {
     ));
     fireEvent.focus(screen.getByText('Link'));
     vi.advanceTimersByTime(0);
+    flush();
     expect(screen.getByTestId('popup')).toBeInTheDocument();
   });
 });

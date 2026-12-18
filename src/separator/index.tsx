@@ -1,4 +1,3 @@
-import { splitProps } from 'solid-js';
 import { renderElement, type BaseUIComponentProps, type Orientation } from '../utils';
 
 export interface SeparatorState {

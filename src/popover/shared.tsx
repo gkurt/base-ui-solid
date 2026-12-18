@@ -1,18 +1,6 @@
-import {
-  children as resolveChildren,
-  createContext,
-  mergeProps as solidMergeProps,
-  createEffect,
-  createSignal,
-  on,
-  onCleanup,
-  Show,
-  untrack,
-  useContext,
-  type Accessor,
-  type JSX,
-} from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { createContext, createEffect, onCleanup, Show, untrack, useContext, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Portal } from '@solidjs/web';
 import {
   createAnchorPositioning,
   createBaseUIId,
@@ -20,6 +8,7 @@ import {
   createControllableSignal,
   createTransitionStatus,
   renderElement,
+  signal,
   transitionAttributes,
   useDirection,
   type Align,
@@ -28,20 +17,6 @@ import {
   type Side,
   type TransitionStatus,
 } from '../utils';
-
-/**
- * Workaround for a utils bug: `mergeProps`' `children` getter resolves function sources (the
- * state-attribute source), so Solid's children effect tracks component state and recreates the
- * children on every state change. Memoizing children once keeps them stable.
- */
-export function stableChildren<P extends { children?: any }>(props: P): P {
-  const memo = resolveChildren(() => props.children);
-  return solidMergeProps(props, {
-    get children() {
-      return memo();
-    },
-  }) as P;
-}
 
 /* ------------------------------------------------------------------------------------------------
  * Shared overlay building blocks for Dialog, AlertDialog, Popover and PreviewCard.
@@ -99,11 +74,11 @@ export function createOverlayStore(props: OverlayRootProps, idPrefix: string): O
     value: () => props.open,
     defaultValue: () => props.defaultOpen ?? false,
   });
-  const [openReason, setOpenReason] = createSignal<OpenChangeReason>();
-  const [triggerEl, setTriggerEl] = createSignal<HTMLElement>();
-  const [popupEl, setPopupEl] = createSignal<HTMLElement>();
-  const [titleId, setTitleId] = createSignal<string>();
-  const [descriptionId, setDescriptionId] = createSignal<string>();
+  const [openReason, setOpenReason] = signal<OpenChangeReason>();
+  const [triggerEl, setTriggerEl] = signal<HTMLElement>();
+  const [popupEl, setPopupEl] = signal<HTMLElement>();
+  const [titleId, setTitleId] = signal<string>();
+  const [descriptionId, setDescriptionId] = signal<string>();
   const { mounted, status } = createTransitionStatus(open, popupEl);
 
   const setOpen: OverlayStore['setOpen'] = (next, reason, event, trigger) => {
@@ -117,14 +92,12 @@ export function createOverlayStore(props: OverlayRootProps, idPrefix: string): O
 
   // onOpenChangeComplete: after the enter animation settles, or after unmount on close.
   createEffect(
-    on(
-      () => [status(), mounted()] as const,
-      ([s, m], prev) => {
-        if (s === 'idle' && open() && prev?.[0] !== 'idle') props.onOpenChangeComplete?.(true);
-        if (!m && prev?.[1]) props.onOpenChangeComplete?.(false);
-      },
-      { defer: true },
-    ),
+    () => ({ s: status(), m: mounted(), o: open() }),
+    ({ s, m, o }, prev) => {
+      if (s === 'idle' && o && prev?.s !== 'idle') props.onOpenChangeComplete?.(true);
+      if (!m && prev?.m) props.onOpenChangeComplete?.(false);
+    },
+    { defer: true },
   );
 
   if (props.actionsRef) {
@@ -167,18 +140,18 @@ export const usePortalKeepMounted = () => useContext(PortalContext);
 export interface OverlayPortalProps {
   keepMounted?: boolean;
   /** Where to mount (defaults to document.body). */
-  container?: Node;
+  container?: Element | ShadowRoot;
   children?: JSX.Element;
 }
 
 export function OverlayPortal(props: OverlayPortalProps & { store: OverlayStore }) {
   return (
     <Show when={props.store.mounted() || props.keepMounted}>
-      <Portal
-        mount={props.container}
-        ref={(el: HTMLElement) => el.setAttribute('data-base-ui-layer', '')}
-      >
-        <PortalContext.Provider value={() => !!props.keepMounted}>{props.children}</PortalContext.Provider>
+      <Portal mount={props.container}>
+        {/* Marks a portaled layer so focus traps tolerate nested layers (2.0 Portal takes no ref). */}
+        <div data-base-ui-layer="" style={{ display: 'contents' }}>
+          <PortalContext value={() => !!props.keepMounted}>{props.children}</PortalContext>
+        </div>
       </Portal>
     </Show>
   );
@@ -249,8 +222,8 @@ export interface PositionerContextValue {
   arrowStyles: Accessor<JSX.CSSProperties>;
   setArrowEl(el: HTMLElement | undefined): void;
 }
-const PositionerContext = createContext<PositionerContextValue>();
-export const usePositionerContext = () => useContext(PositionerContext);
+const PositionerContext = createContext<PositionerContextValue | null>(null);
+export const usePositionerContext = () => useContext(PositionerContext) ?? undefined;
 
 export interface PositionerState {
   open: boolean;
@@ -288,8 +261,8 @@ export function OverlayPositioner(
   props: OverlayPositionerProps & { store: OverlayStore; defaultSideOffset?: number },
 ) {
   const store = props.store;
-  const [floating, setFloating] = createSignal<HTMLElement>();
-  const [arrowEl, setArrowEl] = createSignal<HTMLElement>();
+  const [floating, setFloating] = signal<HTMLElement>();
+  const [arrowEl, setArrowEl] = signal<HTMLElement>();
   const direction = useDirection();
   const positioning = createAnchorPositioning({
     anchor: () => props.anchor ?? store.triggerEl(),
@@ -326,10 +299,10 @@ export function OverlayPositioner(
     setArrowEl,
   };
   return (
-    <PositionerContext.Provider value={ctx}>
+    <PositionerContext value={ctx}>
       {renderElement({
         tag: 'div',
-        props: stableChildren(props),
+        props,
         state,
         stateAttributesMapping: positionerMapping,
         omit: [...POSITIONER_KEYS, 'store', 'defaultSideOffset'],
@@ -344,7 +317,7 @@ export function OverlayPositioner(
           },
         },
       })}
-    </PositionerContext.Provider>
+    </PositionerContext>
   );
 }
 
@@ -371,7 +344,7 @@ export function OverlayArrow(props: BaseUIComponentProps<'div', ArrowState> & { 
   };
   return renderElement({
     tag: 'div',
-    props: stableChildren(props),
+    props,
     state,
     stateAttributesMapping: positionerMapping,
     omit: ['store'],
@@ -407,7 +380,7 @@ export function OverlayBackdrop(
     <Show when={props.store.mounted() && (!props.hide || props.forceRender)}>
       {renderElement({
         tag: 'div',
-        props: stableChildren(props),
+        props,
         state,
         stateAttributesMapping: popupOpenMapping,
         omit: ['store', 'forceRender', 'hide'],
@@ -421,15 +394,15 @@ export function OverlayBackdrop(
 }
 
 export function OverlayTitle(props: BaseUIComponentProps<'h2', {}> & { store: OverlayStore }) {
-  const id = props.id ?? createBaseUIId('title');
-  props.store.setTitleId(id);
+  const id = untrack(() => props.id) || createBaseUIId('title');
+  untrack(() => props.store).setTitleId(id);
   onCleanup(() => props.store.setTitleId(undefined));
   return renderElement({ tag: 'h2', props, omit: ['store'], internal: { id } });
 }
 
 export function OverlayDescription(props: BaseUIComponentProps<'p', {}> & { store: OverlayStore }) {
-  const id = props.id ?? createBaseUIId('description');
-  props.store.setDescriptionId(id);
+  const id = untrack(() => props.id) || createBaseUIId('description');
+  untrack(() => props.store).setDescriptionId(id);
   onCleanup(() => props.store.setDescriptionId(undefined));
   return renderElement({ tag: 'p', props, omit: ['store'], internal: { id } });
 }

@@ -1,4 +1,4 @@
-import { render } from '@solidjs/testing-library';
+import { render } from 'test-utils';
 import { describe, expect, it } from 'vitest';
 import { Meter } from './index';
 

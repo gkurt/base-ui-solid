@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@solidjs/testing-library';
+import { fireEvent, render } from 'test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { Checkbox } from './index';
 import { CheckboxGroup } from '../checkbox-group';
@@ -67,5 +67,23 @@ describe('CheckboxGroup', () => {
     expect(a).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(b);
     expect(onValueChange).toHaveBeenLastCalledWith(['b'], expect.anything());
+  });
+});
+
+describe('Checkbox inside a label', () => {
+  it('toggles exactly once per click on the checkbox or the label text', () => {
+    const onChange = vi.fn();
+    const { getByRole, getByText } = render(() => (
+      <label>
+        <Checkbox.Root onCheckedChange={onChange} />
+        Accept
+      </label>
+    ));
+    fireEvent.click(getByRole('checkbox'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(getByText('Accept'));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(getByRole('checkbox')).toHaveAttribute('aria-checked', 'false');
   });
 });

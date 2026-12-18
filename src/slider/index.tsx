@@ -1,4 +1,6 @@
-import { createSignal, onCleanup, Show, type Accessor, type JSX } from 'solid-js';
+import { signal } from '../utils/signal';
+import { onCleanup, Show, type Accessor, untrack } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   clamp,
   createBaseUIId,
@@ -108,9 +110,9 @@ function SliderRoot<Value extends SliderValue>(props: SliderRootProps<Value>) {
     const r = raw();
     return Array.isArray(r) ? (r as readonly number[]) : [r as number];
   };
-  const [active, setActive] = createSignal(-1);
-  const [dragging, setDragging] = createSignal(false);
-  const [labelId, setLabelId] = createSignal<string>();
+  const [active, setActive] = signal(-1);
+  const [dragging, setDragging] = signal(false);
+  const [labelId, setLabelId] = signal<string>();
   const disabled = () => !!props.disabled || !!field?.disabled();
   const orientation = () => props.orientation ?? 'horizontal';
   let thumbCount = 0;
@@ -120,12 +122,16 @@ function SliderRoot<Value extends SliderValue>(props: SliderRootProps<Value>) {
 
   const formatter = () => new Intl.NumberFormat(props.locale as string | undefined, props.format);
 
+  // Last values written by setThumbValue. Solid 2.0 writes land on the next flush, so a commit
+  // in the same event handler must not re-read the `values` signal.
+  let pendingValues: readonly number[] | undefined;
+
   const ctx: SliderContextValue = {
     state: undefined as any,
     values,
     percent: (v) => ((v - min()) / (max() - min())) * 100,
     setThumbValue(index, value, event, reason) {
-      const vals = [...values()];
+      const vals = [...(pendingValues ?? values())];
       const gap = (props.minStepsBetweenValues ?? 0) * step();
       const lo = index > 0 ? vals[index - 1] + gap : min();
       const hi = index < vals.length - 1 ? vals[index + 1] - gap : max();
@@ -136,10 +142,12 @@ function SliderRoot<Value extends SliderValue>(props: SliderRootProps<Value>) {
       props.onValueChange?.(output(vals), details);
       if (details.isCanceled) return;
       setRaw(output(vals) as SliderValue);
+      pendingValues = vals;
+      queueMicrotask(() => (pendingValues = undefined));
       field?.markDirty(output(vals));
     },
     commit(event) {
-      props.onValueCommitted?.(output(values()), createChangeEventDetails(REASONS.none, event));
+      props.onValueCommitted?.(output(pendingValues ?? values()), createChangeEventDetails(REASONS.none, event));
     },
     setActive,
     setDragging,
@@ -245,7 +253,7 @@ export interface SliderLabelProps extends BaseUIComponentProps<'div', SliderRoot
 /** An accessible label for the slider. Renders a `<div>`. */
 function SliderLabel(props: SliderLabelProps) {
   const ctx = useSlider();
-  const id = props.id ?? createBaseUIId('slider-label');
+  const id = untrack(() => props.id) || createBaseUIId('slider-label');
   ctx.setLabelId(id);
   onCleanup(() => ctx.setLabelId(undefined));
   return renderElement({

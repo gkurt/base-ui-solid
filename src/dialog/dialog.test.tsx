@@ -1,10 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { createSignal } from 'solid-js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Dialog } from './index';
 import { AlertDialog } from '../alert-dialog';
 
-afterEach(() => document.body.replaceChildren());
 
 function Basic(props: { onOpenChange?: any; modal?: any; disablePointerDismissal?: boolean }) {
   return (
@@ -96,6 +95,7 @@ describe('Dialog', () => {
     ));
     expect(screen.queryByTestId('popup')).toBeNull();
     setOpen(true);
+    flush();
     expect(screen.getByTestId('popup')).toBeInTheDocument();
   });
 

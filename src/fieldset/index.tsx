@@ -1,4 +1,5 @@
-import { createSignal, onCleanup } from 'solid-js';
+import { signal } from '../utils/signal';
+import { onCleanup, untrack } from 'solid-js';
 import { createBaseUIId, renderElement, type BaseUIComponentProps } from '../utils';
 import { FieldsetContext, useFieldsetContext, type FieldsetContextValue } from './context';
 
@@ -13,7 +14,7 @@ export interface FieldsetRootProps extends BaseUIComponentProps<'fieldset', Fiel
 /** Groups a shared legend with related controls. Renders a `<fieldset>`. */
 function FieldsetRoot(props: FieldsetRootProps) {
   const parent = useFieldsetContext();
-  const [legendId, setLegendId] = createSignal<string>();
+  const [legendId, setLegendId] = signal<string>();
   const disabled = () => !!props.disabled || !!parent?.disabled();
   const state: FieldsetState = {
     get disabled() {
@@ -22,7 +23,7 @@ function FieldsetRoot(props: FieldsetRootProps) {
   };
   const ctx: FieldsetContextValue = { disabled, legendId, setLegendId };
   return (
-    <FieldsetContext.Provider value={ctx}>
+    <FieldsetContext value={ctx}>
       {renderElement({
         tag: 'fieldset',
         props,
@@ -37,7 +38,7 @@ function FieldsetRoot(props: FieldsetRootProps) {
           },
         },
       })}
-    </FieldsetContext.Provider>
+    </FieldsetContext>
   );
 }
 
@@ -46,7 +47,7 @@ export interface FieldsetLegendProps extends BaseUIComponentProps<'div', Fieldse
 /** An accessible label automatically associated with the fieldset. Renders a `<div>`. */
 function FieldsetLegend(props: FieldsetLegendProps) {
   const ctx = useFieldsetContext();
-  const id = props.id ?? createBaseUIId('fieldset-legend');
+  const id = untrack(() => props.id) || createBaseUIId('fieldset-legend');
   ctx?.setLegendId(id);
   onCleanup(() => ctx?.setLegendId(undefined));
   const state: FieldsetState = {

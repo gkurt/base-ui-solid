@@ -21,5 +21,5 @@ export interface FormContextValue {
   values(): FormValues;
 }
 
-export const FormContext = createContext<FormContextValue>();
-export const useFormContext = () => useContext(FormContext);
+export const FormContext = createContext<FormContextValue | null>(null);
+export const useFormContext = () => useContext(FormContext) ?? undefined;

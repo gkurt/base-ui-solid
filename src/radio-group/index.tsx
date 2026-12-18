@@ -49,20 +49,24 @@ export function RadioGroup(props: RadioGroupProps) {
     field?.markDirty(next);
   };
 
-  const composite = createComposite({
+  const composite = (createComposite({
     orientation: () => 'both',
     loop: () => true,
     direction,
     homeEnd: false,
     onNavigate: (_i, el, event) => select(values.get(el), event),
-  });
+  }));
 
   // Keep the roving tab stop on the checked radio.
-  createEffect(() => {
-    const v = value();
-    const i = composite.elements().findIndex((el) => values.get(el) === v);
-    if (i !== -1) composite.setHighlightedIndex(i);
-  });
+  createEffect(
+    () => {
+      const v = value();
+      return composite.elements().findIndex((el) => values.get(el) === v);
+    },
+    (i) => {
+      if (i !== -1) composite.setHighlightedIndex(i);
+    },
+  );
 
   const ctx: RadioGroupContextValue = {
     value,
@@ -104,7 +108,7 @@ export function RadioGroup(props: RadioGroupProps) {
   };
 
   return (
-    <RadioGroupContext.Provider value={ctx}>
+    <RadioGroupContext value={ctx}>
       {renderElement({
         tag: 'div',
         props,
@@ -138,6 +142,6 @@ export function RadioGroup(props: RadioGroupProps) {
           },
         ],
       })}
-    </RadioGroupContext.Provider>
+    </RadioGroupContext>
   );
 }

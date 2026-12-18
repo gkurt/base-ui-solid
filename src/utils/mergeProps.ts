@@ -41,11 +41,12 @@ function mergeStyle(a: any, b: any) {
  * - later sources win for plain props;
  * - event handlers are chained, the last source runs first, and it can call
  *   `event.preventBaseUIHandler()` to skip the handlers of earlier (internal) sources;
- * - `class` is concatenated, `style` and `classList` are merged, `ref`s are all called.
+ * - `class` values are combined (array form), `style` is merged, `ref`s are all called.
  *
  * The result is a proxy that Solid treats like its own props proxies, so keys can come and go.
  */
 export function mergeProps<T = Record<string, any>>(...sources: PropsSource[]): T {
+  const handlerCache = new Map<string, { handlers: any[]; fn: (event: any) => void }>();
   const getValue = (key: string | symbol): any => {
     if (key === $PROXY) return proxy;
     if (typeof key === 'symbol') return undefined;
@@ -73,20 +74,24 @@ export function mergeProps<T = Record<string, any>>(...sources: PropsSource[]): 
     }
     const resolved = sources.map(resolve).filter(Boolean) as Record<string, any>[];
     if (key === 'class') {
-      const parts = resolved.map((s) => s.class).filter((c) => typeof c === 'string' && c.length > 0);
-      return parts.length ? parts.join(' ') : undefined;
+      // Solid 2.0 accepts string | array | object for class; nest them in an array.
+      const parts = resolved.map((s) => s.class).filter((c) => c != null && c !== '' && c !== false);
+      if (parts.length === 0) return undefined;
+      return parts.length === 1 ? parts[0] : parts;
     }
     if (key === 'style') {
       return resolved.reduce<any>((acc, s) => ('style' in s ? mergeStyle(acc, s.style) : acc), undefined);
-    }
-    if (key === 'classList') {
-      return resolved.reduce<any>((acc, s) => (s.classList ? { ...acc, ...s.classList } : acc), undefined);
     }
     if (isHandlerKey(key)) {
       const handlers = resolved.map((s) => s[key]).filter((h) => h != null);
       if (handlers.length === 0) return undefined;
       if (handlers.length === 1) return handlers[0];
-      return (event: Event & Partial<BaseUIEvent>) => {
+      // Solid 2.0's spread re-binds a handler whenever its identity changes, so keep the
+      // chained function stable while the underlying handlers are the same.
+      const cached = handlerCache.get(key);
+      if (cached && cached.handlers.length === handlers.length && cached.handlers.every((h, i) => h === handlers[i]))
+        return cached.fn;
+      const fn = (event: Event & Partial<BaseUIEvent>) => {
         let prevented = false;
         const previous = event.preventBaseUIHandler;
         event.preventBaseUIHandler = () => {
@@ -101,10 +106,16 @@ export function mergeProps<T = Record<string, any>>(...sources: PropsSource[]): 
           event.preventBaseUIHandler = previous as any;
         }
       };
+      handlerCache.set(key, { handlers, fn });
+      return fn;
     }
     for (let i = resolved.length - 1; i >= 0; i--) {
       const v = resolved[i][key];
-      if (v !== undefined) return v;
+      if (v !== undefined) {
+        // Solid 2.0 treats booleans as attribute presence; ARIA needs "true"/"false" strings.
+        if (typeof v === 'boolean' && key.startsWith('aria-')) return String(v);
+        return v;
+      }
     }
     return undefined;
   };
@@ -122,7 +133,13 @@ export function mergeProps<T = Record<string, any>>(...sources: PropsSource[]): 
     {},
     {
       get: (_, key) => getValue(key),
-      has: (_, key) => (key === $PROXY ? true : keys().includes(key as string)),
+      has: (_, key) => {
+        if (key === $PROXY) return true;
+        // children/ref lookups happen inside Solid's insert/ref effects; don't let them
+        // subscribe to the (state-dependent) key set.
+        if (key === 'children' || key === 'ref') return untrack(() => keys().includes(key));
+        return keys().includes(key as string);
+      },
       ownKeys: () => keys(),
       getOwnPropertyDescriptor: (_, key) => ({
         configurable: true,

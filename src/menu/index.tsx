@@ -1,16 +1,5 @@
-import {
-  createContext,
-  createEffect,
-  createSignal,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-  untrack,
-  useContext,
-  type Accessor,
-  type JSX,
-} from 'solid-js';
+import { createContext, createEffect, onCleanup, onSettled, Show, untrack, useContext, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   buttonProps,
   createBaseUIId,
@@ -19,6 +8,7 @@ import {
   createDismissableLayer,
   createScrollLock,
   createStrictContext,
+  signal,
   REASONS,
   useDirection,
   type Align,
@@ -26,6 +16,7 @@ import {
   type BaseUIComponentProps,
   type Side,
   type TransitionStatus,
+  createElementRef,
 } from '../utils';
 import { Separator } from '../separator';
 import {
@@ -72,7 +63,7 @@ interface MenuContextValue {
   setChild(child: MenuContextValue | undefined): void;
 }
 
-const MenuContext = createContext<MenuContextValue>();
+const MenuContext = createContext<MenuContextValue | null>(null);
 const useMenu = (part: string) => {
   const ctx = useContext(MenuContext);
   if (!ctx) throw new Error(`Base UI Solid: <Menu.${part}> must be used within <Menu.Root>.`);
@@ -107,8 +98,10 @@ function createMenu(props: MenuRootProps, parent: MenuContextValue | undefined):
     onOpenChangeComplete: (o) => props.onOpenChangeComplete?.(o),
     disabled: () => !!props.disabled,
   });
-  const [openSource, setOpenSource] = createSignal<OpenSource>('pointer');
-  const [child, setChild] = createSignal<MenuContextValue>();
+  const [openSource, setOpenSource] = signal<OpenSource>('pointer');
+  const [child, setChild] = signal<MenuContextValue>();
+  // Plain mirror of the open source: the initial-highlight effect may run before a flush.
+  let lastSource: OpenSource = 'pointer';
   const nav = createListNavigation({
     loop: () => props.loopFocus ?? true,
     orientation: () => props.orientation ?? 'vertical',
@@ -130,7 +123,10 @@ function createMenu(props: MenuRootProps, parent: MenuContextValue | undefined):
     child,
     setChild,
     setOpen(next, reason, event, source = 'pointer') {
-      if (next) setOpenSource(source);
+      if (next) {
+        lastSource = source;
+        setOpenSource(source);
+      }
       if (!next) untrack(child)?.setOpen(false, reason, event);
       return root.setOpen(next, reason, event);
     },
@@ -143,27 +139,36 @@ function createMenu(props: MenuRootProps, parent: MenuContextValue | undefined):
 
   // Submenus close with their parent and tell the parent which submenu is open.
   if (parent) {
-    createEffect(() => {
-      if (!parent.root.open()) untrack(() => ctx.setOpen(false, REASONS.none));
-    });
-    createEffect(() => {
-      if (root.open()) {
-        parent.setChild(ctx);
-        onCleanup(() => {
-          if (untrack(parent.child) === ctx) parent.setChild(undefined);
-        });
-      }
+    createEffect(
+      () => parent.root.open(),
+      (parentOpen) => {
+        if (!parentOpen) ctx.setOpen(false, REASONS.none);
+      },
+    );
+    createEffect(root.open, (isOpen) => {
+      if (!isOpen) return;
+      parent.setChild(ctx);
+      return () => {
+        if (untrack(parent.child) === ctx) parent.setChild(undefined);
+      };
     });
   }
 
   // Reset highlight when closed.
-  createEffect(on(root.open, (o) => !o && nav.setHighlightedIndex(-1), { defer: true }));
+  createEffect(
+    root.open,
+    (o) => {
+      if (!o) nav.setHighlightedIndex(-1);
+    },
+    { defer: true },
+  );
 
   // Initial focus/highlight once the popup is in the DOM.
-  createEffect(() => {
-    const popup = root.popupEl();
-    if (!root.open() || !popup) return;
-    const source = untrack(openSource);
+  createEffect(
+    () => ({ open: root.open(), popup: root.popupEl() }),
+    ({ open, popup }) => {
+    if (!open || !popup) return;
+    const source = lastSource;
     queueMicrotask(() =>
       queueMicrotask(() => {
         if (!untrack(root.open)) return;
@@ -176,7 +181,6 @@ function createMenu(props: MenuRootProps, parent: MenuContextValue | undefined):
 
   // Return focus to the trigger when closing with focus inside this menu's tree.
   createEffect(
-    on(
       root.open,
       (o) => {
         if (o) return;
@@ -194,7 +198,6 @@ function createMenu(props: MenuRootProps, parent: MenuContextValue | undefined):
         });
       },
       { defer: true },
-    ),
   );
 
   createDismissableLayer({
@@ -211,14 +214,14 @@ function createMenu(props: MenuRootProps, parent: MenuContextValue | undefined):
 /** Groups all parts of the menu. Doesn't render its own element. */
 function MenuRoot(props: MenuRootProps) {
   const ctx = createMenu(props, undefined);
-  return <MenuContext.Provider value={ctx}>{props.children}</MenuContext.Provider>;
+  return <MenuContext value={ctx}>{props.children}</MenuContext>;
 }
 
 /** Groups all parts of a submenu. Place it inside a parent Menu.Popup. */
 function MenuSubmenuRoot(props: MenuRootProps) {
   const parent = useMenu('SubmenuRoot');
   const ctx = createMenu(props, parent);
-  return <MenuContext.Provider value={ctx}>{props.children}</MenuContext.Provider>;
+  return <MenuContext value={ctx}>{props.children}</MenuContext>;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -361,7 +364,7 @@ function MenuPopup(props: MenuPopupProps) {
     ref: (el) => ctx.root.setPopupEl(el),
     internal: {
       role: 'menu',
-      tabIndex: -1,
+      tabindex: -1,
       id: ctx.popupId,
       'data-menu-tree': ctx.treeId,
       get 'aria-orientation'() {
@@ -414,19 +417,21 @@ function createMenuItem(options: {
   keepHighlightOnLeave?: () => boolean;
 }) {
   const { ctx } = options;
-  const [el, setEl] = createSignal<HTMLElement>();
+  // Element published after mount (see createElementRef): a ref writing a signal that the
+  // item's own spread reads would loop (EFFECT_WRITES_OWN_SOURCE).
+  const { ref: setEl, el, node: elNode } = createElementRef();
   const highlighted = () => {
     const i = ctx.nav.indexOf(el());
     return i !== -1 && ctx.nav.highlightedIndex() === i;
   };
 
-  onMount(() => {
-    const node = el();
-    if (node) ctx.nav.register({ el: node, label: () => textOf(node, options.label()), disabled: options.disabled });
+  onSettled(() => {
+    const node = elNode();
+    if (node) return ctx.nav.register({ el: node, label: () => textOf(node, options.label()), disabled: options.disabled });
   });
 
   const internal = {
-    tabIndex: -1,
+    tabindex: -1,
     get 'aria-disabled'() {
       return options.disabled() ? 'true' : undefined;
     },
@@ -818,12 +823,12 @@ function MenuSubmenuTrigger(props: MenuSubmenuTriggerProps) {
 
 /* Group */
 
-const GroupLabelContext = createContext<{ labelId: Accessor<string | undefined>; setLabelId(id: string): void }>();
+const GroupLabelContext = createContext<{ labelId: Accessor<string | undefined>; setLabelId(id: string): void } | null>(null);
 
 function MenuGroup(props: BaseUIComponentProps<'div', {}>) {
-  const [labelId, setLabelId] = createSignal<string>();
+  const [labelId, setLabelId] = signal<string>();
   return (
-    <GroupLabelContext.Provider value={{ labelId, setLabelId }}>
+    <GroupLabelContext value={{ labelId, setLabelId }}>
       {renderEl({
         tag: 'div',
         props,
@@ -834,14 +839,15 @@ function MenuGroup(props: BaseUIComponentProps<'div', {}>) {
           },
         },
       })}
-    </GroupLabelContext.Provider>
+    </GroupLabelContext>
   );
 }
 
 function MenuGroupLabel(props: BaseUIComponentProps<'div', {}>) {
   const group = useContext(GroupLabelContext);
   const id = createBaseUIId('menu-group-label');
-  group?.setLabelId(props.id ?? id);
+  const explicitId = untrack(() => props.id) as string | undefined;
+  group?.setLabelId(explicitId || id);
   return renderEl({ tag: 'div', props, internal: { id, role: 'presentation' } });
 }
 

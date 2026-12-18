@@ -1,4 +1,6 @@
-import { createMemo, createSignal, onCleanup, Show, untrack, type JSX } from 'solid-js';
+import { signal } from '../utils/signal';
+import { createMemo, onCleanup, Show, untrack} from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   createBaseUIId,
   createChangeEventDetails,
@@ -57,14 +59,14 @@ export interface FieldRootProps extends BaseUIComponentProps<'div', FieldRootSta
 function FieldRoot(props: FieldRootProps) {
   const form = useFormContext();
   const fieldset = useFieldsetContext();
-  const [controlId, setControlIdSignal] = createSignal(createBaseUIId('field-control'));
-  const [labelId, setLabelId] = createSignal<string>();
-  const [messageIds, setMessageIds] = createSignal<string[]>([]);
-  const [touchedOwn, setTouched] = createSignal(false);
-  const [dirtyOwn, setDirty] = createSignal(false);
-  const [focused, setFocused] = createSignal(false);
-  const [filled, setFilled] = createSignal(false);
-  const [validity, setValidity] = createSignal<FieldValidityData>({
+  const [controlId, setControlIdSignal] = signal(createBaseUIId('field-control'));
+  const [labelId, setLabelId] = signal<string>();
+  const [messageIds, setMessageIds] = signal<string[]>([]);
+  const [touchedOwn, setTouched] = signal(false);
+  const [dirtyOwn, setDirty] = signal(false);
+  const [focused, setFocused] = signal(false);
+  const [filled, setFilled] = signal(false);
+  const [validity, setValidity] = signal<FieldValidityData>({
     state: DEFAULT_VALIDITY,
     error: '',
     errors: [],
@@ -100,9 +102,11 @@ function FieldRoot(props: FieldRootProps) {
     return errors.length === 0;
   };
 
-  const validate = (): boolean => {
+  // `override` lets callers pass the value they just set: Solid 2.0 signal writes are only
+  // visible after a flush, so re-reading the control's value signal here could be stale.
+  const validate = (override?: { value: unknown }): boolean => {
     const run = ++validationRun;
-    const value = getValue();
+    const value = override ? override.value : getValue();
     const input = controlEl as HTMLInputElement | undefined;
     let nativeState: FieldValidityState = { ...DEFAULT_VALIDITY };
     const nativeErrors: string[] = [];
@@ -169,7 +173,7 @@ function FieldRoot(props: FieldRootProps) {
       setDirty(value !== initialValue);
       setFilled(value != null && value !== '' && value !== false && !(Array.isArray(value) && value.length === 0));
       form?.clearErrors(props.name);
-      if (untrack(shouldRevalidateOnChange)) queueMicrotask(validate);
+      if (untrack(shouldRevalidateOnChange)) validate({ value });
     },
     markTouched() {
       setTouched(true);
@@ -201,7 +205,7 @@ function FieldRoot(props: FieldRootProps) {
   }
 
   return (
-    <FieldControlContextObject.Provider value={ctx}>
+    <FieldControlContextObject value={ctx}>
       {renderElement({
         tag: 'div',
         props,
@@ -209,7 +213,7 @@ function FieldRoot(props: FieldRootProps) {
         stateAttributesMapping: fieldValidityMapping,
         omit: ['name', 'disabled', 'invalid', 'dirty', 'touched', 'validate', 'validationMode'],
       })}
-    </FieldControlContextObject.Provider>
+    </FieldControlContextObject>
   );
 }
 
@@ -233,7 +237,7 @@ export interface FieldLabelProps extends BaseUIComponentProps<'label', FieldRoot
 /** An accessible label automatically associated with the field control. Renders a `<label>`. */
 function FieldLabel(props: FieldLabelProps) {
   const field = useFieldControl();
-  const id = props.id ?? createBaseUIId('field-label');
+  const id = untrack(() => props.id) || createBaseUIId('field-label');
   field?.setLabelId(id);
   onCleanup(() => field?.setLabelId(undefined));
   return renderElement({
@@ -268,7 +272,7 @@ export interface FieldDescriptionProps extends BaseUIComponentProps<'p', FieldRo
 /** A paragraph with additional information about the field. Renders a `<p>`. */
 function FieldDescription(props: FieldDescriptionProps) {
   const field = useFieldControl();
-  const id = props.id ?? createBaseUIId('field-description');
+  const id = untrack(() => props.id) || createBaseUIId('field-description');
   if (field) onCleanup(field.addMessageId(id));
   return renderElement({
     tag: 'p',
@@ -288,7 +292,7 @@ export interface FieldErrorProps extends BaseUIComponentProps<'div', FieldRootSt
 function FieldError(props: FieldErrorProps) {
   const field = useFieldControl();
   const form = useFormContext();
-  const id = props.id ?? createBaseUIId('field-error');
+  const id = untrack(() => props.id) || createBaseUIId('field-error');
   const formError = () => {
     const name = field?.name();
     const e = name ? form?.errors()[name] : undefined;
@@ -353,8 +357,8 @@ function FieldControl(props: FieldControlProps) {
     value: () => props.value,
     defaultValue: () => props.defaultValue ?? '',
   });
-  const [ownFocused, setOwnFocused] = createSignal(false);
-  const [ownDirty, setOwnDirty] = createSignal(false);
+  const [ownFocused, setOwnFocused] = signal(false);
+  const [ownDirty, setOwnDirty] = signal(false);
   const state: FieldControlState = field?.state ?? {
     disabled: false,
     touched: false,

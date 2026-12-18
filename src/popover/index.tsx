@@ -1,4 +1,5 @@
-import { createSignal, splitProps, type Accessor, type JSX } from 'solid-js';
+import { omit, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   buttonProps,
   contains,
@@ -7,6 +8,7 @@ import {
   createScrollLock,
   createStrictContext,
   renderElement,
+  signal,
   type Align,
   type BaseUIComponentProps,
   type FocusTarget,
@@ -24,7 +26,6 @@ import {
   OverlayTitle,
   popupOpenMapping,
   triggerOpenMapping,
-  stableChildren,
   usePortalKeepMounted,
   usePositionerContext,
   type ArrowState,
@@ -54,7 +55,7 @@ export interface PopoverRootProps extends OverlayRootProps {
 
 function PopoverRoot(props: PopoverRootProps) {
   const store = createOverlayStore(props, 'popover');
-  const [hoverOptions, setHoverOptions] = createSignal({ enabled: false, delay: 300, closeDelay: 0 });
+  const [hoverOptions, setHoverOptions] = signal({ enabled: false, delay: 300, closeDelay: 0 });
   const hover = createHoverInteraction(store, {
     enabled: () => hoverOptions().enabled,
     delay: () => hoverOptions().delay,
@@ -103,7 +104,7 @@ function PopoverTrigger(props: PopoverTriggerProps) {
   };
   return renderElement({
     tag: 'button',
-    props: stableChildren(props),
+    props: props,
     state,
     stateAttributesMapping: { ...triggerOpenMapping, disabled: () => null },
     omit: ['disabled', 'nativeButton', 'openOnHover', 'delay', 'closeDelay'],
@@ -171,7 +172,7 @@ function PopoverPopup(props: PopoverPopupProps) {
   const { store } = ctx;
   const pos = usePositionerContext();
   const keepMounted = usePortalKeepMounted();
-  const [, rest] = splitProps(props, ['initialFocus', 'finalFocus']);
+  const rest = omit(props, 'initialFocus', 'finalFocus');
   const hoverOpened = () => store.openReason() === 'trigger-hover';
 
   createDismissableLayer({
@@ -207,7 +208,7 @@ function PopoverPopup(props: PopoverPopupProps) {
 
   return renderElement({
     tag: 'div',
-    props: stableChildren(rest),
+    props: rest,
     state,
     stateAttributesMapping: popupOpenMapping,
     ref: store.setPopupEl,
@@ -218,7 +219,7 @@ function PopoverPopup(props: PopoverPopupProps) {
           return store.popupId;
         },
         role: 'dialog',
-        tabIndex: -1,
+        tabindex: -1,
         get 'aria-modal'() {
           return ctx.modal() === true ? 'true' : undefined;
         },
@@ -266,7 +267,7 @@ function PopoverClose(props: BaseUIComponentProps<'button', {}> & { nativeButton
   const { store } = usePopover();
   return renderElement({
     tag: 'button',
-    props: stableChildren(props),
+    props: props,
     omit: ['nativeButton'],
     internal: [
       buttonProps({ disabled: () => false, native: () => props.nativeButton !== false }),

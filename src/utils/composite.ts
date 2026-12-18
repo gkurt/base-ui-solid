@@ -1,4 +1,5 @@
-import { createSignal, getOwner, onCleanup, type Accessor } from 'solid-js';
+import { createSignal, onSettled, type Accessor } from 'solid-js';
+import { createElementRef, signal } from './signal';
 import type { Orientation } from './types';
 import type { TextDirection } from './misc';
 
@@ -12,6 +13,11 @@ export interface CompositeOptions {
   isDisabled?: (el: HTMLElement) => boolean;
   /** Enable Home/End (default true). */
   homeEnd?: boolean;
+  /**
+   * Derives the highlighted index (e.g. the selected tab). Keyboard focus can still move the
+   * highlight; it re-derives whenever this source changes. Return -1 to keep the current one.
+   */
+  highlight?: (elements: HTMLElement[]) => number;
 }
 
 const defaultDisabled = (el: HTMLElement) =>
@@ -22,23 +28,54 @@ const defaultDisabled = (el: HTMLElement) =>
  * Items register their element; order follows the DOM.
  */
 export function createComposite(options: CompositeOptions) {
-  const [registered, setRegistered] = createSignal<HTMLElement[]>([]);
-  const [highlightedIndex, setHighlightedIndex] = createSignal(0);
+  const [registered, setRegistered] = signal<HTMLElement[]>([]);
+
   const isDisabled = options.isDisabled ?? defaultDisabled;
 
   const sort = (list: HTMLElement[]) =>
     [...list].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 
   // Sorted on read: refs fire before nodes are inserted, so DOM order is only known later.
-  // `version` is bumped after mount so readers (e.g. tabIndex getters) re-sort with real positions.
-  const [version, setVersion] = createSignal(0);
-  const elements = () => (version(), sort(registered()));
+  // `version` is bumped after mount so readers (e.g. tabindex getters) re-sort with real positions.
+  const [version, setVersion] = signal(0);
+  // Items usually register from a ref, where Solid 2.0 forbids onCleanup. Instead, an item that
+  // has been attached and is later detached is dropped on read.
+  const seenConnected = new WeakSet<HTMLElement>();
+  const elements = () => {
+    version();
+    return sort(
+      registered().filter((el) => {
+        if (el.isConnected) {
+          seenConnected.add(el);
+          return true;
+        }
+        return !seenConnected.has(el);
+      }),
+    );
+  };
 
+  /**
+   * Registers an element; returns an unregister function. Prefer `item()` in components:
+   * calling this from a ref writes the registry inside the element's own spread effect, which
+   * reads it back (tabindex), and Solid 2.0 flags that as EFFECT_WRITES_OWN_SOURCE.
+   */
   const register = (el: HTMLElement) => {
     setRegistered((prev) => (prev.includes(el) ? prev : [...prev, el]));
-    queueMicrotask(() => setVersion((v) => v + 1));
-    if (getOwner()) onCleanup(() => setRegistered((prev) => prev.filter((e) => e !== el)));
+    return () => {
+      setRegistered((prev) => prev.filter((e) => e !== el));
+      setVersion((v) => v + 1);
+    };
   };
+
+  // Writable derived signal (Solid 2.0): follows `options.highlight` without an effect relay.
+  const [highlightedIndex, setHighlightedIndex] = createSignal<number>(
+    (prev) => {
+      if (!options.highlight) return prev ?? 0;
+      const i = options.highlight(elements());
+      return i === -1 ? (prev ?? 0) : i;
+    },
+    { ownedWrite: true },
+  );
 
   const indexOf = (el: HTMLElement | undefined) => (el ? elements().indexOf(el) : -1);
 
@@ -101,7 +138,7 @@ export function createComposite(options: CompositeOptions) {
 
   /** Props for an item: roving tabindex + highlight on focus. */
   const itemProps = (el: Accessor<HTMLElement | undefined>) => ({
-    get tabIndex() {
+    get tabindex() {
       const i = indexOf(el());
       if (i === -1) return 0;
       // If the highlighted item is disabled/missing, fall back to the first enabled one.
@@ -116,5 +153,19 @@ export function createComposite(options: CompositeOptions) {
     },
   });
 
-  return { elements, register, highlightedIndex, setHighlightedIndex, onKeyDown, itemProps, indexOf };
+  /**
+   * Item helper for component bodies: pass `ref` to the element, read `el()`. The element is
+   * published and registered in `onSettled` (after mount, outside any render effect), and
+   * unregistered when the item's owner is disposed.
+   */
+  const item = () => {
+    const { ref, el, node } = createElementRef<HTMLElement>();
+    onSettled(() => {
+      const n = node();
+      return n ? register(n) : undefined;
+    });
+    return { ref, el };
+  };
+
+  return { item, elements, register, highlightedIndex, setHighlightedIndex, onKeyDown, itemProps, indexOf };
 }

@@ -1,4 +1,5 @@
-import { createEffect, createSignal, on, onCleanup, type Accessor } from 'solid-js';
+import { signal } from '../utils/signal';
+import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
 import {
   clamp,
   createBaseUIId,
@@ -86,20 +87,22 @@ function NumberFieldRoot(props: NumberFieldRootProps) {
     value: () => props.value,
     defaultValue: () => props.defaultValue ?? null,
   });
-  const [scrubbing, setScrubbing] = createSignal(false);
+  const [scrubbing, setScrubbing] = signal(false);
   const disabled = () => !!props.disabled || !!field?.disabled();
   const inputId = () => field?.controlId() ?? fallbackId;
   const fallbackId = createBaseUIId('number-field-input');
 
   const formatter = () => new Intl.NumberFormat(props.locale as string | undefined, props.format);
   const format = (v: number | null) => (v == null ? '' : formatter().format(v));
-  const [inputValue, setInputValue] = createSignal(format(value()));
+  // Seed only; the effect below keeps the text in sync with the value.
+  const [inputValue, setInputValue] = signal(untrack(() => format(value())));
 
   // Reflect external value changes in the text unless the user is mid-edit.
   createEffect(
-    on(value, (v) => {
-      if (document.activeElement !== ctx.inputEl.current) setInputValue(format(v));
-    }),
+    () => format(value()),
+    (text) => {
+      if (document.activeElement !== ctx.inputEl.current) setInputValue(text);
+    },
   );
 
   const parse = (text: string): number | null => {
@@ -113,16 +116,23 @@ function NumberFieldRoot(props: NumberFieldRootProps) {
     return n;
   };
 
+  // Last value written this tick: Solid 2.0 writes are visible after a flush, so handlers that
+  // set and then step/commit in the same event must not re-read the signal.
+  let pending: { v: number | null } | undefined;
+  const current = () => (pending ? pending.v : value());
+
   const setValue = (next: number | null, event: Event | undefined, reason: string) => {
     if (next != null) {
       if (Number.isNaN(next)) return;
       next = clamp(next, props.min ?? -Infinity, props.max ?? Infinity);
     }
-    if (next === value()) return;
+    if (next === current()) return;
     const details = createChangeEventDetails(reason, event);
     props.onValueChange?.(next, details);
     if (details.isCanceled) return;
     setOwnValue(next);
+    pending = { v: next };
+    queueMicrotask(() => (pending = undefined));
     field?.markDirty(next);
   };
 
@@ -134,8 +144,9 @@ function NumberFieldRoot(props: NumberFieldRootProps) {
     setValue,
     increment(amount, event, reason) {
       if (disabled() || props.readOnly) return;
-      const base = value() ?? (amount > 0 ? props.min ?? 0 : props.max ?? 0);
-      let next = value() == null ? base : base + amount;
+      const cur = current();
+      const base = cur ?? (amount > 0 ? props.min ?? 0 : props.max ?? 0);
+      let next = cur == null ? base : base + amount;
       if (props.snapOnStep) next = roundValueToStep(next, Math.abs(amount), props.min ?? 0);
       // Avoid floating point noise like 0.30000000000000004.
       next = Number(next.toFixed(12));
@@ -143,8 +154,8 @@ function NumberFieldRoot(props: NumberFieldRootProps) {
       setInputValue(format(clamp(next, props.min ?? -Infinity, props.max ?? Infinity)));
     },
     commit(event) {
-      setInputValue(format(value()));
-      props.onValueCommitted?.(value(), createChangeEventDetails(REASONS.none, event));
+      setInputValue(format(current()));
+      props.onValueCommitted?.(current(), createChangeEventDetails(REASONS.none, event));
     },
     format,
     parse,
@@ -241,7 +252,7 @@ function NumberFieldInput(props: PartProps<'input'>) {
       fieldControlProps(field),
       {
         type: 'text',
-        inputMode: 'decimal',
+        inputmode: 'decimal',
         autocomplete: 'off',
         autocorrect: 'off',
         spellcheck: false,
@@ -338,7 +349,7 @@ function stepButton(ctx: NumberFieldContextValue, direction: 1 | -1, enabled: Ac
     get disabled() {
       return !enabled() || undefined;
     },
-    tabIndex: -1,
+    tabindex: -1,
     get 'aria-controls'() {
       return ctx.inputId();
     },

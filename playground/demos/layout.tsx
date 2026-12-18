@@ -1,4 +1,5 @@
-import { createSignal, For, onCleanup, type JSX } from 'solid-js';
+import { createSignal, For, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { Accordion } from '../../src/accordion';
 import { Avatar } from '../../src/avatar';
 import { Meter } from '../../src/meter';
@@ -70,8 +71,10 @@ function TabsDemo() {
 
 function ProgressDemo() {
   const [value, setValue] = createSignal<number | null>(20);
-  const t = setInterval(() => setValue((v) => (v == null ? 0 : v >= 100 ? null : Math.min(100, v + 10))), 700);
-  onCleanup(() => clearInterval(t));
+  onSettled(() => {
+    const t = setInterval(() => setValue((v) => (v == null ? 0 : v >= 100 ? null : Math.min(100, v + 10))), 700);
+    return () => clearInterval(t);
+  });
   return (
     <Progress.Root class="l-progress" value={value()}>
       <div class="l-row">
@@ -145,10 +148,10 @@ function ScrollAreaDemo() {
     <ScrollArea.Root class="l-scroll">
       <ScrollArea.Viewport class="l-scroll-viewport">
         <ScrollArea.Content class="l-scroll-content">
-          <For each={Array.from({ length: 12 })}>
+          <For each={Array.from({ length: 12 })} keyed={false}>
             {(_, i) => (
               <p>
-                Paragraph {i() + 1}. Vernacular architecture is building done outside any academic tradition, and
+                Paragraph {i + 1}. Vernacular architecture is building done outside any academic tradition, and
                 without professional guidance.
               </p>
             )}

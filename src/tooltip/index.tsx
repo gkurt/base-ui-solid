@@ -1,9 +1,11 @@
-import { createContext, createSignal, onCleanup, untrack, useContext, type Accessor, type JSX } from 'solid-js';
+import { createContext, onCleanup, untrack, useContext, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   buttonProps,
   createBaseUIId,
   createDismissableLayer,
   REASONS,
+  signal,
   type Align,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
@@ -38,7 +40,8 @@ interface ProviderContextValue {
   lastClosedAt: number;
   current: { close: (event?: Event) => void } | undefined;
 }
-const ProviderContext = createContext<ProviderContextValue>();
+// Optional: tooltips work without a Provider (`null` default; default-less contexts throw).
+const ProviderContext = createContext<ProviderContextValue | null>(null);
 
 export interface TooltipProviderProps {
   children?: JSX.Element;
@@ -59,7 +62,7 @@ function TooltipProvider(props: TooltipProviderProps) {
     lastClosedAt: -Infinity,
     current: undefined,
   };
-  return <ProviderContext.Provider value={value}>{props.children}</ProviderContext.Provider>;
+  return <ProviderContext value={value}>{props.children}</ProviderContext>;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -78,7 +81,7 @@ interface TooltipContextValue {
   scheduleClose(event: Event, closeDelay: number | undefined): void;
   cancelClose(): void;
 }
-const TooltipContext = createContext<TooltipContextValue>();
+const TooltipContext = createContext<TooltipContextValue | null>(null);
 const useTooltip = (part: string) => {
   const ctx = useContext(TooltipContext);
   if (!ctx) throw new Error(`Base UI Solid: <Tooltip.${part}> must be used within <Tooltip.Root>.`);
@@ -99,7 +102,7 @@ export interface TooltipRootProps {
 const DEFAULT_DELAY = 600;
 
 function TooltipRoot(props: TooltipRootProps) {
-  const provider = useContext(ProviderContext);
+  const provider = useContext(ProviderContext) ?? undefined;
   const root = createPopupRoot({
     open: () => props.open,
     defaultOpen: () => props.defaultOpen,
@@ -107,7 +110,7 @@ function TooltipRoot(props: TooltipRootProps) {
     onOpenChangeComplete: (o) => props.onOpenChangeComplete?.(o),
     disabled: () => !!props.disabled,
   });
-  const [instant, setInstant] = createSignal<InstantType>();
+  const [instant, setInstant] = signal<InstantType>();
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   const clearTimers = () => {
@@ -174,7 +177,7 @@ function TooltipRoot(props: TooltipRootProps) {
     onDismiss: (reason, event) => ctx.close(event, reason, 'dismiss'),
   });
 
-  return <TooltipContext.Provider value={ctx}>{props.children}</TooltipContext.Provider>;
+  return <TooltipContext value={ctx}>{props.children}</TooltipContext>;
 }
 
 /* ------------------------------------------------------------------------------------------------

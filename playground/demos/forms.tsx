@@ -1,4 +1,5 @@
-import { createSignal, type JSX } from 'solid-js';
+import { createSignal } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { Field } from '../../src/field';
 import { Input } from '../../src/input';
 import { Fieldset } from '../../src/fieldset';
@@ -33,7 +34,7 @@ function FieldDemo() {
     >
       <Field.Root name="username" class="f-field" validate={(v) => (String(v).includes(' ') ? 'No spaces allowed' : null)}>
         <Field.Label class="f-label">Username</Field.Label>
-        <Input required minLength={3} class="f-input" placeholder="ada" />
+        <Input required minlength={3} class="f-input" placeholder="ada" />
         <Field.Description class="f-desc">At least 3 characters, no spaces.</Field.Description>
         <Field.Error class="f-error" match="valueMissing">Please pick a username.</Field.Error>
         <Field.Error class="f-error" match="tooShort">That's too short.</Field.Error>

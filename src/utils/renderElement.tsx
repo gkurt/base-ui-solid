@@ -1,5 +1,5 @@
-import { splitProps, type JSX } from 'solid-js';
-import { Dynamic } from 'solid-js/web';
+import { omit, untrack } from 'solid-js';
+import { dynamic, type JSX } from '@solidjs/web';
 import { mergeProps, type PropsSource } from './mergeProps';
 import { getStateAttributes, type StateAttributesMapping } from './stateAttributes';
 import type { RenderProp } from './types';
@@ -28,35 +28,33 @@ const EMPTY = {} as any;
  */
 export function renderElement<State extends Record<string, any>>(options: RenderElementOptions<State>): JSX.Element {
   const state = (options.state ?? EMPTY) as State;
-  const [local, , forwarded] = splitProps(
-    options.props,
-    ['render', 'class', 'style'],
-    (options.omit ?? []) as string[],
-  );
-
+  const props = options.props;
+  const forwarded = omit(props, 'render', 'class', 'style', ...((options.omit ?? []) as string[]));
   const internals = Array.isArray(options.internal) ? options.internal : [options.internal];
+  // The render prop picks the element/component once, like Base UI's render prop.
+  const render = untrack(() => props.render) as RenderProp<State> | undefined;
 
   const final = mergeProps(
     () => getStateAttributes(state, options.stateAttributesMapping),
-    options.tag === 'button' && local.render === undefined ? { type: 'button' } : undefined,
+    options.tag === 'button' && render === undefined ? { type: 'button' } : undefined,
     ...internals,
     forwarded,
     {
       get class() {
-        const c = local.class;
+        const c = props.class;
         return typeof c === 'function' ? c(state) : c;
       },
       get style() {
-        const s = local.style;
+        const s = props.style;
         return typeof s === 'function' ? s(state) : s;
       },
     },
     options.ref ? { ref: options.ref } : undefined,
   );
 
-  const render = local.render as RenderProp<State> | undefined;
   if (typeof render === 'function') return render(final, state);
-  return <Dynamic component={(render as string) ?? options.tag} {...final} />;
+  const Element = dynamic(() => (render as string | undefined) ?? options.tag);
+  return <Element {...final} />;
 }
 
 /** Public hook mirroring Base UI's `useRender` for building your own components. */

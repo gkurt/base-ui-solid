@@ -1,4 +1,4 @@
-import { createContext, createRenderEffect, Show, useContext } from 'solid-js';
+import { createContext, createEffect, Show, useContext } from 'solid-js';
 import {
   buttonProps,
   createBaseUIId,
@@ -28,7 +28,7 @@ export const checkboxMapping = {
   ...fieldValidityMapping,
 };
 
-const CheckboxContext = createContext<CheckboxRootState>();
+const CheckboxContext = createContext<CheckboxRootState | null>(null);
 
 export interface CheckboxRootProps extends Omit<BaseUIComponentProps<'span', CheckboxRootState>, 'onChange'> {
   checked?: boolean;
@@ -124,6 +124,11 @@ function CheckboxRoot(props: CheckboxRootProps) {
     field?.markDirty(next);
   };
 
+  // `indeterminate` is a DOM property only, so mirror it imperatively.
+  createEffect(indeterminate, (v) => {
+    if (input) input.indeterminate = v;
+  });
+
   const root = () => renderElement({
     tag: 'span',
     props,
@@ -156,7 +161,13 @@ function CheckboxRoot(props: CheckboxRootProps) {
         get 'data-indeterminate'() {
           return indeterminate() ? '' : undefined;
         },
-        onClick: toggle,
+        onClick(event: MouseEvent) {
+          if (disabled() || props.readOnly) return;
+          // Like Switch/Base UI: cancel the default (so a wrapping <label> doesn't also activate
+          // the input) and forward the click to the hidden input, which owns the change.
+          event.preventDefault();
+          input?.click();
+        },
         onFocus: () => field?.setFocused(true),
         onBlur: () => {
           field?.setFocused(false);
@@ -167,17 +178,16 @@ function CheckboxRoot(props: CheckboxRootProps) {
   });
 
   return (
-    <CheckboxContext.Provider value={state}>
+    <CheckboxContext value={state}>
       {root()}
       <input
         ref={(el) => {
           input = el;
-          createRenderEffect(() => (el.indeterminate = indeterminate()));
           props.inputRef?.(el);
           if (!inGroup()) field?.registerControl(el, () => el.checked);
         }}
         type="checkbox"
-        tabIndex={-1}
+        tabindex={-1}
         aria-hidden="true"
         style={visuallyHidden}
         checked={checked()}
@@ -186,12 +196,22 @@ function CheckboxRoot(props: CheckboxRootProps) {
         name={props.parent ? undefined : (props.name ?? (inGroup() ? field?.name() : field?.name()))}
         value={props.value ?? 'on'}
         form={props.form}
+        onClick={(e) => {
+          // The forwarded click must not bubble: ancestors already saw the original one.
+          e.stopPropagation();
+          if (props.readOnly) e.preventDefault();
+        }}
         onChange={(e) => {
-          if (e.currentTarget.checked !== checked()) toggle(e);
-          if (input) input.checked = checked();
+          // Single source of user changes. Don't compare with checked(): in Solid 2.0 it may
+          // not reflect a write from earlier in this event yet.
+          toggle(e);
+          // Resync after the update lands (Solid 2.0 writes apply on flush).
+          queueMicrotask(() => {
+            if (input) input.checked = checked();
+          });
         }}
       />
-    </CheckboxContext.Provider>
+    </CheckboxContext>
   );
 }
 

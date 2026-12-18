@@ -13,7 +13,7 @@ const radioMapping = {
   checked: (v: boolean) => (v ? { 'data-checked': '' } : { 'data-unchecked': '' }),
 };
 
-const RadioContext = createContext<RadioRootState>();
+const RadioContext = createContext<RadioRootState | null>(null);
 
 export interface RadioRootProps extends Omit<BaseUIComponentProps<'span', RadioRootState>, 'value'> {
   /** The unique identifying value of the radio in a group. */
@@ -28,7 +28,8 @@ export interface RadioRootProps extends Omit<BaseUIComponentProps<'span', RadioR
 /** Represents the radio button itself. Renders a `<span>` and a hidden `<input>` beside it. */
 function RadioRoot(props: RadioRootProps) {
   const group = useRadioGroupContext();
-  let el: HTMLElement | undefined;
+  const item = group?.composite.item();
+  const el = () => item?.el();
   const checked = () => group?.value() === props.value;
   const disabled = () => !!props.disabled || !!group?.disabled();
   const readOnly = () => !!props.readOnly || !!group?.readOnly();
@@ -61,15 +62,21 @@ function RadioRoot(props: RadioRootProps) {
     stateAttributesMapping: radioMapping,
     omit: ['value', 'disabled', 'readOnly', 'required', 'nativeButton', 'inputRef'],
     ref: (e: HTMLElement) => {
-      el = e;
+      item?.ref(e);
       group?.registerValue(e, props.value);
-      group?.composite.register(e);
     },
     internal: [
       buttonProps({ disabled, native: () => !!props.nativeButton }),
-      group?.composite.itemProps(() => el),
+      group?.composite.itemProps(el),
       {
         role: 'radio',
+        // The checked radio is the group's tab stop (Base UI semantics). Computed here rather
+        // than via the composite's highlight, whose DOM ordering settles a microtask later.
+        get tabindex() {
+          if (!group) return undefined;
+          if (group.value() != null) return checked() ? 0 : -1;
+          return group.composite.itemProps(el).tabindex;
+        },
         get 'aria-checked'() {
           return checked();
         },
@@ -86,12 +93,12 @@ function RadioRoot(props: RadioRootProps) {
   });
 
   return (
-    <RadioContext.Provider value={state}>
+    <RadioContext value={state}>
       {root()}
       <input
         ref={props.inputRef}
         type="radio"
-        tabIndex={-1}
+        tabindex={-1}
         aria-hidden="true"
         style={visuallyHidden}
         checked={checked()}
@@ -103,7 +110,7 @@ function RadioRoot(props: RadioRootProps) {
           if (e.currentTarget.checked && !checked()) select(e);
         }}
       />
-    </RadioContext.Provider>
+    </RadioContext>
   );
 }
 

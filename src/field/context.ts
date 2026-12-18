@@ -63,8 +63,9 @@ export interface FieldControlContext {
   validate(): boolean;
 }
 
-export const FieldControlContextObject = createContext<FieldControlContext>();
-export const useFieldControl = () => useContext(FieldControlContextObject);
+// `null` default: controls work outside a Field (Solid 2.0 default-less contexts throw).
+export const FieldControlContextObject = createContext<FieldControlContext | null>(null);
+export const useFieldControl = () => useContext(FieldControlContextObject) ?? undefined;
 
 export const fieldValidityMapping = {
   valid: (v: boolean | null) => (v === true ? { 'data-valid': '' } : v === false ? { 'data-invalid': '' } : null),

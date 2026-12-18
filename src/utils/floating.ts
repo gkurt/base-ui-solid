@@ -10,7 +10,9 @@ import {
   size,
   type Placement,
 } from '@floating-ui/dom';
-import { createEffect, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
+import { createEffect, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { signal } from './signal';
 import type { Align, Side } from './types';
 
 export interface AnchorPositioningOptions {
@@ -37,59 +39,70 @@ function toPlacement(side: Side, align: Align, rtl: boolean): Placement {
 
 /** Port of Base UI's `useAnchorPositioning` on top of @floating-ui/dom. */
 export function createAnchorPositioning(options: AnchorPositioningOptions) {
-  const [x, setX] = createSignal(0);
-  const [y, setY] = createSignal(0);
-  const [placement, setPlacement] = createSignal<Placement>('bottom');
-  const [arrowX, setArrowX] = createSignal<number | undefined>();
-  const [arrowY, setArrowY] = createSignal<number | undefined>();
-  const [anchorHidden, setAnchorHidden] = createSignal(false);
-  const [vars, setVars] = createSignal<Record<string, string>>({});
-  const [positioned, setPositioned] = createSignal(false);
+  const [x, setX] = signal(0);
+  const [y, setY] = signal(0);
+  const [placement, setPlacement] = signal<Placement>('bottom');
+  const [arrowX, setArrowX] = signal<number | undefined>(undefined);
+  const [arrowY, setArrowY] = signal<number | undefined>(undefined);
+  const [anchorHidden, setAnchorHidden] = signal(false);
+  const [vars, setVars] = signal<Record<string, string>>({});
+  const [positioned, setPositioned] = signal(false);
 
-  createEffect(() => {
-    const anchor = options.anchor();
-    const floating = options.floating();
-    if (!options.enabled() || !anchor || !floating) {
-      setPositioned(false);
-      return;
-    }
-    const strategy = options.positionMethod?.() ?? 'absolute';
-    const arrowEl = options.arrow?.();
-    const update = () => {
-      computePosition(anchor, floating, {
-        strategy,
-        placement: toPlacement(options.side(), options.align(), options.direction?.() === 'rtl'),
-        middleware: [
-          offset({ mainAxis: options.sideOffset(), alignmentAxis: options.alignOffset() }),
-          flip({ padding: options.collisionPadding() }),
-          shift({ padding: options.collisionPadding(), limiter: limitShift() }),
-          size({
-            padding: options.collisionPadding(),
-            apply({ availableWidth, availableHeight, rects }) {
-              setVars({
-                '--available-width': `${availableWidth}px`,
-                '--available-height': `${availableHeight}px`,
-                '--anchor-width': `${rects.reference.width}px`,
-                '--anchor-height': `${rects.reference.height}px`,
-              });
-            },
-          }),
-          arrowEl ? arrowMw({ element: arrowEl, padding: 5 }) : undefined,
-          hide(),
-        ],
-      }).then((result) => {
-        setX(result.x);
-        setY(result.y);
-        setPlacement(result.placement);
-        setArrowX(result.middlewareData.arrow?.x);
-        setArrowY(result.middlewareData.arrow?.y);
-        setAnchorHidden(!!result.middlewareData.hide?.referenceHidden);
-        setPositioned(true);
-      });
-    };
-    const cleanup = autoUpdate(anchor, floating, update);
-    onCleanup(cleanup);
-  });
+  // Solid 2.0 split effect: the compute phase reads every input (so changes re-run it),
+  // the apply phase starts floating-ui's autoUpdate and returns its cleanup.
+  createEffect(
+    () => ({
+      anchor: options.anchor(),
+      floating: options.floating(),
+      enabled: options.enabled(),
+      arrowEl: options.arrow?.(),
+      strategy: options.positionMethod?.() ?? 'absolute',
+      placement: toPlacement(options.side(), options.align(), options.direction?.() === 'rtl'),
+      sideOffset: options.sideOffset(),
+      alignOffset: options.alignOffset(),
+      padding: options.collisionPadding(),
+    }),
+    (o) => {
+      if (!o.enabled || !o.anchor || !o.floating) {
+        setPositioned(false);
+        return;
+      }
+      const { anchor, floating } = o;
+      const update = () => {
+        computePosition(anchor, floating, {
+          strategy: o.strategy,
+          placement: o.placement,
+          middleware: [
+            offset({ mainAxis: o.sideOffset, alignmentAxis: o.alignOffset }),
+            flip({ padding: o.padding }),
+            shift({ padding: o.padding, limiter: limitShift() }),
+            size({
+              padding: o.padding,
+              apply({ availableWidth, availableHeight, rects }) {
+                setVars({
+                  '--available-width': `${availableWidth}px`,
+                  '--available-height': `${availableHeight}px`,
+                  '--anchor-width': `${rects.reference.width}px`,
+                  '--anchor-height': `${rects.reference.height}px`,
+                });
+              },
+            }),
+            o.arrowEl ? arrowMw({ element: o.arrowEl, padding: 5 }) : undefined,
+            hide(),
+          ],
+        }).then((result) => {
+          setX(result.x);
+          setY(result.y);
+          setPlacement(result.placement);
+          setArrowX(result.middlewareData.arrow?.x);
+          setArrowY(result.middlewareData.arrow?.y);
+          setAnchorHidden(!!result.middlewareData.hide?.referenceHidden);
+          setPositioned(true);
+        });
+      };
+      return autoUpdate(anchor, floating, update);
+    },
+  );
 
   const renderedSide = (): Side => placement().split('-')[0] as Side;
   const renderedAlign = (): Align => (placement().split('-')[1] as Align | undefined) ?? 'center';

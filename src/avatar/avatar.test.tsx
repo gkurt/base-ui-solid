@@ -1,4 +1,4 @@
-import { render, waitFor } from '@solidjs/testing-library';
+import { render, waitFor } from 'test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Avatar } from './index';
 

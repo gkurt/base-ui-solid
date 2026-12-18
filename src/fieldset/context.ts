@@ -5,5 +5,5 @@ export interface FieldsetContextValue {
   legendId: Accessor<string | undefined>;
   setLegendId(id: string | undefined): void;
 }
-export const FieldsetContext = createContext<FieldsetContextValue>();
-export const useFieldsetContext = () => useContext(FieldsetContext);
+export const FieldsetContext = createContext<FieldsetContextValue | null>(null);
+export const useFieldsetContext = () => useContext(FieldsetContext) ?? undefined;

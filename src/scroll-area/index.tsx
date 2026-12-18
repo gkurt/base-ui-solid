@@ -1,5 +1,6 @@
-import { createContext, createEffect, createSignal, onCleanup, Show, useContext, type Accessor, type JSX } from 'solid-js';
-import { createStrictContext, renderElement, type BaseUIComponentProps, type Orientation } from '../utils';
+import { createContext, createEffect, onCleanup, Show, untrack, useContext, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createStrictContext, renderElement, signal, type BaseUIComponentProps, type Orientation } from '../utils';
 
 const MIN_THUMB_SIZE = 16;
 const SCROLL_TIMEOUT = 500;
@@ -59,8 +60,8 @@ export interface ScrollAreaRootProps extends BaseUIComponentProps<'div', ScrollA
 /** Groups all parts of the scroll area. Renders a `<div>`. */
 function ScrollAreaRoot(props: ScrollAreaRootProps) {
   injectHideScrollbarStyle();
-  const [viewport, setViewport] = createSignal<HTMLElement>();
-  const [metrics, setMetrics] = createSignal<Metrics>({
+  const [viewport, setViewport] = signal<HTMLElement>();
+  const [metrics, setMetrics] = signal<Metrics>({
     clientWidth: 0,
     clientHeight: 0,
     scrollWidth: 0,
@@ -68,16 +69,17 @@ function ScrollAreaRoot(props: ScrollAreaRootProps) {
     scrollLeft: 0,
     scrollTop: 0,
   });
-  const [scrollingX, setScrollingX] = createSignal(false);
-  const [scrollingY, setScrollingY] = createSignal(false);
-  const [sizeX, setSizeX] = createSignal(0);
-  const [sizeY, setSizeY] = createSignal(0);
+  const [scrollingX, setScrollingX] = signal(false);
+  const [scrollingY, setScrollingY] = signal(false);
+  const [sizeX, setSizeX] = signal(0);
+  const [sizeY, setSizeY] = signal(0);
   let last = { left: 0, top: 0 };
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(timer));
 
+  // Measurement, called from effects, observers and scroll events: an explicit untracked read.
   const update = () => {
-    const v = viewport();
+    const v = untrack(viewport);
     if (!v) return;
     setMetrics({
       clientWidth: v.clientWidth,
@@ -175,15 +177,14 @@ function ScrollAreaRoot(props: ScrollAreaRootProps) {
 /** The actual scrollable container. Renders a `<div>`. */
 function ScrollAreaViewport(props: BaseUIComponentProps<'div', ScrollAreaRootState>) {
   const ctx = useScrollArea();
-  createEffect(() => {
-    const v = ctx.viewport();
+  createEffect(ctx.viewport, (v) => {
     if (!v) return;
     ctx.update();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => ctx.update());
     ro.observe(v);
     for (const child of v.children) ro.observe(child);
-    onCleanup(() => ro.disconnect());
+    return () => ro.disconnect();
   });
   return renderElement({
     tag: 'div',
@@ -193,7 +194,7 @@ function ScrollAreaViewport(props: BaseUIComponentProps<'div', ScrollAreaRootSta
     ref: ctx.setViewport,
     internal: {
       'data-base-ui-scroll-area-viewport': '',
-      get tabIndex() {
+      get tabindex() {
         return ctx.hasOverflowX() || ctx.hasOverflowY() ? 0 : undefined;
       },
       get style(): JSX.CSSProperties {
@@ -216,19 +217,19 @@ function ScrollAreaViewport(props: BaseUIComponentProps<'div', ScrollAreaRootSta
 /** A container for the content of the scroll area. Renders a `<div>`. */
 function ScrollAreaContent(props: BaseUIComponentProps<'div', ScrollAreaRootState>) {
   const ctx = useScrollArea();
-  let el: HTMLElement | undefined;
-  createEffect(() => {
-    if (!el || typeof ResizeObserver === 'undefined') return;
+  const [el, setEl] = signal<HTMLElement>();
+  createEffect(el, (node) => {
+    if (!node || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => ctx.update());
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
+    ro.observe(node);
+    return () => ro.disconnect();
   });
   return renderElement({
     tag: 'div',
     props,
     state: ctx.state,
     stateAttributesMapping: rootMapping,
-    ref: (e) => (el = e),
+    ref: setEl,
     internal: { style: { 'min-width': 'fit-content' } },
   });
 }
@@ -245,7 +246,7 @@ interface ScrollbarContextValue {
   scrollbar: Accessor<HTMLElement | undefined>;
   state: ScrollAreaScrollbarState;
 }
-const ScrollbarContext = createContext<ScrollbarContextValue>();
+const ScrollbarContext = createContext<ScrollbarContextValue | null>(null);
 
 export interface ScrollAreaScrollbarProps extends BaseUIComponentProps<'div', ScrollAreaScrollbarState> {
   orientation?: Orientation;
@@ -256,26 +257,26 @@ export interface ScrollAreaScrollbarProps extends BaseUIComponentProps<'div', Sc
 /** A vertical or horizontal scrollbar. Renders a `<div>`. */
 function ScrollAreaScrollbar(props: ScrollAreaScrollbarProps) {
   const ctx = useScrollArea();
-  const orientation: Orientation = props.orientation ?? 'vertical';
+  // Orientation is fixed per scrollbar instance.
+  const orientation: Orientation = untrack(() => props.orientation) ?? 'vertical';
   const vertical = orientation === 'vertical';
-  const [el, setEl] = createSignal<HTMLElement>();
-  const [trackSize, setTrackSize] = createSignal(0);
-  const [hovering, setHovering] = createSignal(false);
+  const [el, setEl] = signal<HTMLElement>();
+  const [trackSize, setTrackSize] = signal(0);
+  const [hovering, setHovering] = signal(false);
 
-  createEffect(() => {
-    const node = el();
+  createEffect(el, (node) => {
     if (!node) return;
     const measure = () => {
       setTrackSize(vertical ? node.clientHeight : node.clientWidth);
       (vertical ? ctx.scrollbarSizes.setY : ctx.scrollbarSizes.setX)(vertical ? node.offsetWidth : node.offsetHeight);
     };
     measure();
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(measure);
-      ro.observe(node);
-      onCleanup(() => ro.disconnect());
-    }
-    onCleanup(() => (vertical ? ctx.scrollbarSizes.setY : ctx.scrollbarSizes.setX)(0));
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : undefined;
+    ro?.observe(node);
+    return () => {
+      ro?.disconnect();
+      (vertical ? ctx.scrollbarSizes.setY : ctx.scrollbarSizes.setX)(0);
+    };
   });
 
   const thumbSize = () => {
@@ -303,7 +304,7 @@ function ScrollAreaScrollbar(props: ScrollAreaScrollbarProps) {
 
   return (
     <Show when={hasOverflow() || props.keepMounted}>
-      <ScrollbarContext.Provider value={{ orientation, thumbSize, thumbOffset, scrollbar: el, state }}>
+      <ScrollbarContext value={{ orientation, thumbSize, thumbOffset, scrollbar: el, state }}>
         {renderElement({
           tag: 'div',
           props,
@@ -342,7 +343,7 @@ function ScrollAreaScrollbar(props: ScrollAreaScrollbarProps) {
             },
           },
         })}
-      </ScrollbarContext.Provider>
+      </ScrollbarContext>
     </Show>
   );
 }

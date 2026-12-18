@@ -1,4 +1,4 @@
-import { render } from '@solidjs/testing-library';
+import { flush, render } from 'test-utils';
 import { createSignal } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { Progress } from './index';
@@ -22,8 +22,10 @@ describe('Progress', () => {
     expect(getByTestId('value')).toHaveTextContent('30%');
     expect(getByTestId('indicator').style.width).toBe('30%');
     setValue(100);
+    flush();
     expect(bar).toHaveAttribute('data-complete');
     setValue(null);
+    flush();
     expect(bar).toHaveAttribute('data-indeterminate');
     expect(bar).not.toHaveAttribute('aria-valuenow');
     expect(getByTestId('indicator').style.width).toBe('');

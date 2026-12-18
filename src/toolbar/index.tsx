@@ -1,9 +1,10 @@
-import { createContext, createEffect, createSignal, useContext, type Accessor } from 'solid-js';
+import { createContext, createEffect, useContext, type Accessor } from 'solid-js';
 import { Separator } from '../separator';
 import {
   buttonProps,
   createComposite,
   createStrictContext,
+  signal,
   renderElement,
   useDirection,
   type BaseUIComponentProps,
@@ -21,7 +22,7 @@ interface ToolbarContextValue {
   composite: ReturnType<typeof createComposite>;
 }
 const [ToolbarProvider, useToolbar] = createStrictContext<ToolbarContextValue>('Toolbar.Root');
-const ToolbarGroupContext = createContext<Accessor<boolean>>();
+const ToolbarGroupContext = createContext<Accessor<boolean> | null>(null);
 
 export interface ToolbarRootProps extends BaseUIComponentProps<'div', ToolbarRootState> {
   orientation?: Orientation;
@@ -71,12 +72,7 @@ function useItem(ownDisabled: () => boolean | undefined) {
   const ctx = useToolbar();
   const groupDisabled = useContext(ToolbarGroupContext);
   const disabled = () => ctx.disabled() || !!groupDisabled?.() || !!ownDisabled();
-  const [el, setEl] = createSignal<HTMLElement>();
-  // Register after mount (refs run before the node is connected, and inside a tracking scope).
-  createEffect(() => {
-    const e = el();
-    if (e) ctx.composite.register(e);
-  });
+  const { ref: setEl, el } = ctx.composite.item();
   const register = setEl;
   const state: ToolbarRootState & { focusable: boolean } = {
     get disabled() {
@@ -118,11 +114,7 @@ function ToolbarButton(props: ToolbarButtonProps) {
 
 function ToolbarLink(props: BaseUIComponentProps<'a', { orientation: Orientation }>) {
   const ctx = useToolbar();
-  const [el, setEl] = createSignal<HTMLElement>();
-  createEffect(() => {
-    const e = el();
-    if (e) ctx.composite.register(e);
-  });
+  const { ref: setEl, el } = ctx.composite.item();
   const state = {
     get orientation() {
       return ctx.orientation();
@@ -190,9 +182,9 @@ function ToolbarGroup(props: ToolbarGroupProps) {
     },
   };
   return (
-    <ToolbarGroupContext.Provider value={disabled}>
+    <ToolbarGroupContext value={disabled}>
       {renderElement({ tag: 'div', props, state, omit: ['disabled'], internal: { role: 'group' } })}
-    </ToolbarGroupContext.Provider>
+    </ToolbarGroupContext>
   );
 }
 

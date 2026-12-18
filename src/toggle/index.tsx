@@ -26,7 +26,8 @@ export interface ToggleProps extends Omit<BaseUIComponentProps<'button', ToggleS
 /** A two-state button that can be on or off. Renders a `<button>`. */
 export function Toggle(props: ToggleProps) {
   const group = useToggleGroupContext();
-  let el: HTMLElement | undefined;
+  // Registers with the group after mount (see createComposite().item).
+  const item = group?.composite.item();
   const [ownPressed, setOwnPressed] = createControllableSignal({
     value: () => props.pressed,
     defaultValue: () => props.defaultPressed ?? false,
@@ -43,17 +44,14 @@ export function Toggle(props: ToggleProps) {
     },
   };
 
-  const composite = group?.composite.itemProps(() => el);
+  const composite = group?.composite.itemProps(() => item?.el());
 
   return renderElement({
     tag: 'button',
     props,
     state,
     omit: ['pressed', 'defaultPressed', 'onPressedChange', 'disabled', 'value', 'nativeButton'],
-    ref: (e) => {
-      el = e;
-      group?.composite.register(e);
-    },
+    ref: item?.ref,
     internal: [
       buttonProps({ disabled, native: () => props.nativeButton !== false }),
       composite,

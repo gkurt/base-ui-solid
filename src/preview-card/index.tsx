@@ -1,8 +1,10 @@
-import { createSignal, type Accessor, type JSX } from 'solid-js';
+import { type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   createDismissableLayer,
   createStrictContext,
   renderElement,
+  signal,
   type Align,
   type BaseUIComponentProps,
   type Side,
@@ -17,7 +19,6 @@ import {
   OverlayPositioner,
   popupOpenMapping,
   triggerOpenMapping,
-  stableChildren,
   usePortalKeepMounted,
   usePositionerContext,
   type ArrowState,
@@ -41,7 +42,7 @@ export interface PreviewCardRootProps extends OverlayRootProps {
 
 function PreviewCardRoot(props: PreviewCardRootProps) {
   const store = createOverlayStore(props, 'preview-card');
-  const [delays, setDelays] = createSignal({ delay: 600, closeDelay: 300 });
+  const [delays, setDelays] = signal({ delay: 600, closeDelay: 300 });
   const hover = createHoverInteraction(store, {
     enabled: () => true,
     focus: () => true,
@@ -63,7 +64,7 @@ function PreviewCardTrigger(props: PreviewCardTriggerProps) {
   ctx.setDelays({ delay: props.delay ?? 600, closeDelay: props.closeDelay ?? 300 });
   return renderElement({
     tag: 'a',
-    props: stableChildren(props),
+    props: props,
     state: {
       get open() {
         return ctx.store.open();
@@ -125,7 +126,7 @@ function PreviewCardPopup(props: BaseUIComponentProps<'div', PreviewCardPopupSta
   };
   return renderElement({
     tag: 'div',
-    props: stableChildren(props),
+    props: props,
     state,
     stateAttributesMapping: popupOpenMapping,
     ref: store.setPopupEl,

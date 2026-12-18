@@ -37,11 +37,11 @@ export function ToggleGroup(props: ToggleGroupProps) {
     value: () => props.value,
     defaultValue: () => props.defaultValue ?? [],
   });
-  const composite = createComposite({
+  const composite = (createComposite({
     orientation: () => props.orientation ?? 'horizontal',
     loop: () => props.loopFocus ?? true,
     direction,
-  });
+  }));
 
   const ctx: ToggleGroupContextValue = {
     value,
@@ -71,7 +71,7 @@ export function ToggleGroup(props: ToggleGroupProps) {
   };
 
   return (
-    <ToggleGroupContext.Provider value={ctx}>
+    <ToggleGroupContext value={ctx}>
       {renderElement({
         tag: 'div',
         props,
@@ -82,6 +82,6 @@ export function ToggleGroup(props: ToggleGroupProps) {
           onKeyDown: composite.onKeyDown,
         },
       })}
-    </ToggleGroupContext.Provider>
+    </ToggleGroupContext>
   );
 }

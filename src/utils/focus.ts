@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, type Accessor } from 'solid-js';
+import { createEffect, type Accessor } from 'solid-js';
 import { getTabbables } from './misc';
 
 export type FocusTarget = boolean | HTMLElement | null | undefined | (() => HTMLElement | null | undefined | boolean);
@@ -24,14 +24,23 @@ export function createFocusManager(options: {
   /** When false, focus is not moved in on open (e.g. hover-opened popovers). */
   moveFocus?: Accessor<boolean>;
 }) {
-  createEffect(() => {
-    const popup = options.popup();
-    if (!options.open() || !popup) return;
+  createEffect(
+    // Everything the apply phase and its cleanup need is read here, in the tracked compute.
+    () => ({
+      open: options.open(),
+      popup: options.popup(),
+      moveFocus: options.moveFocus?.() !== false,
+      initialFocus: options.initialFocus?.(),
+      finalFocus: options.finalFocus?.(),
+      returnTo: options.returnTo(),
+    }),
+    ({ open, popup, moveFocus, initialFocus, finalFocus, returnTo }) => {
+    if (!open || !popup) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
 
-    if (options.moveFocus?.() !== false) {
+    if (moveFocus) {
       queueMicrotask(() => {
-        const target = resolveTarget(options.initialFocus?.(), () => getTabbables(popup)[0] ?? popup);
+        const target = resolveTarget(initialFocus, () => getTabbables(popup)[0] ?? popup);
         target?.focus({ preventScroll: true });
       });
     }
@@ -65,14 +74,14 @@ export function createFocusManager(options: {
     popup.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
 
-    onCleanup(() => {
+    return () => {
       popup.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('focusin', onFocusIn);
       const active = document.activeElement;
       const focusWasInside = !active || active === document.body || popup.contains(active);
       if (!focusWasInside) return;
-      const target = resolveTarget(options.finalFocus?.(), () => options.returnTo() ?? previouslyFocused);
+      const target = resolveTarget(finalFocus, () => returnTo ?? previouslyFocused);
       queueMicrotask(() => target?.focus({ preventScroll: true }));
-    });
+    };
   });
 }

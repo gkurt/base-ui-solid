@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@solidjs/testing-library';
+import { fireEvent, render } from 'test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { RadioGroup } from './index';
 import { Radio } from '../radio';

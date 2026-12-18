@@ -1,5 +1,5 @@
-import { createEffect, createSignal, onCleanup, Show, type Accessor } from 'solid-js';
-import { createStrictContext, renderElement, type BaseUIComponentProps } from '../utils';
+import { createEffect, Show, untrack, type Accessor } from 'solid-js';
+import { createStrictContext, renderElement, signal, type BaseUIComponentProps } from '../utils';
 
 export type ImageLoadingStatus = 'idle' | 'loading' | 'loaded' | 'error';
 export interface AvatarRootState {
@@ -18,7 +18,7 @@ const statusMapping = { imageLoadingStatus: () => null };
 
 /** Displays a user's profile picture, initials, or fallback icon. Renders a `<span>`. */
 function AvatarRoot(props: BaseUIComponentProps<'span', AvatarRootState>) {
-  const [status, setStatus] = createSignal<ImageLoadingStatus>('idle');
+  const [status, setStatus] = signal<ImageLoadingStatus>('idle');
   const state: AvatarRootState = {
     get imageLoadingStatus() {
       return status();
@@ -34,11 +34,21 @@ function AvatarRoot(props: BaseUIComponentProps<'span', AvatarRootState>) {
 /** Preloads `src` with an off-DOM Image and reports the loading status. */
 export function createImageLoadingStatus(
   src: Accessor<string | undefined>,
-  opts: { referrerPolicy?: Accessor<string | undefined>; crossOrigin?: Accessor<string | undefined> } = {},
+  opts: {
+    referrerPolicy?: Accessor<string | undefined>;
+    crossOrigin?: Accessor<string | undefined>;
+    /** Called on every status change, in the same tick it happens (no relay effect needed). */
+    onChange?: (status: ImageLoadingStatus) => void;
+  } = {},
 ) {
-  const [status, setStatus] = createSignal<ImageLoadingStatus>('idle');
-  createEffect(() => {
-    const url = src();
+  const [status, setStatusSignal] = signal<ImageLoadingStatus>('idle');
+  const setStatus = (s: ImageLoadingStatus) => {
+    setStatusSignal(s);
+    opts.onChange?.(s);
+  };
+  createEffect(
+    () => ({ url: src(), referrerPolicy: opts.referrerPolicy?.(), crossOrigin: opts.crossOrigin?.() }),
+    ({ url, referrerPolicy, crossOrigin }) => {
     if (!url) {
       setStatus('error');
       return;
@@ -49,12 +59,12 @@ export function createImageLoadingStatus(
     setStatus('loading');
     img.onload = update('loaded');
     img.onerror = update('error');
-    if (opts.referrerPolicy?.()) img.referrerPolicy = opts.referrerPolicy()!;
-    if (opts.crossOrigin?.()) img.crossOrigin = opts.crossOrigin()! as any;
+    if (referrerPolicy) img.referrerPolicy = referrerPolicy;
+    if (crossOrigin) img.crossOrigin = crossOrigin as any;
     img.src = url;
-    onCleanup(() => {
+    return () => {
       active = false;
-    });
+    };
   });
   return status;
 }
@@ -66,15 +76,16 @@ export interface AvatarImageProps extends BaseUIComponentProps<'img', AvatarRoot
 /** The image to be displayed in the avatar. Renders an `<img>` once loaded. */
 function AvatarImage(props: AvatarImageProps) {
   const ctx = useAvatar();
-  const status = createImageLoadingStatus(() => props.src, {
-    referrerPolicy: () => props.referrerPolicy as string | undefined,
-    crossOrigin: () => props.crossOrigin as string | undefined,
-  });
-  createEffect(() => {
-    const s = status();
-    if (s === 'idle') return;
-    props.onLoadingStatusChange?.(s);
-    ctx.setStatus(s);
+  const status = createImageLoadingStatus(() => props.src as string | undefined, {
+    referrerPolicy: () => props.referrerpolicy as string | undefined,
+    crossOrigin: () => props.crossorigin as string | undefined,
+    // Report straight to the root instead of relaying through an effect (Solid 2.0 flags
+    // effect relays as EFFECT_RELAY_TEAR: the copy would lag one flush behind).
+    onChange: (s) => {
+      if (s === 'idle') return;
+      props.onLoadingStatusChange?.(s);
+      ctx.setStatus(s);
+    },
   });
   return (
     <Show when={status() === 'loaded'}>
@@ -98,12 +109,15 @@ export interface AvatarFallbackProps extends BaseUIComponentProps<'span', Avatar
 /** Rendered when the image fails to load or when no image is provided. Renders a `<span>`. */
 function AvatarFallback(props: AvatarFallbackProps) {
   const ctx = useAvatar();
-  const [delayPassed, setDelayPassed] = createSignal(props.delay === undefined);
-  createEffect(() => {
-    if (props.delay === undefined) return;
-    const t = setTimeout(() => setDelayPassed(true), props.delay);
-    onCleanup(() => clearTimeout(t));
-  });
+  const [delayPassed, setDelayPassed] = signal(untrack(() => props.delay) === undefined);
+  createEffect(
+    () => props.delay,
+    (delay) => {
+      if (delay === undefined) return;
+      const t = setTimeout(() => setDelayPassed(true), delay);
+      return () => clearTimeout(t);
+    },
+  );
   return (
     <Show when={ctx.status() !== 'loaded' && delayPassed()}>
       {renderElement({ tag: 'span', props, state: ctx.state, stateAttributesMapping: statusMapping, omit: ['delay'] })}

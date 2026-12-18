@@ -1,4 +1,5 @@
-import { createContext, useContext, type JSX } from 'solid-js';
+import { createContext, useContext } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 
 export const visuallyHidden: JSX.CSSProperties = {
   clip: 'rect(0 0 0 0)',
@@ -33,7 +34,7 @@ export function contains(parent: Element | null | undefined, child: EventTarget 
 
 export type TextDirection = 'ltr' | 'rtl';
 const DirectionContext = createContext<() => TextDirection>((): TextDirection => 'ltr');
-export const DirectionContextProvider = DirectionContext.Provider;
+export const DirectionContextProvider = DirectionContext;
 export const useDirection = () => useContext(DirectionContext);
 
 export const TABBABLE =
@@ -45,13 +46,18 @@ export function getTabbables(root: HTMLElement): HTMLElement[] {
   );
 }
 
-/** Context helper that throws a readable error when a part is used outside its root. */
+/**
+ * Context helper that throws a readable error when a part is used outside its root.
+ * Returns [Provider, use, useOptional]. In Solid 2.0 the context object is the provider,
+ * and a default-less context throws on its own, so optional lookups use a `null` default.
+ */
 export function createStrictContext<T>(name: string) {
-  const Ctx = createContext<T>();
+  const Ctx = createContext<T | null>(null);
   const use = (): T => {
     const v = useContext(Ctx);
-    if (v === undefined) throw new Error(`Base UI Solid: <${name}> context is missing. Wrap this part in its Root.`);
+    if (v == null) throw new Error(`Base UI Solid: <${name}> context is missing. Wrap this part in its Root.`);
     return v;
   };
-  return [Ctx.Provider, use, () => useContext(Ctx)] as const;
+  const useOptional = (): T | undefined => useContext(Ctx) ?? undefined;
+  return [Ctx, use, useOptional] as const;
 }

@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, type Accessor } from 'solid-js';
+import { createEffect, type Accessor } from 'solid-js';
 import { contains } from './misc';
 
 export type DismissReason = 'outside-press' | 'escape-key';
@@ -48,8 +48,8 @@ export function createDismissableLayer(options: {
   outsidePress?: Accessor<boolean>;
   onDismiss: (reason: DismissReason, event: Event) => void;
 }) {
-  createEffect(() => {
-    if (!options.enabled()) return;
+  createEffect(options.enabled, (enabled) => {
+    if (!enabled) return;
     ensureListeners();
     const layer: Layer = {
       elements: options.elements,
@@ -57,10 +57,10 @@ export function createDismissableLayer(options: {
       onDismiss: options.onDismiss,
     };
     stack.push(layer);
-    onCleanup(() => {
+    return () => {
       const i = stack.indexOf(layer);
       if (i !== -1) stack.splice(i, 1);
-    });
+    };
   });
 }
 
@@ -69,8 +69,8 @@ let previous: { overflow: string; paddingRight: string } | undefined;
 
 /** Reference-counted body scroll lock used by modal popups. */
 export function createScrollLock(enabled: Accessor<boolean>) {
-  createEffect(() => {
-    if (!enabled()) return;
+  createEffect(enabled, (isEnabled) => {
+    if (!isEnabled) return;
     const html = document.documentElement;
     if (lockCount === 0) {
       const scrollbar = window.innerWidth - html.clientWidth;
@@ -79,12 +79,12 @@ export function createScrollLock(enabled: Accessor<boolean>) {
       if (scrollbar > 0) html.style.paddingRight = `${scrollbar}px`;
     }
     lockCount++;
-    onCleanup(() => {
+    return () => {
       lockCount--;
       if (lockCount === 0 && previous) {
         html.style.overflow = previous.overflow;
         html.style.paddingRight = previous.paddingRight;
       }
-    });
+    };
   });
 }

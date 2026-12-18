@@ -1,4 +1,5 @@
-import { createEffect, createSignal, onCleanup, Show, type Accessor, type JSX } from 'solid-js';
+import { createEffect, Show, type Accessor, type Signal } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   buttonProps,
   createBaseUIId,
@@ -7,11 +8,13 @@ import {
   createControllableSignal,
   createStrictContext,
   renderElement,
+  signal,
   REASONS,
   useDirection,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
   type Orientation,
+  createElementRef,
 } from '../utils';
 
 export type TabValue = any;
@@ -32,7 +35,7 @@ interface TabsContextValue {
   registerTab(value: TabValue, id: string, el: HTMLElement): () => void;
   panelIds: Accessor<Map<TabValue, string>>;
   registerPanel(value: TabValue, id: string): () => void;
-  panelElements: ReturnType<typeof createSignal<HTMLElement[]>>;
+  panelElements: Signal<HTMLElement[]>;
   state: TabsRootState;
 }
 const [TabsProvider, useTabs] = createStrictContext<TabsContextValue>('Tabs.Root');
@@ -61,12 +64,12 @@ function TabsRoot(props: TabsRootProps) {
     value: () => props.value,
     defaultValue: () => props.defaultValue ?? 0,
   });
-  const [direction, setDirection] = createSignal<ActivationDirection>('none');
+  const [direction, setDirection] = signal<ActivationDirection>('none');
   const orientation = () => props.orientation ?? 'horizontal';
   const tabs = new Map<TabValue, { id: string; el: HTMLElement }>();
-  const [tabsVersion, setTabsVersion] = createSignal(0);
-  const [panelIds, setPanelIds] = createSignal(new Map<TabValue, string>());
-  const panelElements = createSignal<HTMLElement[]>([]);
+  const [tabsVersion, setTabsVersion] = signal(0);
+  const [panelIds, setPanelIds] = signal(new Map<TabValue, string>());
+  const panelElements = signal<HTMLElement[]>([]);
 
   const computeDirection = (from: TabValue, to: TabValue): ActivationDirection => {
     const a = tabs.get(from)?.el;
@@ -151,7 +154,7 @@ export interface TabsListProps extends BaseUIComponentProps<'div', TabsRootState
 /** Groups the individual tab buttons. Renders a `<div>`. */
 function TabsList(props: TabsListProps) {
   const tabs = useTabs();
-  const [listEl, setListEl] = createSignal<HTMLElement>();
+  const [listEl, setListEl] = signal<HTMLElement>();
   const activateOnFocus = () => !!props.activateOnFocus;
   const composite = createComposite({
     orientation: tabs.orientation,
@@ -160,13 +163,12 @@ function TabsList(props: TabsListProps) {
     onNavigate(_, el, event) {
       if (activateOnFocus()) el.click?.();
     },
-  });
-  // Keep the roving tabindex on the selected tab.
-  createEffect(() => {
-    tabs.tabsVersion();
-    const entry = tabs.tabs.get(tabs.value());
-    const i = composite.indexOf(entry?.el);
-    if (i !== -1) composite.setHighlightedIndex(i);
+    // Keep the roving tabindex on the selected tab (derived, no effect relay).
+    highlight: (elements) => {
+      tabs.tabsVersion();
+      const el = tabs.tabs.get(tabs.value())?.el;
+      return el ? elements.indexOf(el) : -1;
+    },
   });
   return (
     <TabsListProvider value={{ composite, activateOnFocus, listEl }}>
@@ -205,23 +207,20 @@ export interface TabsTabProps extends Omit<BaseUIComponentProps<'button', TabsTa
 function TabsTab(props: TabsTabProps) {
   const tabs = useTabs();
   const list = useTabsList();
-  const [el, setEl] = createSignal<HTMLElement>();
+  const { ref: setEl, el } = list.composite.item();
   const generatedId = createBaseUIId('tab');
   const id = () => (props.id as string | undefined) ?? generatedId;
   const value = () => (props.value !== undefined ? props.value : list.composite.indexOf(el()));
   const active = () => Object.is(tabs.value(), value());
   const disabled = () => !!props.disabled;
 
-  createEffect(() => {
-    const node = el();
-    if (node) list.composite.register(node);
-  });
-  createEffect(() => {
-    const node = el();
-    const v = value();
-    if (!node || v === -1) return;
-    onCleanup(tabs.registerTab(v, id(), node));
-  });
+  createEffect(
+    () => ({ node: el(), v: value(), id: id() }),
+    ({ node, v, id }) => {
+      if (!node || v === -1) return;
+      return tabs.registerTab(v, id, node);
+    },
+  );
 
   const state: TabsTabState = {
     get orientation() {
@@ -281,27 +280,28 @@ export interface TabsPanelProps extends Omit<BaseUIComponentProps<'div', TabsPan
 function TabsPanel(props: TabsPanelProps) {
   const tabs = useTabs();
   const [panels, setPanels] = tabs.panelElements;
-  const [el, setEl] = createSignal<HTMLElement>();
+  const { ref: setEl, el } = createElementRef();
   const generatedId = createBaseUIId('tabpanel');
   const id = () => (props.id as string | undefined) ?? generatedId;
   // A placeholder marker lets index-based panels keep their position while unmounted.
-  const [marker, setMarker] = createSignal<HTMLElement>();
+  const [marker, setMarker] = signal<HTMLElement>();
   const value = () => (props.value !== undefined ? props.value : panels().indexOf(marker()!));
   const open = () => Object.is(tabs.value(), value());
 
-  createEffect(() => {
-    const m = marker();
+  createEffect(marker, (m) => {
     if (!m) return;
     setPanels((prev) =>
       [...prev, m].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)),
     );
-    onCleanup(() => setPanels((prev) => prev.filter((p) => p !== m)));
+    return () => setPanels((prev) => prev.filter((p) => p !== m));
   });
-  createEffect(() => {
-    const v = value();
-    if (v === -1) return;
-    onCleanup(tabs.registerPanel(v, id()));
-  });
+  createEffect(
+    () => ({ v: value(), id: id() }),
+    ({ v, id }) => {
+      if (v === -1) return;
+      return tabs.registerPanel(v, id);
+    },
+  );
 
   const state: TabsPanelState = {
     get orientation() {
@@ -328,7 +328,7 @@ function TabsPanel(props: TabsPanelProps) {
           ref: setEl,
           internal: {
             role: 'tabpanel',
-            tabIndex: 0,
+            tabindex: 0,
             get id() {
               return id();
             },
@@ -355,12 +355,14 @@ export interface TabsIndicatorProps extends BaseUIComponentProps<'span', TabsRoo
 function TabsIndicator(props: TabsIndicatorProps) {
   const tabs = useTabs();
   const list = useTabsList();
-  const [rect, setRect] = createSignal<{ left: number; right: number; top: number; bottom: number; width: number; height: number }>();
+  const [rect, setRect] = signal<{ left: number; right: number; top: number; bottom: number; width: number; height: number }>();
 
-  createEffect(() => {
-    tabs.tabsVersion();
-    const tab = tabs.tabs.get(tabs.value())?.el;
-    const listEl = list.listEl();
+  createEffect(
+    () => {
+      tabs.tabsVersion();
+      return { tab: tabs.tabs.get(tabs.value())?.el, listEl: list.listEl() };
+    },
+    ({ tab, listEl }) => {
     if (!tab || !listEl) {
       setRect(undefined);
       return;
@@ -384,7 +386,7 @@ function TabsIndicator(props: TabsIndicatorProps) {
       const ro = new ResizeObserver(measure);
       ro.observe(listEl);
       ro.observe(tab);
-      onCleanup(() => ro.disconnect());
+      return () => ro.disconnect();
     }
   });
 

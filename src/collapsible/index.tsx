@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Show, type Accessor } from 'solid-js';
+import { createEffect, Show, untrack, type Accessor } from 'solid-js';
 import {
   buttonProps,
   createBaseUIId,
@@ -6,6 +6,7 @@ import {
   createControllableSignal,
   createStrictContext,
   createTransitionStatus,
+  signal,
   renderElement,
   REASONS,
   transitionAttributes,
@@ -35,22 +36,21 @@ export function createCollapsiblePanel(options: {
   hiddenUntilFound: Accessor<boolean>;
   cssVarPrefix: string;
 }) {
-  const [el, setEl] = createSignal<HTMLElement>();
+  const [el, setEl] = signal<HTMLElement>();
   const { mounted, status } = createTransitionStatus(options.open, el);
-  const [size, setSize] = createSignal<{ height: number; width: number }>();
+  const [size, setSize] = signal<{ height: number; width: number }>();
 
   // Measure the natural size whenever the panel opens or starts closing.
-  createEffect(() => {
-    const node = el();
-    const s = status();
-    if (!node) return;
-    if (s === 'starting' || s === 'ending' || s === 'idle') {
+  createEffect(
+    () => ({ node: el(), s: status() }),
+    ({ node, s }) => {
+      if (!node || !s) return;
       const prevHeight = node.style.height;
       node.style.height = 'auto';
       setSize({ height: node.scrollHeight, width: node.scrollWidth });
       node.style.height = prevHeight;
-    }
-  });
+    },
+  );
 
   const shouldRender = () => mounted() || options.open() || options.keepMounted() || options.hiddenUntilFound();
   const hidden = () => (options.open() || mounted() ? undefined : options.hiddenUntilFound() ? 'until-found' : true);
@@ -97,7 +97,7 @@ function CollapsibleRoot(props: CollapsibleRootProps) {
     value: () => props.open,
     defaultValue: () => props.defaultOpen ?? false,
   });
-  const [panelId, setPanelId] = createSignal(createBaseUIId('collapsible-panel'));
+  const [panelId, setPanelId] = signal(createBaseUIId('collapsible-panel'));
   const state: CollapsibleRootState = {
     get open() {
       return open();
@@ -169,7 +169,9 @@ export interface CollapsiblePanelProps extends BaseUIComponentProps<'div', Colla
 
 function CollapsiblePanel(props: CollapsiblePanelProps) {
   const ctx = useCollapsible();
-  if (props.id) ctx.setPanelId(props.id);
+  // An explicit id on the panel wins (read once, like Base UI's id resolution).
+  const explicitId = untrack(() => props.id);
+  if (explicitId) ctx.setPanelId(explicitId);
   const panel = createCollapsiblePanel({
     open: ctx.open,
     keepMounted: () => !!props.keepMounted,
@@ -200,10 +202,9 @@ function CollapsiblePanel(props: CollapsiblePanelProps) {
           get id() {
             return ctx.panelId();
           },
-          // `attr:` so Solid sets the attribute; the `hidden` property would coerce 'until-found' to true.
-          get 'attr:hidden'() {
-            const h = panel.hidden();
-            return h === true ? '' : h;
+          // Solid 2.0 sets attributes by default, so 'until-found' survives (1.x needed attr:).
+          get hidden() {
+            return panel.hidden();
           },
           get style() {
             return panel.style();

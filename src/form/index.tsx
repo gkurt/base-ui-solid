@@ -1,4 +1,5 @@
-import { createEffect, createSignal, on } from 'solid-js';
+import { signal } from '../utils/signal';
+import { createEffect } from 'solid-js';
 import { createChangeEventDetails, renderElement, REASONS, type BaseUIChangeEventDetails, type BaseUIComponentProps } from '../utils';
 import { FormContext, type FormContextValue, type FormErrors, type FormValidationMode, type FormValues, type RegisteredField } from './context';
 
@@ -18,10 +19,16 @@ export interface FormProps extends BaseUIComponentProps<'form', FormState> {
 /** A native form element with consolidated error handling. Renders a `<form>`. */
 export function Form(props: FormProps) {
   const fields = new Set<RegisteredField>();
-  const [submitted, setSubmitted] = createSignal(false);
-  const [cleared, setCleared] = createSignal<Set<string>>(new Set());
+  const [submitted, setSubmitted] = signal(false);
+  const [cleared, setCleared] = signal<Set<string>>(new Set());
   // A new errors object (e.g. a fresh server response) un-clears every field.
-  createEffect(on(() => props.errors, () => setCleared(new Set<string>()), { defer: true }));
+  createEffect(
+    () => props.errors,
+    () => {
+      setCleared(new Set<string>());
+    },
+    { defer: true },
+  );
 
   const errors = () => {
     const e = props.errors ?? {};
@@ -55,7 +62,7 @@ export function Form(props: FormProps) {
   };
 
   return (
-    <FormContext.Provider value={ctx}>
+    <FormContext value={ctx}>
       {renderElement({
         tag: 'form',
         props,
@@ -80,6 +87,6 @@ export function Form(props: FormProps) {
           },
         },
       })}
-    </FormContext.Provider>
+    </FormContext>
   );
 }

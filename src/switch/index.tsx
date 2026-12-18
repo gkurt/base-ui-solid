@@ -73,8 +73,11 @@ function SwitchRoot(props: SwitchRootProps) {
       setChecked(next);
       field?.markDirty(next);
     }
-    // Re-sync the native input with the (possibly controlled or canceled) state.
-    if (input) input.checked = checked();
+    // Re-sync the native input with the (possibly controlled or canceled) state. Writes only
+    // land after a flush in Solid 2.0, so resync once the update has been applied.
+    queueMicrotask(() => {
+      if (input) input.checked = checked();
+    });
   };
 
   // Lazy so children (e.g. Switch.Thumb) are created inside the context provider below.
@@ -124,7 +127,7 @@ function SwitchRoot(props: SwitchRootProps) {
   });
 
   return (
-    <SwitchContext.Provider value={state}>
+    <SwitchContext value={state}>
       {root()}
       <input
         ref={(el) => {
@@ -132,7 +135,7 @@ function SwitchRoot(props: SwitchRootProps) {
           props.inputRef?.(el);
         }}
         type="checkbox"
-        tabIndex={-1}
+        tabindex={-1}
         aria-hidden="true"
         style={visuallyHidden}
         checked={checked()}
@@ -148,7 +151,7 @@ function SwitchRoot(props: SwitchRootProps) {
         }}
         onChange={(e) => commit(e.currentTarget.checked, e)}
       />
-    </SwitchContext.Provider>
+    </SwitchContext>
   );
 }
 

@@ -1,5 +1,6 @@
-import { For, createSignal, type JSX } from 'solid-js';
-import { render } from 'solid-js/web';
+import { For, createSignal } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { render } from '@solidjs/web';
 import './styles.css';
 
 type Demo = { title: string; render: () => JSX.Element };

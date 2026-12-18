@@ -1,4 +1,5 @@
-import { createSignal, type JSX } from 'solid-js';
+import { createSignal } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { Collapsible } from '../../src/collapsible';
 import { Separator } from '../../src/separator';
 import { Switch } from '../../src/switch';

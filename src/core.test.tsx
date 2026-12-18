@@ -1,4 +1,4 @@
-import { render, fireEvent } from '@solidjs/testing-library';
+import { render, fireEvent, flush } from 'test-utils';
 import { createSignal } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { Collapsible, Separator, Switch, Toggle } from './index';
@@ -35,6 +35,7 @@ describe('core render/merge semantics', () => {
     fireEvent.click(getByRole('switch'));
     expect(getByRole('switch')).toHaveAttribute('aria-checked', 'true');
     setChecked(false);
+    flush();
     expect(getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   });
 
@@ -123,5 +124,28 @@ describe('Switch.Thumb', () => {
     expect(getByTestId('thumb')).toHaveAttribute('data-unchecked');
     fireEvent.click(getByRole('switch'));
     expect(getByTestId('thumb')).toHaveAttribute('data-checked');
+  });
+});
+
+describe('composite registration', () => {
+  it('drops items that unmount on their own', async () => {
+    const { ToggleGroup } = await import('./toggle-group');
+    const { createSignal } = await import('solid-js');
+    const [showB, setShowB] = createSignal(true);
+    const { getAllByRole } = render(() => (
+      <ToggleGroup>
+        <Toggle value="a">A</Toggle>
+        {showB() && <Toggle value="b">B</Toggle>}
+        <Toggle value="c">C</Toggle>
+      </ToggleGroup>
+    ));
+    await Promise.resolve();
+    flush();
+    setShowB(false);
+    flush();
+    const [a, c] = getAllByRole('button');
+    a.focus();
+    fireEvent.keyDown(a, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(c);
   });
 });

@@ -1,24 +1,13 @@
-import {
-  children as resolveChildren,
-  mergeProps as solidMergeProps,
-  createContext,
-  createEffect,
-  createSignal,
-  on,
-  onCleanup,
-  Show,
-  untrack,
-  useContext,
-  type Accessor,
-  type JSX,
-} from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { createContext, createEffect, onCleanup, Show, untrack, useContext, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Portal } from '@solidjs/web';
 import {
   createAnchorPositioning,
   createChangeEventDetails,
   createControllableSignal,
   createTransitionStatus,
   renderElement,
+  signal,
   transitionAttributes,
   type Align,
   type BaseUIChangeEventDetails,
@@ -28,22 +17,10 @@ import {
 } from '../utils';
 
 /**
- * WORKAROUND: utils/mergeProps resolves function sources (state attributes) on every key read,
- * including `children`, so Dynamic's children insert effect tracks component state and re-creates
- * children whenever state changes. Memoizing children keeps the nodes stable.
+ * Previously memoized children to work around children re-creation in utils/mergeProps.
+ * That is fixed centrally now, so this is a plain alias kept for existing call sites.
  */
-export function withResolvedChildren<P extends Record<string, any>>(props: P): P {
-  if (!('children' in props)) return props;
-  const memo = resolveChildren(() => props.children);
-  return solidMergeProps(props, {
-    get children() {
-      return memo();
-    },
-  }) as P;
-}
-
-export const renderEl: typeof renderElement = (options) =>
-  renderElement({ ...options, props: withResolvedChildren(options.props) });
+export const renderEl: typeof renderElement = renderElement;
 
 /* ------------------------------------------------------------------------------------------------
  * Popup root: open state + elements + transition status, shared by Menu / Select / Tooltip.
@@ -76,18 +53,19 @@ export function createPopupRoot(options: {
     value: options.open,
     defaultValue: () => options.defaultOpen() ?? false,
   });
-  const [triggerEl, setTriggerEl] = createSignal<HTMLElement>();
-  const [popupEl, setPopupEl] = createSignal<HTMLElement>();
-  const [positionerEl, setPositionerEl] = createSignal<HTMLElement>();
-  const [lastReason, setLastReason] = createSignal<string>();
+  const [triggerEl, setTriggerEl] = signal<HTMLElement>();
+  const [popupEl, setPopupEl] = signal<HTMLElement>();
+  const [positionerEl, setPositionerEl] = signal<HTMLElement>();
+  const [lastReason, setLastReason] = signal<string>();
   const { mounted, status } = createTransitionStatus(open, popupEl);
 
   createEffect(
-    on([mounted, status], ([m, s], prev) => {
+    () => [mounted(), status()] as const,
+    ([m, s], prev) => {
       if (!prev) return;
       if (prev[0] && !m) options.onOpenChangeComplete?.(false);
       else if (m && s === 'idle' && prev[1] === 'starting') options.onOpenChangeComplete?.(true);
-    }),
+    },
   );
 
   return {
@@ -131,7 +109,7 @@ export interface PopupPortalProps {
   /** Keep the portal contents in the DOM while closed. */
   keepMounted?: boolean;
   /** Where to portal into (defaults to document.body). */
-  container?: Node;
+  container?: Element | ShadowRoot;
 }
 
 const KeepMountedContext = createContext<Accessor<boolean>>(() => false);
@@ -141,7 +119,7 @@ export function PopupPortal(props: PopupPortalProps & { root: PopupRootApi }) {
   return (
     <Show when={props.root.mounted() || props.root.open() || props.keepMounted}>
       <Portal mount={props.container}>
-        <KeepMountedContext.Provider value={() => !!props.keepMounted}>{props.children}</KeepMountedContext.Provider>
+        <KeepMountedContext value={() => !!props.keepMounted}>{props.children}</KeepMountedContext>
       </Portal>
     </Show>
   );
@@ -158,8 +136,8 @@ export interface PositionerContextValue {
   arrowStyles: Accessor<JSX.CSSProperties>;
   setArrowEl(el: HTMLElement | undefined): void;
 }
-const PositionerContext = createContext<PositionerContextValue>();
-export const usePositionerContext = () => useContext(PositionerContext);
+const PositionerContext = createContext<PositionerContextValue | null>(null);
+export const usePositionerContext = () => useContext(PositionerContext) ?? undefined;
 
 export interface PositionerState {
   open: boolean;
@@ -191,7 +169,7 @@ export function PopupPositioner(
 ) {
   const { root } = props;
   const keepMounted = usePortalKeepMounted();
-  const [arrowEl, setArrowEl] = createSignal<HTMLElement>();
+  const [arrowEl, setArrowEl] = signal<HTMLElement>();
   const positioning = createAnchorPositioning({
     anchor: () => {
       const a = props.anchor;
@@ -233,7 +211,7 @@ export function PopupPositioner(
   };
 
   return (
-    <PositionerContext.Provider value={ctx}>
+    <PositionerContext value={ctx}>
       {renderEl({
         tag: 'div',
         props,
@@ -255,7 +233,7 @@ export function PopupPositioner(
           props.internal,
         ],
       })}
-    </PositionerContext.Provider>
+    </PositionerContext>
   );
 }
 
@@ -339,18 +317,31 @@ export function createListNavigation(options: {
   orientation?: () => 'vertical' | 'horizontal';
   onHighlight?: (index: number, entry: ListEntry | undefined) => void;
 }) {
-  const [entries, setEntries] = createSignal<ListEntry[]>([]);
-  const [highlightedIndex, setHighlightedIndex] = createSignal(-1);
+  const [registered, setRegistered] = signal<ListEntry[]>([]);
+  const [highlighted, setHighlighted] = signal(-1);
+  // Plain mirrors: Solid 2.0 signal writes are only readable after a flush, but keyboard
+  // handling needs the latest value immediately (e.g. several keys within one tick).
+  let current = -1;
+  let list: ListEntry[] = [];
+  const setHighlightedIndex = (i: number) => {
+    current = i;
+    setHighlighted(i);
+  };
+  const highlightedIndex = () => (highlighted(), current);
 
+  // Sorted by DOM order on read: refs register before nodes are attached.
+  const sortEntries = (l: ListEntry[]) =>
+    [...l].sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  const entries = () => (registered(), sortEntries(list));
+
+  /** Registers an entry; returns its unregister function. */
   const register = (entry: ListEntry) => {
-    setEntries((prev) =>
-      [...prev, entry].sort((a, b) =>
-        a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-      ),
-    );
-    onCleanup(() => {
-      setEntries((prev) => prev.filter((e) => e !== entry));
-    });
+    list = [...list, entry];
+    setRegistered(list);
+    return () => {
+      list = list.filter((e) => e !== entry);
+      setRegistered(list);
+    };
   };
 
   const indexOf = (el: HTMLElement | undefined) => (el ? entries().findIndex((e) => e.el === el) : -1);

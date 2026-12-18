@@ -19,7 +19,7 @@ export function buttonProps(options: {
     get 'aria-disabled'() {
       return options.disabled() && (!options.native() || options.focusableWhenDisabled?.()) ? 'true' : undefined;
     },
-    get tabIndex() {
+    get tabindex() {
       if (options.native()) return undefined;
       return options.disabled() && !options.focusableWhenDisabled?.() ? -1 : 0;
     },

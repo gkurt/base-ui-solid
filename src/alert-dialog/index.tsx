@@ -1,4 +1,5 @@
-import { mergeProps, type JSX } from 'solid-js';
+import { merge } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { Dialog, DialogContextProvider, createDialogRoot } from '../dialog';
 import type { OverlayRootProps } from '../popover/shared';
 
@@ -11,7 +12,7 @@ export interface AlertDialogRootProps extends OverlayRootProps {
  * and not dismissible by clicking outside (Escape still closes it).
  */
 function AlertDialogRoot(props: AlertDialogRootProps) {
-  const ctx = createDialogRoot(mergeProps(props, { modal: true as const }), 'alertdialog', () => false);
+  const ctx = createDialogRoot(merge(props, { modal: true as const }), 'alertdialog', () => false);
   return <DialogContextProvider value={ctx}>{props.children}</DialogContextProvider>;
 }
 

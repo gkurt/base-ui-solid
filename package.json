@@ -13,16 +13,20 @@
   },
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
-    "solid-js": "^1.9.21"
+    "@solidjs/web": "^2.0.5",
+    "solid-js": "^2.0.5"
   },
   "devDependencies": {
-    "@solidjs/testing-library": "^0.8.10",
+    "@babel/core": "^8.1.8",
+    "@solidjs/babel-plugin": "^2.0.4",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.10.0",
     "@testing-library/user-event": "^14.6.15",
     "jsdom": "^31.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
-    "vite-plugin-solid": "^2.11.17",
     "vitest": "^5.1.2"
   }
 }

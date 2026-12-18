@@ -60,7 +60,7 @@ export function CheckboxGroup(props: CheckboxGroupProps) {
   };
 
   return (
-    <CheckboxGroupContext.Provider value={ctx}>
+    <CheckboxGroupContext value={ctx}>
       {renderElement({
         tag: 'div',
         props,
@@ -73,6 +73,6 @@ export function CheckboxGroup(props: CheckboxGroupProps) {
           },
         },
       })}
-    </CheckboxGroupContext.Provider>
+    </CheckboxGroupContext>
   );
 }

@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { cleanup, fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Tooltip } from './index';
 
 afterEach(cleanup);
-const flush = () => new Promise((r) => setTimeout(r, 0));
+const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function Tip(props: { label: string; delay?: number; onOpenChange?: (o: boolean, d: any) => void }) {
   return (
@@ -26,14 +26,20 @@ describe('Tooltip', () => {
     const trigger = screen.getByRole('button');
     fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
     vi.advanceTimersByTime(299);
+    flush();
     expect(screen.queryByText('A tip')).toBeNull();
     vi.advanceTimersByTime(1);
+    flush();
     expect(screen.getByText('A tip')).toHaveAttribute('data-open');
     expect(onOpenChange).toHaveBeenLastCalledWith(true, expect.objectContaining({ reason: 'trigger-hover' }));
     expect(trigger).toHaveAttribute('aria-describedby', screen.getByText('A tip').id);
     fireEvent.pointerLeave(trigger, { pointerType: 'mouse' });
     vi.advanceTimersByTime(100);
+    flush();
     expect(onOpenChange).toHaveBeenLastCalledWith(false, expect.anything());
+    // The exit transition's frame/timeout fallbacks were scheduled on the fake clock.
+    vi.advanceTimersByTime(100);
+    flush();
     vi.useRealTimers();
     await waitFor(() => expect(screen.queryByText('A tip')).toBeNull());
   });
@@ -64,6 +70,7 @@ describe('Tooltip', () => {
     const [one, two] = screen.getAllByRole('button');
     fireEvent.pointerEnter(one, { pointerType: 'mouse' });
     vi.advanceTimersByTime(500);
+    flush();
     expect(screen.getByText('One tip')).toBeInTheDocument();
     expect(screen.getByText('One tip')).not.toHaveAttribute('data-instant');
     fireEvent.pointerLeave(one, { pointerType: 'mouse' });

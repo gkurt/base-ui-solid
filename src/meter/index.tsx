@@ -1,5 +1,5 @@
-import { createSignal, type JSX } from 'solid-js';
-import { createBaseUIId, createStrictContext, renderElement, type BaseUIComponentProps } from '../utils';
+import type { JSX } from '@solidjs/web';
+import { createBaseUIId, createStrictContext, renderElement, signal, type BaseUIComponentProps } from '../utils';
 import { formatRangeValue } from '../progress';
 
 export interface MeterRootState {}
@@ -24,7 +24,7 @@ export interface MeterRootProps extends BaseUIComponentProps<'div', MeterRootSta
 
 /** Graphical display of a numeric value within a range. Renders a `<div>`. */
 function MeterRoot(props: MeterRootProps) {
-  const [labelId, setLabelId] = createSignal<string>();
+  const [labelId, setLabelId] = signal<string>();
   const min = () => props.min ?? 0;
   const max = () => props.max ?? 100;
   const value = () => Math.min(max(), Math.max(min(), props.value));

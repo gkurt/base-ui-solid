@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { cleanup, fireEvent, render, screen, waitFor } from 'test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Select } from './index';
 

@@ -1,19 +1,5 @@
-import {
-  createContext,
-  createEffect,
-  createSignal,
-  For,
-  mergeProps as solidMergeProps,
-  splitProps,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-  untrack,
-  useContext,
-  type Accessor,
-  type JSX,
-} from 'solid-js';
+import { createContext, createEffect, For, onCleanup, onSettled, Show, untrack, useContext, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   buttonProps,
   createBaseUIId,
@@ -27,7 +13,9 @@ import {
   type BaseUIComponentProps,
   type Side,
   type TransitionStatus,
+  createElementRef,
 } from '../utils';
+import { mergeProps, signal } from '../utils';
 import { Menu } from '../menu';
 import { Separator } from '../separator';
 import {
@@ -68,7 +56,7 @@ interface SelectContextValue {
   setOpen(next: boolean, reason: string, event?: Event): boolean;
 }
 
-const SelectContext = createContext<SelectContextValue>();
+const SelectContext = createContext<SelectContextValue | null>(null);
 const useSelect = (part: string) => {
   const ctx = useContext(SelectContext);
   if (!ctx) throw new Error(`Base UI Solid: <Select.${part}> must be used within <Select.Root>.`);
@@ -119,8 +107,8 @@ function SelectRoot(props: SelectRootProps) {
     value: () => props.value,
     defaultValue: () => props.defaultValue ?? (props.multiple ? [] : null),
   });
-  const [labels, setLabels] = createSignal<{ value: any; label: Accessor<string> }[]>([]);
-  const [hasList, setHasList] = createSignal(false);
+  const [labels, setLabels] = signal<{ value: any; label: Accessor<string> }[]>([]);
+  const [hasList, setHasList] = signal(false);
   const nav = createListNavigation({ loop: () => props.loopFocus ?? false });
 
   const isSelected = (v: any) => {
@@ -181,9 +169,10 @@ function SelectRoot(props: SelectRootProps) {
   };
 
   // Highlight the selected item (or the first) when opening.
-  createEffect(() => {
-    const popup = root.popupEl();
-    if (!root.open() || !popup) return;
+  createEffect(
+    () => ({ open: root.open(), popup: root.popupEl() }),
+    ({ open, popup }) => {
+    if (!open || !popup) return;
     queueMicrotask(() =>
       queueMicrotask(() => {
         if (!untrack(root.open)) return;
@@ -195,11 +184,16 @@ function SelectRoot(props: SelectRootProps) {
       }),
     );
   });
-  createEffect(on(root.open, (o) => !o && nav.setHighlightedIndex(-1), { defer: true }));
+  createEffect(
+    root.open,
+    (o) => {
+      if (!o) nav.setHighlightedIndex(-1);
+    },
+    { defer: true },
+  );
 
   // Return focus to the trigger on close.
   createEffect(
-    on(
       root.open,
       (o) => {
         if (o) return;
@@ -213,7 +207,6 @@ function SelectRoot(props: SelectRootProps) {
         });
       },
       { defer: true },
-    ),
   );
 
   createDismissableLayer({
@@ -230,7 +223,7 @@ function SelectRoot(props: SelectRootProps) {
   };
 
   return (
-    <SelectContext.Provider value={ctx}>
+    <SelectContext value={ctx}>
       {props.children}
       <Show
         when={values().length > 0}
@@ -242,7 +235,7 @@ function SelectRoot(props: SelectRootProps) {
           {(v) => <input type="hidden" name={props.name} form={props.form} value={serialize(v)} disabled={props.disabled} />}
         </For>
       </Show>
-    </SelectContext.Provider>
+    </SelectContext>
   );
 }
 
@@ -358,7 +351,7 @@ function SelectValue(props: SelectValueProps) {
   };
   return renderEl({
     tag: 'span',
-    props: solidMergeProps(splitProps(props, ['children'])[1], {
+    props: mergeProps(props, {
       get children() {
         return content();
       },
@@ -429,7 +422,7 @@ function SelectPopup(props: BaseUIComponentProps<'div', SelectPopupState>) {
     stateAttributesMapping: popupOpenMapping,
     ref: (el) => ctx.root.setPopupEl(el),
     internal: {
-      tabIndex: -1,
+      tabindex: -1,
       get role() {
         return ctx.hasList() ? undefined : 'listbox';
       },
@@ -490,7 +483,7 @@ interface ItemContextValue {
   state: SelectItemState;
   setTextEl(el: HTMLElement): void;
 }
-const ItemContext = createContext<ItemContextValue>();
+const ItemContext = createContext<ItemContextValue | null>(null);
 
 export interface SelectItemProps extends BaseUIComponentProps<'div', SelectItemState> {
   value?: any;
@@ -501,8 +494,8 @@ export interface SelectItemProps extends BaseUIComponentProps<'div', SelectItemS
 
 function SelectItem(props: SelectItemProps) {
   const ctx = useSelect('Item');
-  const [el, setEl] = createSignal<HTMLElement>();
-  const [textEl, setTextEl] = createSignal<HTMLElement>();
+  const { ref: setEl, el, node: elNode } = createElementRef();
+  const [textEl, setTextEl] = signal<HTMLElement>();
   const disabled = () => !!props.disabled;
   const value = () => (props.value === undefined ? null : props.value);
   const label = () => props.label ?? textEl()?.textContent ?? el()?.textContent ?? '';
@@ -511,10 +504,10 @@ function SelectItem(props: SelectItemProps) {
     return i !== -1 && ctx.nav.highlightedIndex() === i;
   };
 
-  onMount(() => {
-    const node = el();
-    if (node) ctx.nav.register({ el: node, label: () => textOf(textEl() ?? node, props.label), disabled });
+  onSettled(() => {
+    const node = elNode();
     ctx.registerLabel(untrack(value), label);
+    if (node) return ctx.nav.register({ el: node, label: () => textOf(textEl() ?? node, props.label), disabled });
   });
 
   const state: SelectItemState = {
@@ -530,7 +523,7 @@ function SelectItem(props: SelectItemProps) {
   };
 
   return (
-    <ItemContext.Provider value={{ state, setTextEl }}>
+    <ItemContext value={{ state, setTextEl }}>
       {renderEl({
         tag: 'div',
         props,
@@ -539,7 +532,7 @@ function SelectItem(props: SelectItemProps) {
         ref: setEl,
         internal: {
           role: 'option',
-          tabIndex: -1,
+          tabindex: -1,
           get 'aria-selected'() {
             return state.selected;
           },
@@ -573,7 +566,7 @@ function SelectItem(props: SelectItemProps) {
           },
         },
       })}
-    </ItemContext.Provider>
+    </ItemContext>
   );
 }
 

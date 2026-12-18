@@ -7,5 +7,5 @@ export interface ToggleGroupContextValue {
   toggle(value: string, pressed: boolean, event: Event): void;
   composite: ReturnType<typeof createComposite>;
 }
-export const ToggleGroupContext = createContext<ToggleGroupContextValue>();
-export const useToggleGroupContext = () => useContext(ToggleGroupContext);
+export const ToggleGroupContext = createContext<ToggleGroupContextValue | null>(null);
+export const useToggleGroupContext = () => useContext(ToggleGroupContext) ?? undefined;

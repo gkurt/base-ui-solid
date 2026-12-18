@@ -1,10 +1,12 @@
-import { createContext, createEffect, createSignal, onCleanup, splitProps, useContext, type Accessor, type JSX } from 'solid-js';
+import { createContext, createEffect, omit, useContext, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import {
   buttonProps,
   createDismissableLayer,
   createFocusManager,
   createScrollLock,
   renderElement,
+  signal,
   type BaseUIComponentProps,
   type FocusTarget,
   type TransitionStatus,
@@ -17,7 +19,6 @@ import {
   OverlayTitle,
   popupOpenMapping,
   triggerOpenMapping,
-  stableChildren,
   usePortalKeepMounted,
   type BackdropState,
   type OverlayPortalProps,
@@ -39,7 +40,7 @@ export interface DialogContextValue {
   setNestedOpenCount(update: (n: number) => number): void;
 }
 
-const DialogContext = createContext<DialogContextValue>();
+const DialogContext = createContext<DialogContextValue | null>(null);
 export const useDialogContext = (): DialogContextValue => {
   const ctx = useContext(DialogContext);
   if (!ctx) throw new Error('Base UI Solid: <Dialog.Root> context is missing. Wrap this part in its Root.');
@@ -58,15 +59,15 @@ export interface DialogRootProps extends OverlayRootProps {
 }
 
 export function createDialogRoot(props: DialogRootProps, role: 'dialog' | 'alertdialog', dismissible: () => boolean) {
-  const parent = useContext(DialogContext);
+  const parent = useContext(DialogContext) ?? undefined;
   const store = createOverlayStore(props, role === 'alertdialog' ? 'alert-dialog' : 'dialog');
-  const [nestedOpenCount, setNestedOpenCount] = createSignal(0);
+  const [nestedOpenCount, setNestedOpenCount] = signal(0);
 
   // Report our open state to the parent dialog (drives data-nested-dialog-open / --nested-dialogs).
-  createEffect(() => {
-    if (!parent || !store.open()) return;
+  createEffect(store.open, (isOpen) => {
+    if (!parent || !isOpen) return;
     parent.setNestedOpenCount((n) => n + 1);
-    onCleanup(() => parent.setNestedOpenCount((n) => n - 1));
+    return () => parent.setNestedOpenCount((n) => n - 1);
   });
 
   const ctx: DialogContextValue = {
@@ -83,11 +84,11 @@ export function createDialogRoot(props: DialogRootProps, role: 'dialog' | 'alert
 
 function DialogRoot(props: DialogRootProps) {
   const ctx = createDialogRoot(props, 'dialog', () => !props.disablePointerDismissal);
-  return <DialogContext.Provider value={ctx}>{props.children}</DialogContext.Provider>;
+  return <DialogContext value={ctx}>{props.children}</DialogContext>;
 }
 
 /** Provider used by AlertDialog.Root. */
-export const DialogContextProvider = DialogContext.Provider;
+export const DialogContextProvider = DialogContext;
 
 /* ---------------------------------------------------------------------------------------- */
 
@@ -112,7 +113,7 @@ function DialogTrigger(props: DialogTriggerProps) {
   };
   return renderElement({
     tag: 'button',
-    props: stableChildren(props),
+    props: props,
     state,
     stateAttributesMapping: triggerOpenMapping,
     omit: ['disabled', 'nativeButton'],
@@ -176,7 +177,7 @@ function DialogPopup(props: DialogPopupProps) {
   const ctx = useDialogContext();
   const { store } = ctx;
   const keepMounted = usePortalKeepMounted();
-  const [, rest] = splitProps(props, ['initialFocus', 'finalFocus']);
+  const rest = omit(props, 'initialFocus', 'finalFocus');
 
   createDismissableLayer({
     enabled: store.open,
@@ -215,7 +216,7 @@ function DialogPopup(props: DialogPopupProps) {
 
   return renderElement({
     tag: 'div',
-    props: stableChildren(rest),
+    props: rest,
     state,
     stateAttributesMapping: dialogPopupMapping,
     ref: store.setPopupEl,
@@ -224,7 +225,7 @@ function DialogPopup(props: DialogPopupProps) {
         return store.popupId;
       },
       role: ctx.role,
-      tabIndex: -1,
+      tabindex: -1,
       get 'aria-modal'() {
         return ctx.modal() === true ? 'true' : undefined;
       },
@@ -262,7 +263,7 @@ function DialogClose(props: DialogCloseProps) {
   const { store } = useDialogContext();
   return renderElement({
     tag: 'button',
-    props: stableChildren(props),
+    props: props,
     state: {
       get disabled() {
         return !!props.disabled;

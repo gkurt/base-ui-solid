@@ -11,3 +11,4 @@ export * from './floating';
 export * from './layers';
 export * from './focus';
 export * from './button';
+export * from './signal';

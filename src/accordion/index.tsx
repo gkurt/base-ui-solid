@@ -1,4 +1,4 @@
-import { createContext, createEffect, createSignal, onMount, Show, useContext, type Accessor } from 'solid-js';
+import { createContext, createEffect, onSettled, Show, untrack, useContext, type Accessor } from 'solid-js';
 import { createCollapsiblePanel, panelOpenMapping, triggerOpenMapping } from '../collapsible';
 import {
   buttonProps,
@@ -9,11 +9,13 @@ import {
   createStrictContext,
   renderElement,
   REASONS,
+  signal,
   useDirection,
   type BaseUIChangeEventDetails,
   type BaseUIComponentProps,
   type Orientation,
   type TransitionStatus,
+  createElementRef,
 } from '../utils';
 
 export type AccordionValue = readonly any[];
@@ -125,7 +127,7 @@ interface AccordionItemContextValue {
   toggle(event: Event, trigger: Element): void;
   state: AccordionItemState;
 }
-const AccordionItemContext = createContext<AccordionItemContextValue>();
+const AccordionItemContext = createContext<AccordionItemContextValue | null>(null);
 const useAccordionItem = () => {
   const ctx = useContext(AccordionItemContext);
   if (!ctx) throw new Error('Base UI Solid: <Accordion.Item> context is missing.');
@@ -151,11 +153,13 @@ function AccordionItem(props: AccordionItemProps) {
   const itemValue = () => (props.value !== undefined ? props.value : fallbackValue);
   const open = () => root.value().some((v) => Object.is(v, itemValue()));
   const disabled = () => root.disabled() || !!props.disabled;
-  const [triggerId, setTriggerId] = createSignal(createBaseUIId('accordion-trigger'));
-  const [panelId, setPanelId] = createSignal(createBaseUIId('accordion-panel'));
-  const [el, setEl] = createSignal<HTMLElement>();
-  const [mounted, setMounted] = createSignal(false);
-  onMount(() => setMounted(true));
+  const [triggerId, setTriggerId] = signal(createBaseUIId('accordion-trigger'));
+  const [panelId, setPanelId] = signal(createBaseUIId('accordion-panel'));
+  const { ref: setEl, el } = createElementRef();
+  const [mounted, setMounted] = signal(false);
+  onSettled(() => {
+    setMounted(true);
+  });
   const index = () => {
     const node = el();
     if (!mounted() || !node?.parentElement) return -1;
@@ -199,7 +203,7 @@ function AccordionItem(props: AccordionItemProps) {
   };
 
   return (
-    <AccordionItemContext.Provider value={ctx}>
+    <AccordionItemContext value={ctx}>
       {renderElement({
         tag: 'div',
         props,
@@ -209,7 +213,7 @@ function AccordionItem(props: AccordionItemProps) {
         ref: setEl,
         internal: { 'data-accordion-item': '' },
       })}
-    </AccordionItemContext.Provider>
+    </AccordionItemContext>
   );
 }
 
@@ -227,12 +231,9 @@ export interface AccordionTriggerProps extends BaseUIComponentProps<'button', Ac
 function AccordionTrigger(props: AccordionTriggerProps) {
   const root = useAccordion();
   const item = useAccordionItem();
-  if (props.id) item.setTriggerId(props.id as string);
-  const [el, setEl] = createSignal<HTMLElement>();
-  createEffect(() => {
-    const e = el();
-    if (e) root.composite.register(e);
-  });
+  const explicitId = untrack(() => props.id);
+  if (explicitId) item.setTriggerId(explicitId as string);
+  const { ref: setEl, el } = root.composite.item();
   return renderElement({
     tag: 'button',
     props,
@@ -270,7 +271,8 @@ export interface AccordionPanelProps extends BaseUIComponentProps<'div', Accordi
 function AccordionPanel(props: AccordionPanelProps) {
   const root = useAccordion();
   const item = useAccordionItem();
-  if (props.id) item.setPanelId(props.id as string);
+  const explicitPanelId = untrack(() => props.id);
+  if (explicitPanelId) item.setPanelId(explicitPanelId as string);
   const panel = createCollapsiblePanel({
     open: item.open,
     keepMounted: () => props.keepMounted ?? root.keepMounted(),
@@ -298,9 +300,8 @@ function AccordionPanel(props: AccordionPanelProps) {
           get 'aria-labelledby'() {
             return item.triggerId();
           },
-          get 'attr:hidden'() {
-            const h = panel.hidden();
-            return h === true ? '' : h;
+          get hidden() {
+            return panel.hidden();
           },
           get style() {
             return panel.style();
