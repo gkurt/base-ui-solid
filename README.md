@@ -26,7 +26,7 @@ Ported from Base UI at `37df60d` (2026-12-18). Each file starts with `// Port of
 | Layout | Accordion, Tabs, Progress, Meter, Avatar, Toolbar, ScrollArea, NavigationMenu, Menubar |
 | Overlays | Dialog, AlertDialog, Drawer, Popover, PreviewCard, Tooltip, Toast, Menu, ContextMenu, Select (handles, detached triggers, payloads, viewports, safe polygon, filtering via `filter-dropdown`), Listbox (`ListboxPreview`), Combobox, Autocomplete |
 
-Every component in upstream's `packages/react/src` is ported. Not ported anywhere: SSR/hydration (and React-only helpers such as `PrehydrationScript`). Each test file's header lists the upstream cases it dropped and why.
+Every component in upstream's `packages/react/src` is ported. Not ported anywhere: SSR/hydration (and React-only helpers such as `PrehydrationScript`). Each test file's header lists the upstream cases it dropped and why; upstream's shared suites (`describeConformance`, popup, dismiss, focus, list, portal, positioner, viewport, detached-trigger, filterable-popup, hidden-input and dialog-key suites) are ported to `test/` and run from every upstream call site.
 
 ## Layout
 
@@ -60,7 +60,10 @@ Each is commented where it shows, and skipped tests say why in the test file:
 - Listbox: reordering items around the focused one blurs it, since Solid's keyed `For` moves both nodes of a swap (1 test).
 - Text controls that mirror a value (NumberField.Input, OTPField.Input, Combobox and filter inputs) write the DOM value themselves, since Solid has no controlled inputs.
 - Toast `title`/`description` should be strings or other primitives: a DOM node moves into the hidden alert region the viewport renders for high-priority toasts.
-- Drawer.VirtualKeyboardProvider's iOS/WebKit reveal-scroll and smooth-scroll paths are untested in jsdom.
+- Solid's delegated events don't reach an element inside a `<Portal>` that is the top-level content of another `<Portal>` (1 portal-suite case per exhaustive run), and a portal `render` that drops `children` drops the popup (FloatingPortal renders the popup as the portal element's child).
+- A popup part's `render` is read once at setup, so replacing the portal element's `render` doesn't remount the content (portal suite).
+- `autoFocus` inside a Dialog popup isn't focused by default: React focuses it during commit, before the focus manager runs; Solid has no commit-phase autofocus (2 focus-suite cases).
+- A menu item whose text changes while it is filtered out keeps the text it last rendered until it shows again (3 filter cases).
 
 Solid dev diagnostics the playground can still show, from upstream's two-pass layout-effect patterns that React tolerates:
 
