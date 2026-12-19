@@ -12,8 +12,9 @@
 // element (the popup itself when it has no positioner), attached while the hook is enabled. React
 // also runs capture handlers for events from portaled descendants of the floating element's React
 // tree; here document capture listeners stand in for them for the popup tree's descendants (nested
-// popups), but not for other portaled content (e.g. a nested Dialog). Presses inside floating
-// elements opened later are still owned by their layer (see `pressLayers`).
+// popups) and for content a Solid `<Portal>` renders from inside the floating element
+// (`isInSolidPortalTree`). Presses inside floating elements opened later are still owned by their
+// layer (see `pressLayers`).
 import { createEffect, createMemo, onSettled } from 'solid-js';
 import { addEventListener } from '../../../base-utils/addEventListener';
 import { mergeCleanups } from '../../../base-utils/mergeCleanups';
@@ -827,7 +828,8 @@ export function useDismiss(
           const target = getTarget(event) as Element | null;
           if (
             !contains(positionerElementValue, target) &&
-            tree()?.descendantContains(store.select('popupNodeId'), target, true)
+            (tree()?.descendantContains(store.select('popupNodeId'), target, true) ||
+              isInSolidPortalTree(positionerElementValue, target))
           ) {
             handler(event);
           }
@@ -889,4 +891,28 @@ export function useDismiss(
   } as ElementProps['floating'];
 
   return createLiveProps(() => (enabled() ? { reference, floating, trigger: reference } : {}));
+}
+
+/**
+ * Solid-only: whether `target` is content that a Solid `<Portal>` rendered from inside `container`.
+ * Solid tags a portal's top-level nodes with `_$host` (the DOM parent the `<Portal>` sits in), which
+ * its delegated events follow; walking it stands in for React's synthetic event propagation through
+ * `createPortal`, which upstream relies on.
+ */
+function isInSolidPortalTree(container: Element, target: Element | null) {
+  let node: Node | null = target;
+  let crossedPortal = false;
+  while (node) {
+    if (node === container) {
+      return crossedPortal;
+    }
+    const host = (node as { _$host?: Node | null })._$host;
+    if (host) {
+      crossedPortal = true;
+      node = host;
+    } else {
+      node = node.parentNode;
+    }
+  }
+  return false;
 }
