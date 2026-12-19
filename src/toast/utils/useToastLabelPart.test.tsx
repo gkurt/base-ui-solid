@@ -4,7 +4,8 @@
 // `<Show>`s. React-element `render` props become render functions, except where the case needs a
 // childless `render` that stays conditional: render functions are opaque here, so that one uses a
 // tag name (see `shouldRenderPart`).
-// Dropped:
+// Dropped (a React element `render` has no Solid counterpart; a render function is opaque, so its
+// id can't be read; see `src/internals/resolveRenderedId.ts`):
 // - 'wires the attribute to the id of the render element' and 'does not add the attribute when the
 //   render element removes the id': they read the id from a React element's props.
 // - 'does not let an older part without an id clear a newer part': it switches the old part to a
@@ -139,6 +140,12 @@ describe('useToastLabelPart', () => {
         renderInRoot(() => <Part render={(props) => <div {...props}>render prop content</div>} />);
 
         expect(screen.getByText('render prop content')).toBeInTheDocument();
+      });
+
+      it('renders content passed through a render function', () => {
+        renderInRoot(() => <Part render={(props) => <div {...props}>render fn</div>} />);
+
+        expect(screen.getByText('render fn')).toBeInTheDocument();
       });
 
       it(`wires ${attribute} to a part rendered through the render prop`, () => {
