@@ -42,11 +42,23 @@ vi.mock('../../base-utils/platform', async () => {
   };
 });
 
+// Solid: captured before any test fakes timers (see `render`).
+const nativeRequestAnimationFrame = window.requestAnimationFrame.bind(window);
+
 describe('<Drawer.VirtualKeyboardProvider />', () => {
   /**
    * Solid: `render` is synchronous, so the popup's mount-time initial focus frame (which
    * upstream's async `render` lets run first) is still pending. Let it run before a test moves
    * focus. Under fake timers the frame is advanced instead.
+   *
+   * Waiting for those frames leaves the test resuming inside a frame callback, or at the end of
+   * `advanceTimersByTimeAsync`'s chain of nested timers (which browsers clamp to 4ms once nested
+   * more than 5 deep), so the browser's next rendering step can land mid-test. That step applies
+   * the native reveal scroll for an input the test just focused (WebKit, Firefox), moving a
+   * scroll position the test set and then reads. Upstream's tests finish within a few
+   * milliseconds of its `act`-based `render` resolving, before a rendering step. To give them the
+   * same room, resume in a fresh task right after a real rendering step: a native frame, then a
+   * message event (a new task, after the frame has been rendered, that fake timers leave alone).
    */
   async function render(ui: () => JSX.Element) {
     const result = baseRender(ui);
@@ -60,6 +72,16 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
         });
       }
     }
+    await new Promise<void>((resolve) => {
+      nativeRequestAnimationFrame(() => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+          channel.port1.close();
+          resolve();
+        };
+        channel.port2.postMessage(null);
+      });
+    });
     flush();
     return result;
   }
