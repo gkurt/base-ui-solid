@@ -199,7 +199,7 @@ describe('mergeProps', () => {
     expect(mergedProps.style).toBe(undefined);
   });
 
-  it('merges classs with rightmost first', () => {
+  it('merges classNames with rightmost first', () => {
     const theirProps = {
       class: 'external-class',
     };
@@ -211,7 +211,7 @@ describe('mergeProps', () => {
     expect(mergedProps.class).toBe('external-class internal-class');
   });
 
-  it('merges multiple classs', () => {
+  it('merges multiple classNames', () => {
     const mergedProps = mergeProps(
       {
         class: 'class-1',
@@ -227,7 +227,7 @@ describe('mergeProps', () => {
     expect(mergedProps.class).toBe('class-3 class-2 class-1');
   });
 
-  it('merges classs with undefined', () => {
+  it('merges classNames with undefined', () => {
     const theirProps = {
       class: 'external-class',
     };
@@ -238,7 +238,7 @@ describe('mergeProps', () => {
     expect(mergedProps.class).toBe('external-class');
   });
 
-  it('does not merge classs if both are undefined', () => {
+  it('does not merge classNames if both are undefined', () => {
     const theirProps = {};
     const ourProps = {};
     const mergedProps = mergeProps(ourProps, theirProps);

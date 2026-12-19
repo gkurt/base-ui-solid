@@ -1,4 +1,5 @@
 // Port of packages/react/src/use-render/useRender.ts
+import { createMemo, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { ComponentRenderFn, ElementType, HTMLProps } from '../internals/types';
 import { useRenderElement } from '../internals/useRenderElement';
@@ -16,7 +17,13 @@ export function useRender<
 >(
   params: useRender.Parameters<State, RenderedElementType, Enabled>,
 ): useRender.ReturnValue<Enabled> {
-  return useRenderElement(params.defaultTagName ?? 'div', params, params) as useRender.ReturnValue<Enabled>;
+  // Solid: upstream re-renders with the current `defaultTagName`; here a change (through a getter)
+  // rebuilds the element under a new owner, as React remounts an element whose type changes.
+  const defaultTagName = createMemo(() => params.defaultTagName ?? 'div');
+  return createMemo(() => {
+    const tagName = defaultTagName();
+    return untrack(() => useRenderElement(tagName, params, params));
+  }) as unknown as useRender.ReturnValue<Enabled>;
 }
 
 export type UseRenderRenderProp<State = Record<string, unknown>> =

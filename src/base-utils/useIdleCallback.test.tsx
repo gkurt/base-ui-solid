@@ -1,6 +1,6 @@
 // Port of packages/utils/src/useIdleCallback.test.tsx
-// Solid: a component body runs once, so "returns a stable scheduler across re-renders" becomes
-// a check that the hook returns an IdleCallback instance (there is no re-render to compare).
+// Solid: a component body runs once, so 'returns a stable scheduler across re-renders' checks
+// that the hook returns an IdleCallback instance (there is no re-render to compare).
 import { render } from 'test-utils';
 import { expect, vi, beforeAll, beforeEach, afterAll, describe, it } from 'vitest';
 
@@ -120,7 +120,7 @@ describe('IdleCallback', () => {
   });
 
   describe('useIdleCallback', () => {
-    it('returns a scheduler', () => {
+    it('returns a stable scheduler across re-renders', () => {
       let scheduler!: ReturnType<IdleCallbackModule['useIdleCallback']>;
 
       function Test() {

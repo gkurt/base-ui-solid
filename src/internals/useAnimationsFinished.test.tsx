@@ -1,8 +1,14 @@
-// Port of packages/react/src/internals/useAnimationsFinished.test.tsx (rewritten for Solid
-// rendering). The real-`element.animate()` cases upstream runs in browsers only are not ported.
-import { afterEach, expect, vi, describe, it } from 'vitest';
-import { onSettled, Show } from 'solid-js';
-import { render, screen, waitFor } from 'test-utils';
+// Port of packages/react/src/internals/useAnimationsFinished.test.tsx
+// Solid: layout effects are ref callbacks or `onSettled`, passive effects `onSettled` or an effect
+// on the props they depend on; `act` is `flushMicrotasks`. 'batches opted-in callbacks ... into a
+// single commit' checks that both writes land without a test flush in between (upstream counts
+// commits with `React.Profiler`, which has no Solid counterpart).
+// Solid-only cases at the end: 'runs the callback right away when animations are disabled' and
+// 'reads an accessor element on each call'.
+import { afterEach, beforeEach, expect, vi, describe, it, onTestFinished } from 'vitest';
+import { createEffect, onSettled, Show, untrack } from 'solid-js';
+import { Portal } from '@solidjs/web';
+import { isJSDOM, render, screen, waitFor } from 'test-utils';
 import { signal } from '../base-utils/signal';
 import { useAnimationsFinished } from './useAnimationsFinished';
 
@@ -201,7 +207,7 @@ describe('useAnimationsFinished', () => {
   );
 
   it(
-    'batches opted-in callbacks that finish in the same microtask into one flush',
+    'batches opted-in callbacks that finish in the same microtask into a single commit',
     withAnimationsEnabled(async () => {
       const first = createAnimation();
       const second = createAnimation();
@@ -294,6 +300,400 @@ describe('useAnimationsFinished', () => {
       expect(onSecondFinished).not.toHaveBeenCalled();
     }),
   );
+
+  it(
+    'commits each callback separately by default so later callbacks observe earlier updates',
+    withAnimationsEnabled(async () => {
+      const first = createAnimation();
+      const second = createAnimation();
+      const firstGetAnimations = vi.fn(() => [first.animation]);
+      const secondGetAnimations = vi.fn(() => [second.animation]);
+      const onSecondUnmount = vi.fn();
+
+      interface PopupProps {
+        open: boolean;
+        getAnimations: () => Animation[];
+        onCloseComplete: () => void;
+      }
+
+      // Mirrors `useOpenChangeComplete`: the completion reads the latest `open` and only
+      // unmounts while the popup is still closed.
+      function Popup(props: PopupProps) {
+        const ref = { current: null as HTMLDivElement | null };
+        const runOnceAnimationsFinish = useAnimationsFinished(ref);
+
+        const onComplete = () => {
+          if (!untrack(() => props.open)) {
+            props.onCloseComplete();
+          }
+        };
+
+        createEffect(
+          () => props.open,
+          () => {
+            const abortController = new AbortController();
+            runOnceAnimationsFinish(onComplete, abortController.signal);
+            return () => abortController.abort();
+          },
+        );
+
+        return (
+          <div
+            ref={(element) => {
+              ref.current = element;
+              mockAnimations(element, props.getAnimations);
+            }}
+          />
+        );
+      }
+
+      function App() {
+        const [secondOpen, setSecondOpen] = signal(false);
+        return (
+          <>
+            <Popup
+              open={false}
+              getAnimations={firstGetAnimations}
+              onCloseComplete={() => setSecondOpen(true)}
+            />
+            <Popup
+              open={secondOpen()}
+              getAnimations={secondGetAnimations}
+              onCloseComplete={onSecondUnmount}
+            />
+          </>
+        );
+      }
+
+      render(() => <App />);
+
+      await waitFor(() => {
+        expect(firstGetAnimations).toHaveBeenCalled();
+      });
+      await waitFor(() => {
+        expect(secondGetAnimations).toHaveBeenCalled();
+      });
+
+      // Both popups are closing. The first popup's close completion reopens the second,
+      // which must prevent the second popup's queued completion from unmounting it.
+      first.finish();
+      second.finish();
+      await flushMicrotasks();
+
+      expect(onSecondUnmount).not.toHaveBeenCalled();
+    }),
+  );
+
+  describe.skipIf(isJSDOM)('elements checked in the same frame', () => {
+    const FADE: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
+
+    interface WatchedElement {
+      onFinished: () => void;
+      animate?: ((element: HTMLElement) => Animation | Animation[]) | undefined;
+      signal?: AbortSignal | undefined;
+    }
+
+    function Watched(props: WatchedElement) {
+      const ref = { current: null as HTMLDivElement | null };
+      const runOnceAnimationsFinish = useAnimationsFinished(ref);
+
+      onSettled(() => {
+        const animations = [props.animate?.(ref.current!) ?? []].flat();
+        runOnceAnimationsFinish(props.onFinished, props.signal ?? null);
+        return () => animations.forEach((animation) => animation.cancel());
+      });
+
+      return (
+        <div
+          ref={(element) => {
+            ref.current = element;
+          }}
+        />
+      );
+    }
+
+    function createWatchedElements(timings: Array<KeyframeAnimationOptions | null>) {
+      const animations: Animation[] = [];
+      const elements: WatchedElement[] = timings.map((timing, index) => ({
+        onFinished: vi.fn(),
+        animate: timing
+          ? (element: HTMLElement) => {
+              animations[index] = element.animate(FADE, timing);
+              return animations[index];
+            }
+          : undefined,
+      }));
+      return { animations, elements };
+    }
+
+    function renderWatched(elements: WatchedElement[]) {
+      return <>{elements.map((element) => <Watched {...element} />)}</>;
+    }
+
+    function spyOnLookups() {
+      const getDocumentAnimations = vi.spyOn(document, 'getAnimations');
+      const getElementAnimations = vi.spyOn(Element.prototype, 'getAnimations');
+      onTestFinished(() => {
+        getDocumentAnimations.mockRestore();
+        getElementAnimations.mockRestore();
+      });
+      return { getDocumentAnimations, getElementAnimations };
+    }
+
+    beforeEach(() => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+    });
+
+    it('serves the other elements of the tree with one root lookup once one has animations', async () => {
+      const { getDocumentAnimations, getElementAnimations } = spyOnLookups();
+
+      const { animations, elements } = createWatchedElements([
+        { duration: 1000, iterations: Infinity },
+        { duration: 10_000 },
+        { duration: 10_000 },
+      ]);
+      render(() => renderWatched(elements));
+
+      await waitFor(() => {
+        expect(getDocumentAnimations).toHaveBeenCalledTimes(1);
+      });
+      expect(getElementAnimations).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(elements[0].onFinished).toHaveBeenCalledTimes(1);
+      });
+      expect(elements[1].onFinished).not.toHaveBeenCalled();
+      expect(elements[2].onFinished).not.toHaveBeenCalled();
+
+      animations[2].finish();
+      await flushMicrotasks();
+
+      expect(elements[2].onFinished).toHaveBeenCalledTimes(1);
+      expect(elements[1].onFinished).not.toHaveBeenCalled();
+    });
+
+    it('ignores animations of pseudo-elements in the root lookup', async () => {
+      const { getDocumentAnimations } = spyOnLookups();
+
+      const { elements } = createWatchedElements([
+        { duration: 10_000 },
+        { duration: 10_000, pseudoElement: '::after' },
+        null,
+      ]);
+      render(() => renderWatched(elements));
+
+      await waitFor(() => {
+        expect(elements[1].onFinished).toHaveBeenCalledTimes(1);
+      });
+      expect(getDocumentAnimations).toHaveBeenCalledTimes(1);
+      expect(elements[0].onFinished).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { name: 'no animations', timing: null },
+      {
+        name: 'only pseudo-element animations',
+        timing: { duration: 10_000, pseudoElement: '::after' },
+      },
+    ])('looks up each element on its own when they have $name', async ({ timing }) => {
+      const { getDocumentAnimations } = spyOnLookups();
+
+      const { elements } = createWatchedElements([timing, timing, timing]);
+      render(() => renderWatched(elements));
+
+      await waitFor(() => {
+        expect(elements[2].onFinished).toHaveBeenCalledTimes(1);
+      });
+      expect(elements[0].onFinished).toHaveBeenCalledTimes(1);
+      expect(elements[1].onFinished).toHaveBeenCalledTimes(1);
+      expect(getDocumentAnimations).not.toHaveBeenCalled();
+    });
+
+    it('waits for every animation of an element served by the root lookup', async () => {
+      const { getDocumentAnimations } = spyOnLookups();
+      let firstAnimation: Animation;
+      let secondAnimation: Animation;
+      const { elements } = createWatchedElements([{ duration: 10_000 }, null, null]);
+      elements[1].animate = (element) => {
+        firstAnimation = element.animate(FADE, 10_000);
+        secondAnimation = element.animate(FADE, 10_000);
+        return [firstAnimation, secondAnimation];
+      };
+      render(() => renderWatched(elements));
+
+      await waitFor(() => {
+        expect(getDocumentAnimations).toHaveBeenCalledTimes(1);
+      });
+
+      secondAnimation!.finish();
+      await flushMicrotasks();
+      expect(elements[1].onFinished).not.toHaveBeenCalled();
+
+      firstAnimation!.finish();
+      await flushMicrotasks();
+      expect(elements[1].onFinished).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { name: 'a single animated element', timings: [{ duration: 10_000 }] },
+      {
+        name: 'two animated elements',
+        timings: [{ duration: 10_000 }, { duration: 10_000 }],
+      },
+      {
+        name: 'an animated element followed by a nonanimated element',
+        timings: [{ duration: 10_000 }, null],
+      },
+      {
+        name: 'a nonanimated element followed by an animated element',
+        timings: [null, { duration: 10_000 }],
+      },
+      {
+        name: 'three elements with one left after the animated one',
+        timings: [null, { duration: 10_000 }, null],
+      },
+    ])('looks up $name individually without scanning the root', async ({ timings }) => {
+      const { getDocumentAnimations, getElementAnimations } = spyOnLookups();
+
+      const { animations, elements } = createWatchedElements(timings);
+      render(() => renderWatched(elements));
+
+      await waitFor(() => {
+        expect(getElementAnimations).toHaveBeenCalledTimes(elements.length);
+      });
+      expect(getDocumentAnimations).not.toHaveBeenCalled();
+      const animatedIndex = timings.findIndex((timing) => timing !== null);
+      expect(elements[animatedIndex].onFinished).not.toHaveBeenCalled();
+
+      animations.forEach((animation) => animation.finish());
+      await flushMicrotasks();
+
+      expect(elements[0].onFinished).toHaveBeenCalledTimes(1);
+      expect(elements.at(-1)!.onFinished).toHaveBeenCalledTimes(1);
+    });
+
+    it('looks up an element checked twice once and counts it once toward the root lookup', async () => {
+      const { getDocumentAnimations, getElementAnimations } = spyOnLookups();
+      const onFirstFinished = vi.fn();
+      const onSecondFinished = vi.fn();
+      const { elements } = createWatchedElements([null]);
+      let animation: Animation | undefined;
+
+      function TwiceWatched() {
+        const ref = { current: null as HTMLDivElement | null };
+        const runFirst = useAnimationsFinished(ref);
+        const runSecond = useAnimationsFinished(ref);
+
+        onSettled(() => {
+          const currentAnimation = ref.current!.animate(FADE, { duration: 10_000 });
+          animation = currentAnimation;
+          runFirst(onFirstFinished);
+          runSecond(onSecondFinished);
+          return () => currentAnimation.cancel();
+        });
+
+        return (
+          <div
+            ref={(element) => {
+              ref.current = element;
+            }}
+          />
+        );
+      }
+
+      render(() => (
+        <>
+          <TwiceWatched />
+          {renderWatched(elements)}
+        </>
+      ));
+
+      await waitFor(() => {
+        expect(elements[0].onFinished).toHaveBeenCalledTimes(1);
+      });
+      expect(getElementAnimations).toHaveBeenCalledTimes(2);
+      expect(getDocumentAnimations).not.toHaveBeenCalled();
+      expect(onFirstFinished).not.toHaveBeenCalled();
+      expect(onSecondFinished).not.toHaveBeenCalled();
+
+      animation!.finish();
+      await flushMicrotasks();
+
+      expect(onFirstFinished).toHaveBeenCalledTimes(1);
+      expect(onSecondFinished).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips the callback of an aborted element that was looked up with others', async () => {
+      const { getDocumentAnimations } = spyOnLookups();
+      const abortController = new AbortController();
+      const { animations, elements } = createWatchedElements([
+        { duration: 10_000 },
+        { duration: 10_000 },
+        { duration: 10_000 },
+      ]);
+      elements[1] = { ...elements[1], signal: abortController.signal };
+      render(() => renderWatched(elements));
+
+      await waitFor(() => {
+        expect(getDocumentAnimations).toHaveBeenCalledTimes(1);
+      });
+      abortController.abort();
+
+      animations.forEach((animation) => animation.finish());
+      await flushMicrotasks();
+
+      expect(elements[0].onFinished).toHaveBeenCalledTimes(1);
+      expect(elements[1].onFinished).not.toHaveBeenCalled();
+      expect(elements[2].onFinished).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      {
+        name: 'a shadow root',
+        createContainer() {
+          const host = document.createElement('div');
+          document.body.append(host);
+          return { container: host.attachShadow({ mode: 'open' }), remove: () => host.remove() };
+        },
+      },
+      {
+        name: 'an iframe',
+        createContainer() {
+          const iframe = document.createElement('iframe');
+          document.body.append(iframe);
+          return { container: iframe.contentDocument!.body, remove: () => iframe.remove() };
+        },
+      },
+    ])('looks up elements in $name through their own root', async ({ createContainer }) => {
+      const { container, remove } = createContainer();
+      const root = container.getRootNode() as Document | ShadowRoot;
+      const getRootAnimations = vi.spyOn(root, 'getAnimations');
+      const { getDocumentAnimations } = spyOnLookups();
+      onTestFinished(remove);
+
+      const { animations, elements } = createWatchedElements([
+        { duration: 10_000 },
+        { duration: 10_000 },
+        { duration: 10_000 },
+      ]);
+      render(() => (
+        <Portal mount={container as unknown as HTMLElement}>{renderWatched(elements)}</Portal>
+      ));
+
+      await waitFor(() => {
+        expect(getRootAnimations).toHaveBeenCalledTimes(1);
+      });
+      expect(getDocumentAnimations).not.toHaveBeenCalled();
+      await flushMicrotasks();
+      expect(elements[0].onFinished).not.toHaveBeenCalled();
+      expect(elements[1].onFinished).not.toHaveBeenCalled();
+
+      animations[1].finish();
+      await flushMicrotasks();
+
+      expect(elements[1].onFinished).toHaveBeenCalledTimes(1);
+      expect(elements[0].onFinished).not.toHaveBeenCalled();
+    });
+  });
 
   it('runs the callback right away when animations are disabled', () => {
     const animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;

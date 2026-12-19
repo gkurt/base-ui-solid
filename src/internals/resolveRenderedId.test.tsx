@@ -1,5 +1,11 @@
-// Port of packages/react/src/internals/resolveRenderedId.test.tsx (rewritten for Solid rendering).
-// Solid: `render` is never an element, so the render-element cases have no counterpart.
+// Port of packages/react/src/internals/resolveRenderedId.test.tsx
+// Solid: `render` is a tag name or a function, never an element. 'publishes the id that lands on
+// the rendered element' and 'publishes an empty string for an explicitly empty id' set the id on
+// the component (upstream: on a render element).
+// Dropped (React elements in `render`, which have no Solid counterpart):
+// - "prefers a render element's own id", 'treats an undefined id on a render element as no id',
+//   'ignores a render element that does not set an id'.
+// - "reads a server-created render element's id": React Server Components (`react.lazy` element).
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { render, flush } from 'test-utils';
@@ -51,12 +57,20 @@ describe('useRenderedId', () => {
     expect(onIdChange).toHaveBeenLastCalledWith(undefined);
   });
 
-  it('publishes an explicit id', () => {
+  it('publishes the id that lands on the rendered element', () => {
     const onIdChange = vi.fn();
 
     render(() => <Test defaultId="fallback" id="component-id" onIdChange={onIdChange} />);
 
     expect(onIdChange).toHaveBeenLastCalledWith('component-id');
+  });
+
+  it('publishes an empty string for an explicitly empty id', () => {
+    const onIdChange = vi.fn();
+
+    render(() => <Test defaultId="fallback" id="" onIdChange={onIdChange} />);
+
+    expect(onIdChange).toHaveBeenLastCalledWith('');
   });
 
   it('clears an explicit id after it is removed', () => {

@@ -8,19 +8,6 @@
 //   `fn(); flush()`.
 // - `createComponent` receives Solid styles (`JSX.CSSProperties`: kebab-case, explicit units) and
 //   an `onItemClick` that gets the native `MouseEvent`.
-// - jsdom has no layout. Upstream's `skipIf(isJSDOM)` scroll cases run here on a stubbed list
-//   layout (`stubListLayout`): the scroller is 100px tall, each item 30px, item rects follow the
-//   scroller's `scrollTop`, and `scrollTop`/`scrollTo` keep their value. The suite owns that
-//   geometry (as upstream does through the styles it passes), so the stub is exact for it.
-// - 'keeps the keyboard highlight while the list scrolls under a resting pointer' uses
-//   `vitest/browser` real input upstream. Here the browser's boundary events for a pointer that
-//   rests while items move under it (`pointerleave`/`mouseleave` on the old item and
-//   `pointerenter`/`mouseenter`/`mouseover` on the new one, no `mousemove`) are fired by hand.
-// - Dropped: 'closes on a real outside click that the page underneath does not receive / that
-//   reaches the page underneath'. It clicks with `vitest/browser` at the outside button's
-//   position, so the browser's hit testing decides whether a modal backdrop receives the press.
-//   jsdom has no hit testing; the outside-press behaviour itself is covered by 'closes on an
-//   outside press without committing'.
 // - 'clears the highlight when the pointer leaves an item to outside the document': upstream fires
 //   `relatedTarget: null`, which React reports as `window`. Solid handlers read the native event,
 //   so the native `null` is what they see.
@@ -29,6 +16,8 @@ import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Dialog } from '../src/dialog';
+import { isJSDOM } from '../src/base-utils/testUtils';
+import { resetBrowserPointer } from './resetBrowserPointer';
 
 const ITEMS = Array.from({ length: 12 }, (_, index) => `Item ${index}`);
 const ITEM_HEIGHT = 30;
@@ -72,143 +61,6 @@ function setupUser(): User {
       };
     },
   });
-}
-
-/**
- * Solid-only: jsdom has no layout. Lays the suite's list out the way its styles do in a browser:
- * the scroller is `SCROLLER_HEIGHT` tall at the top of the viewport and each item is `ITEM_HEIGHT`
- * tall, stacked from the scroller's top and shifted by its `scrollTop`.
- */
-function stubListLayout(itemRole: string) {
-  const scrollTops = new WeakMap<Element, number>();
-  const prototype = HTMLElement.prototype;
-  const descriptors = {
-    scrollTop: Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!,
-    scrollHeight: Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')!,
-    clientHeight: Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!,
-    offsetHeight: Object.getOwnPropertyDescriptor(prototype, 'offsetHeight')!,
-    offsetTop: Object.getOwnPropertyDescriptor(prototype, 'offsetTop')!,
-    getBoundingClientRect: Object.getOwnPropertyDescriptor(
-      Element.prototype,
-      'getBoundingClientRect',
-    )!,
-    scrollTo: Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTo'),
-  };
-
-  const isScroller = (element: Element) => element.getAttribute('data-testid') === 'scroller';
-  const getScroller = (element: Element) =>
-    element.parentElement?.closest<HTMLElement>('[data-testid="scroller"]') ?? null;
-  const getItems = (scroller: Element) =>
-    Array.from(scroller.querySelectorAll<HTMLElement>(`[role="${itemRole}"]`));
-  const getMaxScrollTop = (scroller: Element) =>
-    Math.max(0, getItems(scroller).length * ITEM_HEIGHT - SCROLLER_HEIGHT);
-  const getScrollTop = (scroller: Element) => scrollTops.get(scroller) ?? 0;
-  const setScrollTop = (scroller: Element, value: number) => {
-    const next = Math.min(Math.max(0, Math.round(value)), getMaxScrollTop(scroller));
-    if (next !== getScrollTop(scroller)) {
-      scrollTops.set(scroller, next);
-      scroller.dispatchEvent(new Event('scroll'));
-    }
-  };
-  /** The item's top relative to the scroller's content, or null when it isn't a list item. */
-  const getItemOffset = (element: Element) => {
-    const scroller = getScroller(element);
-    if (!scroller || element.getAttribute('role') !== itemRole) {
-      return null;
-    }
-    return { scroller, offset: getItems(scroller).indexOf(element as HTMLElement) * ITEM_HEIGHT };
-  };
-  const rect = (top: number, height: number) =>
-    DOMRect.fromRect({ x: 0, y: top, width: 200, height });
-
-  Object.defineProperties(Element.prototype, {
-    scrollTop: {
-      configurable: true,
-      get(this: Element) {
-        return isScroller(this) ? getScrollTop(this) : descriptors.scrollTop.get!.call(this);
-      },
-      set(this: Element, value: number) {
-        if (isScroller(this)) {
-          setScrollTop(this, value);
-        } else {
-          descriptors.scrollTop.set!.call(this, value);
-        }
-      },
-    },
-    scrollHeight: {
-      configurable: true,
-      get(this: Element) {
-        return isScroller(this)
-          ? Math.max(SCROLLER_HEIGHT, getItems(this).length * ITEM_HEIGHT)
-          : descriptors.scrollHeight.get!.call(this);
-      },
-    },
-    clientHeight: {
-      configurable: true,
-      get(this: Element) {
-        if (isScroller(this)) {
-          return SCROLLER_HEIGHT;
-        }
-        return getItemOffset(this) ? ITEM_HEIGHT : descriptors.clientHeight.get!.call(this);
-      },
-    },
-    scrollTo: {
-      configurable: true,
-      writable: true,
-      value(this: Element, options?: ScrollToOptions | number, y?: number) {
-        if (!isScroller(this)) {
-          return;
-        }
-        const top = typeof options === 'number' ? y : options?.top;
-        if (top != null) {
-          setScrollTop(this, top);
-        }
-      },
-    },
-    getBoundingClientRect: {
-      configurable: true,
-      writable: true,
-      value(this: Element) {
-        if (isScroller(this)) {
-          return rect(0, SCROLLER_HEIGHT);
-        }
-        const item = getItemOffset(this);
-        if (item) {
-          return rect(item.offset - getScrollTop(item.scroller), ITEM_HEIGHT);
-        }
-        return descriptors.getBoundingClientRect.value.call(this);
-      },
-    },
-  });
-  Object.defineProperties(prototype, {
-    offsetHeight: {
-      configurable: true,
-      get(this: HTMLElement) {
-        if (isScroller(this)) {
-          return SCROLLER_HEIGHT;
-        }
-        return getItemOffset(this) ? ITEM_HEIGHT : descriptors.offsetHeight.get!.call(this);
-      },
-    },
-    offsetTop: {
-      configurable: true,
-      get(this: HTMLElement) {
-        const item = getItemOffset(this);
-        return item ? item.offset : descriptors.offsetTop.get!.call(this);
-      },
-    },
-  });
-
-  return function restore() {
-    const { offsetHeight, offsetTop, scrollTo, ...elementDescriptors } = descriptors;
-    Object.defineProperties(Element.prototype, elementDescriptors);
-    if (scrollTo) {
-      Object.defineProperty(Element.prototype, 'scrollTo', scrollTo);
-    } else {
-      Reflect.deleteProperty(Element.prototype, 'scrollTo');
-    }
-    Object.defineProperties(prototype, { offsetHeight, offsetTop });
-  };
 }
 
 /**
@@ -615,54 +467,30 @@ export function popupListConformanceTests(config: PopupListTestConfig) {
         spies.expectNothingCommitted();
       });
 
-      it('keeps the keyboard highlight while the list scrolls under a resting pointer', async ({
-        onTestFinished,
-      }) => {
-        onTestFinished(stubListLayout(itemRole));
-        const { user } = await renderList();
-        await openWithMouse(user);
+      it.skipIf(isJSDOM)(
+        'keeps the keyboard highlight while the list scrolls under a resting pointer',
+        async ({ onTestFinished }) => {
+          // Chromium fires boundary events (but no `mousemove`) as items move under a still
+          // pointer, and WebKit fires a zero-movement `mousemove`. Neither is the user pointing.
+          const { userEvent: browserUserEvent } = await import('vitest/browser');
+          onTestFinished(resetBrowserPointer);
+          const { user } = await renderList();
+          await openWithMouse(user);
 
-        await user.hover(getItem(1));
-        await waitFor(() => {
-          expect(getHighlightedIndex()).toBe(1);
-        });
+          await browserUserEvent.hover(getItem(1));
+          flush();
+          await waitFor(() => {
+            expect(getHighlightedIndex()).toBe(1);
+          });
 
-        // Solid: upstream hovers with real browser input. Here the boundary events a browser fires
-        // as items move under a resting pointer (no `mousemove`) are fired by hand after each step.
-        const scroller = screen.getByTestId('scroller');
-        // The pointer rests over the middle of item 1's original position.
-        const pointerY = ITEM_HEIGHT * 1.5;
-        let hovered = getItem(1);
-        for (let index = 2; index <= 9; index += 1) {
-          // eslint-disable-next-line no-await-in-loop
-          await user.keyboard('{ArrowDown}');
-          const under = getItem(Math.floor((pointerY + scroller.scrollTop) / ITEM_HEIGHT));
-          if (under !== hovered) {
-            fireEvent.pointerOut(hovered, { pointerType: 'mouse', relatedTarget: under });
-            fireEvent.pointerLeave(hovered, { pointerType: 'mouse', relatedTarget: under });
-            fireEvent.mouseOut(hovered, { relatedTarget: under });
-            fireEvent.mouseLeave(hovered, { relatedTarget: under });
-            fireEvent.pointerOver(under, { pointerType: 'mouse', relatedTarget: hovered });
-            fireEvent.pointerEnter(under, { pointerType: 'mouse', relatedTarget: hovered });
-            fireEvent.mouseOver(under, { relatedTarget: hovered });
-            fireEvent.mouseEnter(under, { relatedTarget: hovered });
-            hovered = under;
-          }
-        }
-        await waitFor(() => {
+          await navigateTo(user, 1, 9);
+          await settle();
+
           expect(getHighlightedIndex()).toBe(9);
-        });
-        // The list scrolled, so the pointer ended up over another item.
-        expect(hovered).not.toBe(getItem(1));
-        await settle();
+        },
+      );
 
-        expect(getHighlightedIndex()).toBe(9);
-      });
-
-      it('does not scroll the list when hovering a partially visible item at either edge', async ({
-        onTestFinished,
-      }) => {
-        onTestFinished(stubListLayout(itemRole));
+      it.skipIf(isJSDOM)('does not scroll the list when hovering a partially visible item at either edge', async () => {
         const { user } = await renderList();
         await openWithMouse(user);
         const scroller = screen.getByTestId('scroller');
@@ -730,10 +558,7 @@ export function popupListConformanceTests(config: PopupListTestConfig) {
         await expectFocusOnItem(ITEMS.length - 1);
       });
 
-      it('scrolls the last item into view when opening with ArrowUp', async ({
-        onTestFinished,
-      }) => {
-        onTestFinished(stubListLayout(itemRole));
+      it.skipIf(isJSDOM)('scrolls the last item into view when opening with ArrowUp', async () => {
         const { user } = await renderList();
         await focusTrigger();
 
@@ -805,8 +630,7 @@ export function popupListConformanceTests(config: PopupListTestConfig) {
           expect(getItem(2)).toHaveAttribute('aria-selected', 'false');
         });
 
-        it('reveals and highlights the selected item when opening', async ({ onTestFinished }) => {
-          onTestFinished(stubListLayout(itemRole));
+        it.skipIf(isJSDOM)('reveals and highlights the selected item when opening', async () => {
           const { user } = await renderList({ root: { defaultValue: ITEMS[8] } });
           await openWithMouse(user);
 
@@ -936,10 +760,7 @@ export function popupListConformanceTests(config: PopupListTestConfig) {
           });
         });
 
-        it('scrolls the last and first items into view with End and Home', async ({
-          onTestFinished,
-        }) => {
-          onTestFinished(stubListLayout(itemRole));
+        it.skipIf(isJSDOM)('scrolls the last and first items into view with End and Home', async () => {
           const { user } = await renderList();
           await openWithKeyboard(user);
 
@@ -972,10 +793,7 @@ export function popupListConformanceTests(config: PopupListTestConfig) {
         });
       }
 
-      it('scrolls the highlighted item into view in both directions, only as far as needed', async ({
-        onTestFinished,
-      }) => {
-        onTestFinished(stubListLayout(itemRole));
+      it.skipIf(isJSDOM)('scrolls the highlighted item into view in both directions, only as far as needed', async () => {
         const { user } = await renderList();
         const start = await openWithKeyboard(user);
         const scroller = screen.getByTestId('scroller');
@@ -1005,8 +823,7 @@ export function popupListConformanceTests(config: PopupListTestConfig) {
       });
 
       if (typeahead) {
-        it('reveals an item reached by typing its label', async ({ onTestFinished }) => {
-          onTestFinished(stubListLayout(itemRole));
+        it.skipIf(isJSDOM)('reveals an item reached by typing its label', async () => {
           const { user } = await renderList();
           await openWithKeyboard(user);
 
@@ -1101,10 +918,7 @@ export function popupListConformanceTests(config: PopupListTestConfig) {
       });
 
       // Only wrapping moves the highlight to an item that may be scrolled out of view.
-      it.skipIf(listEnd !== 'wrap')(
-        'scrolls the first item into view when wrapping past the last item',
-        async ({ onTestFinished }) => {
-          onTestFinished(stubListLayout(itemRole));
+      it.skipIf(isJSDOM || listEnd !== 'wrap')('scrolls the first item into view when wrapping past the last item', async () => {
           const { user } = await renderList();
           await focusTrigger();
           await user.keyboard('{ArrowUp}');
@@ -1240,9 +1054,23 @@ export function popupListConformanceTests(config: PopupListTestConfig) {
         spies.expectNothingCommitted();
       });
 
-      // Solid: 'closes on a real outside click ...' is dropped (see the header). `modal` is still
-      // accepted so call sites stay one-to-one with upstream.
-      void modal;
+      it.skipIf(isJSDOM)(
+        `closes on a real outside click ${modal ? 'that the page underneath does not receive' : 'that reaches the page underneath'}`,
+        async ({ onTestFinished }) => {
+          const { userEvent: browserUserEvent } = await import('vitest/browser');
+          onTestFinished(resetBrowserPointer);
+          const onOutsideClick = vi.fn();
+          const { user } = await renderList({ onOutsideClick });
+          await openWithMouse(user);
+
+          // `force` clicks at the button's position even when a backdrop covers it.
+          await browserUserEvent.click(screen.getByTestId('after'), { force: true });
+          flush();
+
+          await waitForClosed();
+          expect(onOutsideClick).toHaveBeenCalledTimes(modal ? 0 : 1);
+        },
+      );
 
       if (triggerClickCloses) {
         it('closes when the trigger is clicked again', async () => {

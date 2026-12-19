@@ -4,7 +4,7 @@
 import { expect, test, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import type { VirtualElement } from '@floating-ui/dom';
-import { render, flush, waitFor } from 'test-utils';
+import { render, flush, isJSDOM, waitFor } from 'test-utils';
 import { PopupTriggerMap } from '../popupTriggerMap';
 import { FloatingRootStore } from '../floating-root/FloatingRootStore';
 import type { UseFloatingReturn } from '../types';
@@ -118,13 +118,17 @@ test('computes the position and exposes it through getters and floatingStyles', 
       expect(floating?.isPositioned).toBe(true);
     });
 
-    // Centered below the reference. jsdom has no layout, so Floating UI measures the floating
-    // element's CSS size as 0x0: x = 100 + 40 / 2 - 0 / 2, y = 50 + 20.
-    expect(floating?.x).toBe(120);
-    expect(floating?.y).toBe(70);
+    if (isJSDOM) {
+      // Centered below the reference. jsdom has no layout, so Floating UI measures the floating
+      // element's CSS size as 0x0: x = 100 + 40 / 2 - 0 / 2, y = 50 + 20.
+      expect(floating?.x).toBe(120);
+      expect(floating?.y).toBe(70);
+    }
+    // In a browser the offset parent's real geometry also enters the coordinates.
+    const { x, y } = floating!;
     expect(floating?.placement).toBe('bottom');
-    expect(floating?.context.x).toBe(120);
-    expect(floating?.floatingStyles.transform).toBe('translate(120px, 70px)');
+    expect(floating?.context.x).toBe(x);
+    expect(floating?.floatingStyles.transform).toBe(`translate(${x}px, ${y}px)`);
   } finally {
     referenceElement.remove();
     positionerElement.remove();

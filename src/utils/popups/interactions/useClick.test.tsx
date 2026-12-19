@@ -4,7 +4,7 @@
 // hover interaction hooks, which `useClick` only sees through `openEvent`.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Show } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, screen } from 'test-utils';
 import { signal } from '../../../base-utils/signal';
 import { resetAnimationFrameScheduler } from '../../../base-utils/useAnimationFrame';
 import { createChangeEventDetails } from '../../../internals/createBaseUIEventDetails';
@@ -75,7 +75,7 @@ function pressMouse(element: Element) {
   flush();
 }
 
-describe('useClick', () => {
+describe.skipIf(!isJSDOM)('useClick', () => {
   beforeEach(() => {
     resetAnimationFrameScheduler();
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(

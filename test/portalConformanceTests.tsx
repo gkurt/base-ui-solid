@@ -23,13 +23,11 @@
 // - From 'container resolution': 'mounts inside an ancestor ref before the next paint'
 //   (`ReactDOM.flushSync` from a frame), 'mounts the popup once in a connected container when later
 //   updates replace its ref' and '$name a container that replaces a ref before it attaches' (React
-//   layout-effect update cascades within one commit, `useCascadingUpdates`), 'keeps the popup
-//   connected when an exit animation removes its container in the same checkpoint' (`skipIf(isJSDOM)`,
-//   `getAnimations()` + `flushSync`), and 'during a view transition' (`React.ViewTransition`,
-//   `React.Activity`).
+//   layout-effect update cascades within one commit, `useCascadingUpdates`), and 'during a view
+//   transition' (`React.ViewTransition`, `React.Activity`).
 // - 'mounts sibling popups in their ancestor refs without a commit for each' counts React commits
 //   with a Profiler; here it checks only that each popup mounts in its ancestor ref.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createSignal, omit, onSettled, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import type { Component } from 'solid-js';
@@ -38,6 +36,7 @@ import userEvent from '@testing-library/user-event';
 import { flush, screen } from 'test-utils';
 import type { render as testRender } from 'test-utils';
 import { FloatingPortal } from '../src/utils/popups/portal/FloatingPortal';
+import { Checkbox } from '../src/checkbox';
 
 type RefObject<T> = { current: T };
 
@@ -91,7 +90,7 @@ const renderProps: Array<{
     skip: {
       'dispatches a bubbling event from the popup to the portal element once':
         "Solid's delegated events don't reach an element in a `<Portal>` that is the top-level " +
-        "content of another `<Portal>` (its host is the outer portal's mount).",
+        "content of another `<Portal>`.",
     },
   },
   {
@@ -99,16 +98,6 @@ const renderProps: Array<{
     render: (props) => <div {...omit(props, 'children')}>{ownChild()}</div>,
     hasOwnChild: true,
     nested: false,
-    skip: Object.fromEntries(
-      [
-        'renders the popup after the own children of the portal element',
-        'dispatches a bubbling event from the popup to the portal element once',
-      ].map((title) => [
-        title,
-        'FloatingPortal renders the popup as a child of the portal element (see its header), so a ' +
-          '`render` that drops `children` drops the popup (upstream portals it into the node).',
-      ]),
-    ),
   },
 ];
 
@@ -411,6 +400,76 @@ export function portalConformanceTests(config: PortalConformanceTestsConfig) {
             expect(container.querySelector('[data-testid="popup"]')).not.toBe(null);
           });
         });
+
+        // SKIP: Solid refs attach while the tree is created, so `FloatingPortal` resolves the ref
+        // right away, before the exit animation queued in the same checkpoint removes its element
+        // (upstream's ref is still empty at its layout effect and resolves after that removal).
+        it.skip(
+          'keeps the popup connected when an exit animation removes its container in the same checkpoint',
+          async () => {
+            globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+            onTestFinished(() => {
+              globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+            });
+            const content: RefObject<HTMLDivElement | null> = { current: null };
+            const container: RefObject<HTMLSpanElement | null> = { current: null };
+            const [visible, setVisible] = createSignal(false);
+
+            render(() => (
+              <>
+                <style>{`
+                  @keyframes indicator-exit { from { opacity: 1; } to { opacity: 0; } }
+                  .indicator[data-ending-style] { animation: indicator-exit 100ms paused; }
+                `}</style>
+                <Show when={visible()}>
+                  <Tested portal={{ container }}>
+                    <div
+                      ref={(node: HTMLDivElement) => {
+                        content.current = node;
+                      }}
+                    />
+                  </Tested>
+                </Show>
+                <Checkbox.Root defaultChecked>
+                  <Checkbox.Indicator class="indicator" data-testid="indicator">
+                    <Show when={visible()}>
+                      <span
+                        ref={(node: HTMLSpanElement) => {
+                          container.current = node;
+                        }}
+                      />
+                    </Show>
+                  </Checkbox.Indicator>
+                </Checkbox.Root>
+              </>
+            ));
+            await click(screen.getByRole('checkbox'));
+            // Wait until the indicator has registered its own completion handler.
+            await new Promise((resolve) => {
+              requestAnimationFrame(() => requestAnimationFrame(resolve));
+            });
+
+            const indicator = screen.getByTestId('indicator');
+            expect(indicator).toHaveAttribute('data-ending-style');
+            const [animation] = indicator.getAnimations();
+
+            // Mirrors the completion chain of the indicator, so this runs right after it queues
+            // its unmount.
+            const popupShown = Promise.all([animation.finished.then(() => {})]).then(() => {
+              setVisible(true);
+              flush();
+            });
+            animation.finish();
+            await popupShown;
+            await new Promise((resolve) => {
+              requestAnimationFrame(resolve);
+            });
+            flush();
+
+            expect(screen.queryByTestId('indicator')).toBe(null);
+            expect(content.current?.isConnected).toBe(true);
+          },
+        );
       });
 
       describe('prop: render', () => {
@@ -455,9 +514,7 @@ export function portalConformanceTests(config: PortalConformanceTestsConfig) {
             expect(handleClick).toHaveBeenCalledTimes(1);
           });
 
-          // SKIP: `useRenderElement` reads `render` once at setup (see its header), so a new
-          // `render` doesn't replace the portal element.
-          it.skip('mounts the popup content in the document when the portal element is replaced', async () => {
+          itRender('mounts the popup content in the document when the portal element is replaced', async () => {
             const mounts: boolean[] = [];
 
             function Child() {

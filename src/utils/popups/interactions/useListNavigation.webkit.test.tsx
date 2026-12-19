@@ -1,14 +1,14 @@
 // Port of packages/react/src/utils/popups/interactions/useListNavigation.webkit.test.tsx
-// Solid: `React.useState` becomes a signal; the item props are the hook's `item` bag spread
-// directly (the reduced `useTestInteractions` here has no `getItemProps`); the floating element
-// clears itself from the store in `onCleanup` (Solid never calls a ref with `null`).
+// Solid: `React.useState` becomes a signal; `{open && ...}` is `<Show>`, `map` is `<For>`;
+// `aria-selected` is written as the string React renders.
 import { vi, it, describe, expect } from 'vitest';
-import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
+import { signal } from '../../../base-utils/signal';
 import { useTestInteractions } from '../../../../test/useTestInteractions';
 import { useClick } from './useClick';
 import { useListNavigation } from './useListNavigation';
-import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
+import { useFloating } from '../../../../test/floating-ui-tests/useFloating';
 
 vi.mock('../../../base-utils/platform', async () => {
   const actual = await vi.importActual<typeof import('../../../base-utils/platform')>(
@@ -25,56 +25,51 @@ vi.mock('../../../base-utils/platform', async () => {
 });
 
 function App() {
-  const [open, setOpen] = createSignal(false);
-  const listRef: { current: Array<HTMLElement | null> } = { current: [] };
-  const [activeIndex, setActiveIndex] = createSignal<null | number>(null);
-  const { refs, store } = useTestFloating({
-    open,
+  const [open, setOpen] = signal(false);
+  const listRef = { current: [] as Array<HTMLLIElement | null> };
+  const [activeIndex, setActiveIndex] = signal<null | number>(null);
+  const { refs, context } = useFloating({
+    get open() {
+      return open();
+    },
     onOpenChange: setOpen,
   });
-  const listNavigation = useListNavigation(store, {
-    listRef,
-    get activeIndex() {
-      return activeIndex();
-    },
-    onNavigate: setActiveIndex,
-  });
-  const { getReferenceProps, getFloatingProps } = useTestInteractions([
-    useClick(store),
-    listNavigation,
+  const { getReferenceProps, getFloatingProps, getItemProps } = useTestInteractions([
+    useClick(context.rootStore),
+    useListNavigation(context.rootStore, {
+      listRef,
+      get activeIndex() {
+        return activeIndex();
+      },
+      onNavigate: setActiveIndex,
+    }),
   ]);
-
-  function Floating() {
-    onCleanup(() => refs.setFloating(null));
-    return (
-      <div role="menu" {...getFloatingProps({ ref: refs.setFloating })}>
-        <ul>
-          <For each={['one', 'two', 'three']}>
-            {(string, index) => (
-              // eslint-disable-next-line jsx-a11y/role-supports-aria-props
-              <li
-                data-testid={`item-${index()}`}
-                aria-selected={activeIndex() === index() ? 'true' : 'false'}
-                tabindex={-1}
-                {...listNavigation.item}
-                ref={(node) => {
-                  listRef.current[index()] = node;
-                }}
-              >
-                {string}
-              </li>
-            )}
-          </For>
-        </ul>
-      </div>
-    );
-  }
 
   return (
     <>
       <button {...getReferenceProps({ ref: refs.setReference })} />
       <Show when={open()}>
-        <Floating />
+        <div role="menu" {...getFloatingProps({ ref: refs.setFloating })}>
+          <ul>
+            <For each={['one', 'two', 'three']}>
+              {(string, index) => (
+                // eslint-disable-next-line jsx-a11y/role-supports-aria-props
+                <li
+                  data-testid={`item-${index()}`}
+                  aria-selected={activeIndex() === index() ? 'true' : 'false'}
+                  tabindex={-1}
+                  {...getItemProps({
+                    ref(node: HTMLLIElement) {
+                      listRef.current[index()] = node;
+                    },
+                  })}
+                >
+                  {string}
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
       </Show>
     </>
   );

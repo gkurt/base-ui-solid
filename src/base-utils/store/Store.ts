@@ -61,7 +61,10 @@ export class Store<State> {
     this.updateTick = 0;
     this.keyVersions = new Map();
     this.derivedKeys = new Map();
-    (this as { state: State }).state = createStateProxy(this as unknown as Store<object>) as State;
+    (this as { state: State }).state = createStateProxy(
+      this as unknown as Store<object>,
+      state as object,
+    ) as State;
   }
 
   /**
@@ -215,20 +218,28 @@ export class Store<State> {
   }
 }
 
-function createStateProxy(store: Store<object>): object {
-  return new Proxy(
-    {},
-    {
+function createStateProxy(store: Store<object>, initialState: object): object {
+  // A frozen initial state (`NullStore`) is the proxy's target, so `Object.isFrozen(store.state)`
+  // holds as upstream, where `state` is that object. Such a store never replaces its state, so the
+  // target's own keys and values stay those of the stored object, as the proxy invariants require.
+  const frozen = Object.isFrozen(initialState);
+  return new Proxy(frozen ? initialState : {}, {
       get(_, key) {
         return store.readKey(key);
       },
       has(_, key) {
         return store.rawKeys().includes(key);
       },
-      ownKeys() {
+      ownKeys(target) {
+        if (frozen) {
+          return Reflect.ownKeys(target);
+        }
         return store.rawKeys() as Array<string | symbol>;
       },
-      getOwnPropertyDescriptor(_, key) {
+      getOwnPropertyDescriptor(target, key) {
+        if (frozen) {
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        }
         if (!store.rawKeys().includes(key)) {
           return undefined;
         }
@@ -237,8 +248,7 @@ function createStateProxy(store: Store<object>): object {
       set() {
         throw new Error('Base UI: Do not modify `store.state` directly. Use `set`, `update` or `setState`.');
       },
-    },
-  );
+    });
 }
 
 export type ReadonlyStore<State> = Pick<Store<State>, 'getSnapshot' | 'subscribe' | 'state'>;

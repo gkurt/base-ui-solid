@@ -1,4 +1,4 @@
-// Port of packages/react/test/viewportConformanceTests.tsx (+ test/wait.ts `waitSingleFrame`)
+// Port of packages/react/test/viewportConformanceTests.tsx
 //
 // Solid deviations:
 // - `render` is `test-utils`' synchronous `render(() => ...)`; `act` becomes `flush()`, `user` is a
@@ -6,106 +6,38 @@
 // - `createComponent` receives a props object whose `triggers` is a getter (the list changes during
 //   a test). Call sites render it with `<For>` and strip `key`: a trigger object is replaced only
 //   when its `key` changes, so `<For>`'s identity keying remounts the trigger as React's `key` does.
-//   Positioned triggers also carry a `ref` from the suite (see below).
 // - `renderContent` returns JSX; call sites pass the Root's `payload` getter to it inside JSX.
-// - `ignoreActWarnings` and `resetBrowserPointer` have no counterpart (no act warnings; no real
-//   pointer in jsdom).
-// - 'morphing containers' is `describe.skipIf(isJSDOM)` upstream. In a real browser it uses
-//   upstream's keyframe stylesheet (`getMorphAnimationStyles`). It also runs in jsdom, with the
-//   containers' transitions simulated by `test/simulateCssTransitions`: the morph stylesheet's
-//   values (`[data-starting-style]` on the current container, `[data-ending-style]` on the previous
-//   one, under `[data-transitioning]`) are the simulated style, and an animation finishes on its
-//   own after the stylesheet's duration. Upstream's keyframe-animation stylesheets become this
-//   transition stylesheet (jsdom runs neither; the simulation models transitions, which start
-//   when the style changes, not when a matching element is inserted). Trigger positions are
-//   stubbed `getBoundingClientRect` results (installed by the trigger's `ref`) instead of
-//   `position: absolute` styles.
+// - `ignoreActWarnings` has no counterpart (no act warnings), so upstream's `setup()` is dropped.
 // Dropped:
 // - The `strict: true` variant of 'does not restart a transition when the active trigger remounts
 //   while closed and retained': StrictMode is React-only.
-// - 'anchors a transitioning fixed positioner with a smaller visual viewport / a transformed
-//   portal' (`skipIf(isJSDOM)`): they compare the positioner's laid-out rect, resolved by the
-//   browser from `calc(100% - ...)` against the visual viewport or a transformed containing block,
-//   with the anchor's; jsdom has no layout or `visualViewport`. The styles the middleware writes are
-//   covered by `utils/popups/positioning/adaptiveOriginMiddleware.test.ts`.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { cleanup, flush, render as testRender, screen, waitFor } from './utils';
-import { simulateCssTransitions } from './simulateCssTransitions';
+import { flush, render as testRender, screen, waitFor } from './utils';
 import { isJSDOM } from '../src/base-utils/testUtils';
+import { resetBrowserPointer } from './resetBrowserPointer';
+import { waitSingleFrame } from './wait';
 import { DirectionProvider } from '../src/direction-provider';
 import type { Side } from '../src/internals/useAnchorPositioning';
 
-/** Port of packages/react/test/wait.ts `waitSingleFrame`. */
-function waitSingleFrame(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => {
-      resolve();
-    });
-  });
-}
-
-/**
- * Solid: stands in for the morph stylesheets (see the header). Returns a function that restores
- * the globals.
- */
-function simulateMorphTransitions(durationMs: number) {
-  const restore = simulateCssTransitions({
-    selector: '[data-current], [data-previous]',
-    duration: durationMs,
-    computeStyle: (element) => {
-      if (!element.closest('[data-transitioning]')) {
-        return 'rest';
-      }
-      if (element.hasAttribute('data-current')) {
-        return element.hasAttribute('data-starting-style') ? 'from' : 'rest';
-      }
-      return element.hasAttribute('data-ending-style') ? 'to' : 'rest';
-    },
-  });
-
-  // Finish each simulated transition once it has run for the stylesheet's duration.
-  const startTimes = new WeakMap<Animation, number>();
-  const interval = setInterval(() => {
-    const now = performance.now();
-    document.getAnimations().forEach((animation) => {
-      const start = startTimes.get(animation);
-      if (start === undefined) {
-        startTimes.set(animation, now);
-      } else if (now - start >= durationMs) {
-        animation.finish();
-        flush();
-      }
-    });
-  }, 10);
-
-  return () => {
-    clearInterval(interval);
-    restore();
-  };
-}
-
-/** Port of upstream's `getMorphAnimationStyles`: used as is in real browsers. */
-function getMorphAnimationStyles(duration: string) {
-  return `
-    [data-transitioning] [data-previous] {
-      animation: slide-out ${duration} ease-out forwards;
-    }
-    [data-transitioning] [data-current] {
-      animation: slide-in ${duration} ease-out forwards;
-    }
-    @keyframes slide-out {
-      from { transform: translateX(0); opacity: 1; }
-      to { transform: translateX(-30%); opacity: 0; }
-    }
-    @keyframes slide-in {
-      from { transform: translateX(30%); opacity: 0; }
-      to { transform: translateX(0); opacity: 1; }
-    }
-  `;
-}
+const morphTransitionStyles = `
+  [data-transitioning] [data-current] {
+    transition: transform 10s linear, opacity 10s linear;
+  }
+  [data-transitioning] [data-current][data-starting-style] {
+    transform: translateX(30%);
+    opacity: 0;
+  }
+  [data-transitioning] [data-previous] {
+    transition: transform 10s linear, opacity 10s linear;
+  }
+  [data-transitioning] [data-previous][data-ending-style] {
+    transform: translateX(-30%);
+    opacity: 0;
+  }
+`;
 
 /**
  * Tests the morphing behavior that `usePopupViewport` gives every `*.Viewport` part:
@@ -127,6 +59,10 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
   }
 
   describe('Viewport conformance', () => {
+    // Tooltip and Preview Card triggers open on hover without a delay, so a resting pointer
+    // would reopen a popup whose trigger remounts under it.
+    beforeEach(resetBrowserPointer);
+
     it('renders children in the `current` container by default', async () => {
       render(() =>
         createComponent({
@@ -289,58 +225,86 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
       },
     );
 
-    describe('morphing containers', () => {
-      let restoreTransitions: (() => void) | undefined;
 
+    it.skipIf(isJSDOM).each([
+      { name: 'a smaller visual viewport', side: 'top', edge: 'bottom' },
+      { name: 'a transformed portal', side: 'left', edge: 'right' },
+    ] as const)('anchors a transitioning fixed positioner with $name', async ({ side, edge }) => {
+      const height =
+        side === 'top'
+          ? vi.spyOn(window.visualViewport!, 'height', 'get').mockReturnValue(300)
+          : undefined;
+
+      try {
+        render(() =>
+          createComponent({
+            root: { defaultOpen: true, defaultTriggerId: 'trigger' },
+            triggers: [
+              {
+                id: 'trigger',
+                'data-testid': 'anchor',
+                style: getTriggerStyle({ top: 200, left: 250 }),
+                children: 'Trigger',
+              },
+            ],
+            portal:
+              side === 'left'
+                ? { style: { transform: 'translateZ(0)', width: '389px', height: '300px' } }
+                : {},
+            positioner: {
+              'data-testid': 'positioner',
+              positionMethod: 'fixed',
+              side,
+              collisionAvoidance: { side: 'none' },
+              style: { width: '100px', height: '50px', transition: 'opacity 100ms' },
+            },
+            renderContent: () => 'Content',
+          }),
+        );
+
+        const anchor = screen.getByTestId('anchor');
+        const positioner = screen.getByTestId('positioner');
+        await waitFor(() => {
+          expect(positioner.style[edge]).toMatch(/px/);
+        });
+        expect(positioner.getBoundingClientRect()[edge]).toBeCloseTo(
+          anchor.getBoundingClientRect()[side],
+          1,
+        );
+      } finally {
+        height?.mockRestore();
+      }
+    });
+
+    describe.skipIf(isJSDOM)('morphing containers', () => {
       beforeEach(() => {
         globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
       });
 
-      afterEach(async () => {
-        // Solid: unmount first and let its queued animation lookups run, so nothing reads the
-        // simulated `getAnimations` after it is removed.
-        cleanup();
-        await waitSingleFrame();
-        restoreTransitions?.();
-        restoreTransitions = undefined;
+      afterEach(() => {
         globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
       });
-
-      /**
-       * Solid: in a real browser, upstream's morph stylesheet (keyframe animations); in jsdom, the
-       * simulated morph transitions (see the header).
-       */
-      function useMorphStyles(duration: string) {
-        if (!isJSDOM) {
-          const style = document.createElement('style');
-          style.textContent = getMorphAnimationStyles(duration);
-          document.head.appendChild(style);
-          restoreTransitions = () => style.remove();
-          return;
-        }
-        restoreTransitions = simulateMorphTransitions(parseFloat(duration) * 1000);
-      }
 
       function renderPositionedTriggers(
         first: TriggerPosition,
         second: TriggerPosition,
         animationDuration: string,
       ) {
-        useMorphStyles(animationDuration);
         return render(() => (
           <div>
+            <style>{getMorphAnimationStyles(animationDuration)}</style>
             {createComponent({
               triggers: [
                 {
                   payload: 0,
                   'data-testid': 'trigger1',
-                  ...getTriggerStyle(first),
+                  style: getTriggerStyle(first),
                   children: 'Trigger 1',
                 },
                 {
                   payload: 1,
                   'data-testid': 'trigger2',
-                  ...getTriggerStyle(second),
+                  style: getTriggerStyle(second),
                   children: 'Trigger 2',
                 },
               ],
@@ -421,12 +385,12 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
 
       it('creates morphing containers after a kept-mounted popup closes and reopens', async () => {
         const user = userEvent.setup();
-        useMorphStyles('0.2s');
         const [open, setOpen] = createSignal(false);
 
         function Test() {
           return (
             <div>
+              <style>{getMorphAnimationStyles('0.2s')}</style>
               {createComponent({
                 root: {
                   get open() {
@@ -489,9 +453,8 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
         });
 
         expect(previousContainer!.textContent).toBe('Content 0');
-        // Solid: `waitFor`. The containers are swapped synchronously inside the click, so in a real
-        // browser this runs before the slide-in animation's first frame, while its `from` keyframe
-        // (opacity 0) applies.
+        // Solid: the containers switch in the same synchronous flush as the trigger change, so the
+        // entering container's animation has not left its `opacity: 0` keyframe yet.
         await waitFor(() => {
           expect(screen.getByText('Content 1')).toBeVisible();
         });
@@ -499,9 +462,9 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
 
       it('shows the latest content after rapid trigger changes', async () => {
         const user = userEvent.setup();
-        useMorphStyles('0.2s');
         render(() => (
           <div>
+            <style>{getMorphAnimationStyles('0.2s')}</style>
             {createComponent({
               triggers: [
                 { payload: 1, 'data-testid': 'trigger1', children: 'Trigger 1' },
@@ -528,9 +491,9 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
 
       it('keeps the latest transition active during rapid trigger changes', async () => {
         const user = userEvent.setup();
-        useMorphStyles('10s');
         render(() => (
           <div>
+            <style>{getMorphAnimationStyles('10s')}</style>
             {createComponent({
               triggers: [
                 { payload: 1, 'data-testid': 'trigger1', children: 'Trigger 1' },
@@ -579,17 +542,17 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
 
       it('cleans up the transition when a lagging payload remounts the current container', async () => {
         const user = userEvent.setup();
-        useMorphStyles('10s');
         const [payload2, setPayload2] = createSignal<string | undefined>(undefined);
 
         function Test() {
           return (
             <div>
+              <style>{morphTransitionStyles}</style>
               {createComponent({
                 triggers: [
                   {
                     'data-testid': 'trigger1',
-                    ...getTriggerStyle({ top: 10, left: 10 }),
+                    style: getTriggerStyle({ top: 10, left: 10 }),
                     children: 'Trigger 1',
                   },
                   {
@@ -598,7 +561,7 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
                       return payload2();
                     },
                     'data-testid': 'trigger2',
-                    ...getTriggerStyle({ top: 100, left: 200 }),
+                    style: getTriggerStyle({ top: 100, left: 200 }),
                     children: 'Trigger 2',
                   },
                 ],
@@ -697,27 +660,32 @@ interface TriggerPosition {
   left: number;
 }
 
-/**
- * Solid: returns the trigger's style plus a `ref` that stubs its layout box at that position
- * (jsdom has no layout).
- */
-function getTriggerStyle({ top, left }: TriggerPosition) {
+function getMorphAnimationStyles(duration: string) {
+  return `
+    [data-transitioning] [data-previous] {
+      animation: slide-out ${duration} ease-out forwards;
+    }
+    [data-transitioning] [data-current] {
+      animation: slide-in ${duration} ease-out forwards;
+    }
+    @keyframes slide-out {
+      from { transform: translateX(0); opacity: 1; }
+      to { transform: translateX(-30%); opacity: 0; }
+    }
+    @keyframes slide-in {
+      from { transform: translateX(30%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+  `;
+}
+
+function getTriggerStyle({ top, left }: TriggerPosition): JSX.CSSProperties {
   return {
-    style: {
-      position: 'absolute',
-      top: `${top}px`,
-      left: `${left}px`,
-      width: '100px',
-      height: '50px',
-    } satisfies JSX.CSSProperties,
-    ref: (element: Element) => {
-      const read = () => DOMRect.fromRect({ x: left, y: top, width: 100, height: 50 });
-      Object.defineProperty(element, 'getBoundingClientRect', { configurable: true, value: read });
-      Object.defineProperty(element, 'getClientRects', {
-        configurable: true,
-        value: () => [read()],
-      });
-    },
+    position: 'absolute',
+    top: `${top}px`,
+    left: `${left}px`,
+    width: '100px',
+    height: '50px',
   };
 }
 
@@ -776,7 +744,5 @@ export interface ViewportTestTriggerProps {
   payload?: unknown;
   'data-testid'?: string;
   style?: JSX.CSSProperties;
-  /** Solid: the suite's layout stub for a positioned trigger. */
-  ref?: (element: Element) => void;
   children: JSX.Element;
 }

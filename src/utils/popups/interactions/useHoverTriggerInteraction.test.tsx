@@ -7,9 +7,10 @@
 import { createSignal, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { vi, expect, it, describe, beforeEach, afterEach } from 'vitest';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, screen } from 'test-utils';
 import type { FloatingRootStore } from '../floating-root/FloatingRootStore';
 import { REASONS } from '../../../internals/reasons';
+import { createChangeEventDetails } from '../../../internals/createBaseUIEventDetails';
 import { safePolygon } from './safePolygon';
 import { useHoverPopupInteraction } from './useHoverPopupInteraction';
 import { getHoverIntent } from './hoverIntent';
@@ -36,8 +37,8 @@ function advance(ms: number) {
   flush();
 }
 
-describe('useHoverTriggerInteraction', () => {
-  it('updates the handleClose options when they change', () => {
+describe.skipIf(!isJSDOM)('useHoverTriggerInteraction', () => {
+  it('updates the handleClose options during render', () => {
     let store!: FloatingRootStore;
     const [block, setBlock] = createSignal(false);
 
@@ -111,6 +112,224 @@ describe('useHoverTriggerInteraction', () => {
 
     // Moving over the active trigger should not emit a redundant openchange.
     expect(onOpenChange).toHaveBeenCalledTimes(0);
+    expect(screen.queryByRole('tooltip')).not.toBe(null);
+  });
+
+  it('does not treat a synthetic child target as inactive when the native path differs', () => {
+    const onOpenChange = vi.fn();
+
+    function App() {
+      const [open, setOpen] = createSignal(true);
+      const triggerElementRef: { current: Element | null } = { current: null };
+      const { store, setReference, setFloating } = useTestFloating({
+        open,
+        onOpenChange(nextOpen, details) {
+          onOpenChange(nextOpen, details);
+          setOpen(nextOpen);
+        },
+      });
+
+      const hoverProps = useHoverTriggerInteraction(store, {
+        mouseOnly: true,
+        restMs: 100,
+        delay: { close: 0 },
+        move: false,
+        triggerElementRef,
+      });
+
+      return (
+        <>
+          <div data-testid="wrapper" {...hoverProps}>
+            <button
+              data-testid="trigger"
+              ref={(node) => {
+                setReference(node);
+                triggerElementRef.current = node;
+                store.context.triggerElements.add('trigger', node);
+              }}
+            >
+              <span data-testid="child" />
+            </button>
+          </div>
+          <button
+            data-testid="other-trigger"
+            ref={(node) => {
+              store.context.triggerElements.add('other-trigger', node);
+            }}
+          />
+          <Show when={open()}>
+            <Floating setFloating={setFloating} />
+          </Show>
+        </>
+      );
+    }
+
+    render(() => <App />);
+
+    const wrapper = screen.getByTestId('wrapper');
+    const trigger = screen.getByTestId('trigger');
+    const otherTrigger = screen.getByTestId('other-trigger');
+    const child = screen.getByTestId('child');
+
+    fireEvent.pointerEnter(wrapper, { pointerType: 'mouse' });
+    // Entering the active trigger clears `blockMouseMove`, so a misclassified move would reopen.
+    fireEvent.mouseEnter(trigger);
+
+    const event = new MouseEvent('mousemove', { bubbles: true });
+    Object.defineProperties(event, {
+      // Deliberately skew the native path so `getTarget(nativeEvent)` resolves to another
+      // registered trigger while `event.target` remains `child`.
+      composedPath: {
+        configurable: true,
+        value: () => [otherTrigger, wrapper],
+      },
+      movementX: {
+        configurable: true,
+        value: 10,
+      },
+      movementY: {
+        configurable: true,
+        value: 0,
+      },
+    });
+
+    fireEvent(child, event);
+
+    expect(onOpenChange).toHaveBeenCalledTimes(0);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+  });
+
+  it('treats disabled child trigger as inactive in wrapper fallback mode', () => {
+    const onOpenChange = vi.fn();
+
+    function App() {
+      const [open, setOpen] = createSignal(true);
+      const triggerElementRef: { current: Element | null } = { current: null };
+      const { store, setReference, setFloating } = useTestFloating({
+        open,
+        onOpenChange(nextOpen, details) {
+          onOpenChange(nextOpen, details);
+          setOpen(nextOpen);
+        },
+      });
+
+      const hoverProps = useHoverTriggerInteraction(store, {
+        mouseOnly: true,
+        restMs: 100,
+        delay: { close: 0 },
+        move: false,
+        triggerElementRef,
+      });
+
+      return (
+        <>
+          <button
+            data-testid="active-trigger"
+            ref={(node) => {
+              setReference(node);
+              triggerElementRef.current = node;
+            }}
+          />
+          <div data-testid="inactive-wrapper" {...hoverProps}>
+            <button
+              data-testid="disabled-trigger"
+              data-trigger-disabled
+              ref={(node) => {
+                store.context.triggerElements.add('disabled-trigger', node);
+              }}
+            />
+          </div>
+          <Show when={open()}>
+            <Floating setFloating={setFloating} />
+          </Show>
+        </>
+      );
+    }
+
+    render(() => <App />);
+
+    const activeTrigger = screen.getByTestId('active-trigger');
+    const wrapper = screen.getByTestId('inactive-wrapper');
+    const disabledTrigger = screen.getByTestId('disabled-trigger');
+
+    fireEvent.pointerEnter(activeTrigger, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(activeTrigger);
+    fireEvent.pointerEnter(wrapper, { pointerType: 'mouse' });
+    fireEvent.mouseMove(disabledTrigger, { movementX: 10, movementY: 0 });
+
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('tooltip')).not.toBe(null);
+  });
+
+  it('reopens immediately for same trigger in delegated wrapper mode during close transition', () => {
+    const onOpenChange = vi.fn();
+    let closeFromHover: (() => void) | null = null;
+
+    function App() {
+      const [open, setOpen] = createSignal(true);
+      const triggerElementRef: { current: Element | null } = { current: null };
+      const { store, setReference, setFloating } = useTestFloating({
+        open,
+        onOpenChange(nextOpen, details) {
+          onOpenChange(nextOpen, details);
+          setOpen(nextOpen);
+          // Simulate active close transition lifecycle while closed. Solid: upstream assigns
+          // `state.transitionStatus` during render; the port's store forbids direct writes.
+          store.set('transitionStatus', nextOpen ? undefined : 'ending');
+        },
+      });
+
+      closeFromHover = () => {
+        store.setOpen(
+          false,
+          createChangeEventDetails(REASONS.triggerHover, new MouseEvent('mouseleave')),
+        );
+      };
+
+      const hoverProps = useHoverTriggerInteraction(store, {
+        mouseOnly: true,
+        move: false,
+        delay: { open: 500, close: 0 },
+        triggerElementRef,
+      });
+
+      return (
+        <>
+          <div
+            data-testid="wrapper"
+            {...hoverProps}
+            ref={(node) => {
+              triggerElementRef.current = node;
+            }}
+          >
+            <button
+              data-testid="trigger"
+              ref={(node) => {
+                setReference(node);
+              }}
+            />
+          </div>
+          <Show when={open()}>
+            <Floating setFloating={setFloating} />
+          </Show>
+        </>
+      );
+    }
+
+    render(() => <App />);
+
+    const wrapper = screen.getByTestId('wrapper');
+
+    closeFromHover!();
+    flush();
+    expect(screen.queryByRole('tooltip')).toBe(null);
+
+    fireEvent.pointerEnter(wrapper, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(wrapper);
+
+    // Close from hover + immediate reopen without waiting open delay.
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+    expect(onOpenChange.mock.calls[1][0]).toBe(true);
     expect(screen.queryByRole('tooltip')).not.toBe(null);
   });
 

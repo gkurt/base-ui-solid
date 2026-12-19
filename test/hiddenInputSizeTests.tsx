@@ -3,14 +3,10 @@
 // Solid deviations:
 // - No `render` option: cases render with `test-utils`' synchronous `render(() => ...)`.
 //   `createComponent` returns the tree; it is called inside the render callback.
-// - Upstream skips the suite in jsdom (`describe.skipIf(isJSDOM)`: sizes need layout). jsdom has
-//   no layout, so here `getRect` reads the input's computed `top`, `width` and `height` (which jsdom
-//   resolves from the inline style the component sets) instead of `getBoundingClientRect()`. That
-//   checks the same styles (`visuallyHiddenInputPinned` and `handleHiddenInputInvalid`) without a
-//   layout engine.
 import { expect, describe, it } from 'vitest';
 import type { JSX } from '@solidjs/web';
 import { flush, render } from 'test-utils';
+import { isJSDOM } from '../src/base-utils/testUtils';
 
 /**
  * The hidden input of a control without a `name` is zero-size, so Chrome doesn't give each one a
@@ -20,7 +16,8 @@ import { flush, render } from 'test-utils';
 export function hiddenInputSizeTests(config: HiddenInputSizeTestsConfig) {
   const { createComponent } = config;
 
-  describe('hidden input size', () => {
+  // Sizes need layout.
+  describe.skipIf(isJSDOM)('hidden input size', () => {
     it('grows from zero size to an on-screen 1px box when reported invalid', async () => {
       const { container } = render(() => createComponent({ required: true }));
 
@@ -38,14 +35,9 @@ export function hiddenInputSizeTests(config: HiddenInputSizeTestsConfig) {
   });
 }
 
-// Solid: jsdom has no layout; read the computed box styles instead (see the header).
 function getRect(element: HTMLElement) {
-  const style = getComputedStyle(element);
-  return {
-    top: parseFloat(style.top),
-    width: parseFloat(style.width),
-    height: parseFloat(style.height),
-  };
+  const { top, width, height } = element.getBoundingClientRect();
+  return { top, width, height };
 }
 
 export interface HiddenInputSizeTestsConfig {

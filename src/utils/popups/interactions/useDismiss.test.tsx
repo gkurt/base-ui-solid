@@ -113,6 +113,14 @@ function pressOutside(element: Element, options: { pointerType?: string } = {}) 
   fireEvent.click(element, { button: 0, detail: 1 });
 }
 
+// As upstream's useSwipeDismiss test: a real `Touch` where the environment has one (jsdom has not).
+function createTouch(target: EventTarget, point: { clientX: number; clientY: number }) {
+  if (typeof Touch === 'function') {
+    return new Touch({ identifier: 1, target, ...point });
+  }
+  return point;
+}
+
 describe('useDismiss', () => {
   describe('escapeKey', () => {
     it('closes on Escape from the floating element', () => {
@@ -280,10 +288,10 @@ describe('useDismiss', () => {
       ));
       const outside = screen.getByText('outside');
 
-      fireEvent.touchStart(outside, { touches: [{ clientX: 0, clientY: 0 }] });
+      fireEvent.touchStart(outside, { touches: [createTouch(outside, { clientX: 0, clientY: 0 })] });
       expect(screen.getByTestId('a')).toBeInTheDocument();
 
-      fireEvent.touchMove(outside, { touches: [{ clientX: 0, clientY: 20 }] });
+      fireEvent.touchMove(outside, { touches: [createTouch(outside, { clientX: 0, clientY: 20 })] });
       expect(screen.queryByTestId('a')).toBe(null);
     });
   });

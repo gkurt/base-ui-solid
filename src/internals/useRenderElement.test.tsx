@@ -1,10 +1,9 @@
 // Port of packages/react/src/internals/useRenderElement.test.tsx
 // Solid: `className` is `class`; `forwardRef` becomes a `ref` prop; component props are read
 // through `omit` instead of destructuring; `render` accepts a tag name or a function.
+// `RerenderTestComponent` passes `enabled`, `ref` and `onClick` as getters over its live props, which
+// is how a Solid caller makes them change across rerenders.
 // Dropped:
-// - 'handles enabled toggles across rerenders' and 'updates merged refs and event handlers when
-//   ref shape changes across rerenders': `enabled` and the refs are read once at setup (a Solid
-//   component body runs once; conditional parts are wrapped in `<Show>` by their caller).
 // - 'does not warn when render is passed as a React element', 'accepts render as a React element
 //   and clones it with merged props', 'forwards ref to render element', 'merges className from
 //   render element and component props', 'merges className function with render element', 'merges
@@ -15,9 +14,9 @@
 //   counterpart.
 // The uppercase-name warning names only the callback form (no `render={<Component />}` in Solid).
 import { vi, expect, describe, it } from 'vitest';
-import { omit } from 'solid-js';
+import { createSignal, omit } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { render } from 'test-utils';
+import { flush, render } from 'test-utils';
 import { EMPTY_OBJECT } from '../base-utils/empty';
 import type { BaseUIComponentProps, ComponentRenderFn, HTMLProps } from './types';
 import { useRenderElement } from './useRenderElement';
@@ -85,6 +84,33 @@ describe('useRenderElement', () => {
       {
         enabled: false,
         props: [props.propsGetter],
+      },
+    );
+  }
+
+  function RerenderTestComponent(props: {
+    enabled?: boolean;
+    refs?: Ref | Array<Ref> | undefined;
+    onClick?: (event: MouseEvent) => void;
+  }) {
+    return useRenderElement(
+      'div',
+      {},
+      {
+        get enabled() {
+          return props.enabled;
+        },
+        get ref() {
+          return props.refs as any;
+        },
+        props: [
+          {
+            id: 'rerender-target',
+            get onClick() {
+              return props.onClick;
+            },
+          },
+        ],
       },
     );
   }
@@ -208,6 +234,68 @@ describe('useRenderElement', () => {
 
     expect(container.firstElementChild).toBeNull();
     expect(propsGetter).not.toHaveBeenCalled();
+  });
+
+  it('handles enabled toggles across rerenders', () => {
+    const ref = { current: null as HTMLDivElement | null };
+    const handleClick = vi.fn();
+    const [enabled, setEnabled] = createSignal(false);
+    render(() => <RerenderTestComponent enabled={enabled()} refs={ref} onClick={handleClick} />);
+
+    expect(document.getElementById('rerender-target')).toBeNull();
+    expect(ref.current).toBeNull();
+
+    setEnabled(true);
+    flush();
+
+    const element = document.getElementById('rerender-target') as HTMLDivElement;
+
+    expect(element).not.toBeNull();
+    expect(ref.current).toBe(element);
+
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(handleClick).toHaveBeenCalledTimes(1);
+
+    setEnabled(false);
+    flush();
+
+    expect(document.getElementById('rerender-target')).toBeNull();
+    expect(ref.current).toBeNull();
+  });
+
+  it('updates merged refs and event handlers when ref shape changes across rerenders', () => {
+    const primaryRef = { current: null as HTMLDivElement | null };
+    const secondaryRef = { current: null as HTMLDivElement | null };
+    const firstHandleClick = vi.fn();
+    const secondHandleClick = vi.fn();
+    const [props, setProps] = createSignal<{
+      refs: Ref | Array<Ref>;
+      onClick: (event: MouseEvent) => void;
+    }>({ refs: primaryRef, onClick: firstHandleClick });
+    render(() => <RerenderTestComponent refs={props().refs} onClick={props().onClick} />);
+
+    const initialElement = document.getElementById('rerender-target');
+
+    expect(primaryRef.current).toBe(initialElement);
+    expect(secondaryRef.current).toBeNull();
+
+    setProps({ refs: [primaryRef, secondaryRef], onClick: secondHandleClick });
+    flush();
+
+    const updatedElement = document.getElementById('rerender-target') as HTMLDivElement;
+
+    expect(primaryRef.current).toBe(updatedElement);
+    expect(secondaryRef.current).toBe(updatedElement);
+
+    updatedElement.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(firstHandleClick).toHaveBeenCalledTimes(0);
+    expect(secondHandleClick).toHaveBeenCalledTimes(1);
+
+    setProps({ refs: secondaryRef, onClick: secondHandleClick });
+    flush();
+
+    expect(primaryRef.current).toBeNull();
+    expect(secondaryRef.current).toBe(document.getElementById('rerender-target'));
   });
 
   describe('prop: render', () => {

@@ -1,9 +1,15 @@
-// Port of packages/react/src/utils/popups/popupHandle.test.ts (verbatim but for the concrete handles)
-// Not ported yet: the 'concrete popup handles' block, which needs the component handles
-// (AlertDialog, Dialog, Drawer, Menu, Popover, PreviewCard, Tooltip). Port it with those.
+// Port of packages/react/src/utils/popups/popupHandle.test.ts (verbatim)
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
+import { createAlertDialogHandle } from '../../alert-dialog/handle';
+import { createDialogHandle } from '../../dialog/store/DialogHandle';
+import type { DialogHandle } from '../../dialog/store/DialogHandle';
+import { createDrawerHandle } from '../../drawer/handle';
+import { createMenuHandle } from '../../menu/store/MenuHandle';
+import { createPopoverHandle } from '../../popover/store/PopoverHandle';
+import { createPreviewCardHandle } from '../../preview-card/store/PreviewCardHandle';
+import { createTooltipHandle } from '../../tooltip/store/TooltipHandle';
 import { BasePopupHandle } from './popupHandle';
 import { PopupTriggerMap } from './popupTriggerMap';
 
@@ -443,4 +449,73 @@ describe('BasePopupHandle', () => {
       expect(events).toEqual(['open', 'close', 'openByTrigger', 'closePopup']);
     });
   });
+});
+
+describe('concrete popup handles', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const concreteHandles: Array<{
+    component: string;
+    warningName: string;
+    createHandle: () => {
+      store: { state: object; context: object };
+      open(triggerId: string): void;
+      close(): void;
+      readonly isOpen: boolean;
+    };
+  }> = [
+    { component: 'AlertDialog', warningName: 'Dialog', createHandle: createAlertDialogHandle },
+    { component: 'Dialog', warningName: 'Dialog', createHandle: createDialogHandle },
+    { component: 'Drawer', warningName: 'Dialog', createHandle: createDrawerHandle },
+    { component: 'Menu', warningName: 'Menu', createHandle: createMenuHandle },
+    { component: 'Popover', warningName: 'Popover', createHandle: createPopoverHandle },
+    { component: 'PreviewCard', warningName: 'PreviewCard', createHandle: createPreviewCardHandle },
+    { component: 'Tooltip', warningName: 'Tooltip', createHandle: createTooltipHandle },
+  ];
+
+  it.each(concreteHandles)('$component handle freezes its fallback store', ({ createHandle }) => {
+    const handle = createHandle();
+
+    expect(Object.isFrozen(handle.store.state)).toBe(true);
+    expect(Object.isFrozen(handle.store.context)).toBe(true);
+  });
+
+  it.each(concreteHandles)(
+    '$component handle stays closed and warns with its own name while no root is attached',
+    ({ warningName, createHandle }) => {
+      const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const handle = createHandle();
+
+      handle.open('trigger');
+      handle.close();
+
+      expect(handle.isOpen).toBe(false);
+      expect(countWarnings(consoleWarn, `${warningName}Handle.open() was called while`)).toBe(1);
+      expect(countWarnings(consoleWarn, `${warningName}Handle.close() was called while`)).toBe(1);
+    },
+  );
+
+  it.each<{ component: string; createHandle: () => DialogHandle<number> }>([
+    { component: 'AlertDialog', createHandle: createAlertDialogHandle },
+    { component: 'Dialog', createHandle: createDialogHandle },
+    { component: 'Drawer', createHandle: createDrawerHandle },
+  ])(
+    '$component handle ignores openWithPayload() with a warning while detached',
+    ({ createHandle }) => {
+      const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const handle = createHandle();
+
+      handle.openWithPayload(8);
+
+      expect(handle.isOpen).toBe(false);
+      expect(consoleWarn.mock.calls).toEqual([
+        [
+          'Base UI: DialogHandle.openWithPayload() was called while no root using this handle is mounted. ' +
+            'The call and its payload were ignored; mount a root with this handle before opening it imperatively.',
+        ],
+      ]);
+    },
+  );
 });
