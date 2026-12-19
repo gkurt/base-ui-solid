@@ -1,5 +1,8 @@
 // Port of packages/react/src/drawer/popup/DrawerPopup.test.tsx
-// Solid: `setProps` becomes signals, `act` becomes `flush`.
+// Solid: `setProps` becomes signals, `act` becomes `flush`. Upstream's `skipIf(isJSDOM)` cases run
+// here with layout stand-ins: popup heights are defined from refs (`setHeight`,
+// `setBorderBoxHeight`) in place of the stylesheet sizes, and `stubExitAnimation` stands in for the
+// CSS exit animation (jsdom runs none).
 // Dropped:
 // - `describeConformance` and `dialogPopupKeyTests` (shared React suites not ported to `test/`;
 //   the key handling is Dialog's `useDialogPopupKeyDown`, covered by DialogPopup.test.tsx).
@@ -7,10 +10,6 @@
 // - 'reports nested presence and frontmost height before passive effects' (React layout vs
 //   passive effect timing, Strict Mode); its final assertions are kept in
 //   'reports nested presence and frontmost height to the parent'.
-// - Browser-only (`skipIf(isJSDOM)`, need real layout or CSS animations): 'includes border size in
-//   frontmost height CSS variable for nested drawers', 'clears parent nested drawer state when a
-//   nested drawer starts closing before unmount', 'keeps a fixed height applied while a nested
-//   drawer closes' and the last frontmost-height animation case.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Show } from 'solid-js';
@@ -25,6 +24,30 @@ function setHeight(element: HTMLElement | null, getValue: () => number) {
   if (element) {
     Object.defineProperty(element, 'offsetHeight', { configurable: true, get: getValue });
   }
+}
+
+// jsdom has no layout: a `height: <content>px` box with `<border>px` top and bottom borders.
+function setBorderBoxHeight(element: HTMLElement, contentHeight: number, border: number) {
+  Object.defineProperties(element, {
+    offsetHeight: { configurable: true, value: contentHeight + border * 2 },
+    clientHeight: { configurable: true, value: contentHeight },
+    scrollHeight: { configurable: true, value: contentHeight },
+  });
+}
+
+// jsdom runs no CSS animations: stands in for a 100ms exit animation that runs while the popup
+// has `data-ending-style` (upstream's `[data-ending-style] { animation: ... 100ms }`).
+function stubExitAnimation(element: HTMLElement) {
+  (element as any).getAnimations = () =>
+    element.hasAttribute('data-ending-style')
+      ? [
+          {
+            finished: new Promise<void>((resolve) => {
+              setTimeout(resolve, 100);
+            }),
+          },
+        ]
+      : [];
 }
 
 function PopupHeightProbe() {
@@ -288,6 +311,46 @@ describe('<Drawer.Popup />', () => {
     }
   });
 
+  it('includes border size in frontmost height CSS variable for nested drawers', async () => {
+    render(() => (
+      <Drawer.Root open>
+        <Drawer.Portal>
+          <Drawer.Viewport>
+            <Drawer.Popup data-testid="parent-popup">
+              <Drawer.Root open>
+                <Drawer.Portal>
+                  <Drawer.Viewport>
+                    <Drawer.Popup
+                      data-testid="child-popup"
+                      style={{
+                        height: '100px',
+                        'border-top': '2px solid transparent',
+                        'border-bottom': '2px solid transparent',
+                      }}
+                      ref={(element: HTMLDivElement) => setBorderBoxHeight(element, 100, 2)}
+                    >
+                      <div style={{ height: '10px' }}>Child drawer</div>
+                    </Drawer.Popup>
+                  </Drawer.Viewport>
+                </Drawer.Portal>
+              </Drawer.Root>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
+
+    const parentPopup = screen.getByTestId('parent-popup');
+    const childPopup = screen.getByTestId('child-popup');
+
+    await waitFor(() => {
+      expect(parentPopup.style.getPropertyValue('--drawer-frontmost-height')).toBe(
+        `${childPopup.offsetHeight}px`,
+      );
+    });
+    expect(childPopup.offsetHeight).toBeGreaterThan(childPopup.scrollHeight);
+  });
+
   it('reports nested presence and frontmost height to the parent', () => {
     const [childOpen, setChildOpen] = signal(false);
     render(() => (
@@ -477,5 +540,229 @@ describe('<Drawer.Popup />', () => {
     expect(childPopup).toBeInTheDocument();
     expect(parentPopup.style.getPropertyValue('--nested-drawers')).toBe('0');
     expect(parentPopup).not.toHaveAttribute('data-nested-drawer-open');
+  });
+
+  it('clears parent nested drawer state when a nested drawer starts closing before unmount', async () => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+    try {
+      render(() => (
+        <div>
+          <Drawer.Root open modal={false}>
+            <Drawer.Portal>
+              <Drawer.Viewport>
+                <Drawer.Popup data-testid="parent-popup">
+                  <Drawer.Root defaultOpen modal={false}>
+                    <Drawer.Portal>
+                      <Drawer.Viewport>
+                        <Drawer.Popup
+                          data-testid="child-popup"
+                          ref={stubExitAnimation}
+                        >
+                          <Drawer.Close>Close nested drawer</Drawer.Close>
+                        </Drawer.Popup>
+                      </Drawer.Viewport>
+                    </Drawer.Portal>
+                  </Drawer.Root>
+                </Drawer.Popup>
+              </Drawer.Viewport>
+            </Drawer.Portal>
+          </Drawer.Root>
+        </div>
+      ));
+
+      const parentPopup = screen.getByTestId('parent-popup');
+
+      await waitFor(() => {
+        expect(parentPopup.style.getPropertyValue('--nested-drawers')).toBe('1');
+      });
+      expect(parentPopup).toHaveAttribute('data-nested-drawer-open', '');
+
+      screen.getByRole('button', { name: 'Close nested drawer' }).click();
+      flush();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('child-popup')).toHaveAttribute('data-ending-style');
+      });
+      expect(parentPopup.style.getPropertyValue('--nested-drawers')).toBe('0');
+      expect(parentPopup).not.toHaveAttribute('data-nested-drawer-open');
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('child-popup')).toBeNull();
+      });
+    } finally {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    }
+  });
+
+  it('keeps a fixed height applied while a nested drawer closes', async () => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+    try {
+      render(() => (
+        <div>
+          <Drawer.Root open modal={false}>
+            <Drawer.Portal>
+              <Drawer.Viewport>
+                <Drawer.Popup
+                  data-testid="parent-popup"
+                  ref={(element: HTMLDivElement) => setHeight(element, () => 200)}
+                >
+                  <div style={{ display: 'block', height: '160px' }} />
+                  <Drawer.Root modal={false}>
+                    <Drawer.Trigger>Open nested drawer</Drawer.Trigger>
+                    <Drawer.Portal>
+                      <Drawer.Viewport>
+                        <Drawer.Popup
+                          data-testid="child-popup"
+                          ref={(element: HTMLDivElement) => {
+                            setHeight(element, () => 104);
+                            stubExitAnimation(element);
+                          }}
+                        >
+                          <div style={{ display: 'block', height: '64px' }} />
+                          <Drawer.Close>Close nested drawer</Drawer.Close>
+                        </Drawer.Popup>
+                      </Drawer.Viewport>
+                    </Drawer.Portal>
+                  </Drawer.Root>
+                </Drawer.Popup>
+              </Drawer.Viewport>
+            </Drawer.Portal>
+          </Drawer.Root>
+        </div>
+      ));
+
+      const parentPopup = screen.getByTestId('parent-popup');
+      screen.getByRole('button', { name: 'Open nested drawer' }).click();
+      flush();
+
+      await waitFor(() => {
+        expect(parentPopup).toHaveAttribute('data-nested-drawer-open', '');
+      });
+      await waitFor(() => {
+        expect(parentPopup.style.getPropertyValue('--drawer-height')).not.toBe('');
+      });
+
+      const mutations: Array<{ hasNested: boolean; drawerHeight: string }> = [];
+      const observer = new MutationObserver(() => {
+        mutations.push({
+          hasNested: parentPopup.hasAttribute('data-nested-drawer-open'),
+          drawerHeight: parentPopup.style.getPropertyValue('--drawer-height'),
+        });
+      });
+
+      observer.observe(parentPopup, {
+        attributeFilter: ['data-nested-drawer-open', 'style'],
+        attributes: true,
+      });
+
+      screen.getByRole('button', { name: 'Close nested drawer' }).click();
+      flush();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('child-popup')).toHaveAttribute('data-ending-style');
+      });
+      await waitFor(() => {
+        expect(parentPopup).not.toHaveAttribute('data-nested-drawer-open');
+      });
+      await waitFor(() => {
+        expect(parentPopup.style.getPropertyValue('--drawer-height')).not.toBe('');
+      });
+      await waitFor(() => {
+        expect(
+          mutations.some((mutation) => !mutation.hasNested && mutation.drawerHeight !== ''),
+        ).toBe(true);
+      });
+
+      observer.disconnect();
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('child-popup')).toBeNull();
+      });
+    } finally {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    }
+  });
+
+  it('restores a fixed height before nested state when reopening a nested drawer', async () => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+    try {
+      render(() => (
+        <div>
+          <Drawer.Root open modal={false}>
+            <Drawer.Portal>
+              <Drawer.Viewport>
+                <Drawer.Popup
+                  data-testid="parent-popup"
+                  ref={(element: HTMLDivElement) => setHeight(element, () => 200)}
+                >
+                  <div style={{ display: 'block', height: '160px' }} />
+                  <Drawer.Root modal={false}>
+                    <Drawer.Trigger>Open nested drawer</Drawer.Trigger>
+                    <Drawer.Portal>
+                      <Drawer.Viewport>
+                        <Drawer.Popup
+                          data-testid="child-popup"
+                          ref={(element: HTMLDivElement) => setHeight(element, () => 104)}
+                        >
+                          <div style={{ display: 'block', height: '64px' }} />
+                          <Drawer.Close>Close nested drawer</Drawer.Close>
+                        </Drawer.Popup>
+                      </Drawer.Viewport>
+                    </Drawer.Portal>
+                  </Drawer.Root>
+                </Drawer.Popup>
+              </Drawer.Viewport>
+            </Drawer.Portal>
+          </Drawer.Root>
+        </div>
+      ));
+
+      const parentPopup = screen.getByTestId('parent-popup');
+      screen.getByRole('button', { name: 'Open nested drawer' }).click();
+      flush();
+
+      await waitFor(() => {
+        expect(parentPopup).toHaveAttribute('data-nested-drawer-open', '');
+      });
+
+      screen.getByRole('button', { name: 'Close nested drawer' }).click();
+      flush();
+
+      await waitFor(() => {
+        expect(parentPopup).not.toHaveAttribute('data-nested-drawer-open');
+      });
+      await waitFor(() => {
+        expect(screen.queryByTestId('child-popup')).toBeNull();
+      });
+
+      const mutations: Array<{ hasNested: boolean; drawerHeight: string }> = [];
+      const observer = new MutationObserver(() => {
+        mutations.push({
+          hasNested: parentPopup.hasAttribute('data-nested-drawer-open'),
+          drawerHeight: parentPopup.style.getPropertyValue('--drawer-height'),
+        });
+      });
+
+      observer.observe(parentPopup, {
+        attributeFilter: ['data-nested-drawer-open', 'style'],
+        attributes: true,
+      });
+
+      screen.getByRole('button', { name: 'Open nested drawer' }).click();
+      flush();
+
+      await waitFor(() => {
+        expect(parentPopup).toHaveAttribute('data-nested-drawer-open', '');
+      });
+      await waitFor(() => {
+        expect(mutations.find((mutation) => mutation.hasNested)?.drawerHeight).not.toBe('');
+      });
+      observer.disconnect();
+    } finally {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    }
   });
 });
