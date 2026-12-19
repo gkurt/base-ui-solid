@@ -1,5 +1,6 @@
 // Port of packages/react/src/dialog/root/DialogRoot.test.tsx, with the dialog cases of
-// packages/react/test/popupConformanceTests.tsx and popupDismissConformanceTests.
+// packages/react/test/popupDismissConformanceTests. `popupConformanceTests` runs from `test/` (its
+// header lists what it drops).
 // Solid: `setProps` becomes signals, `act` becomes `flush`, `key` remounts become keyed `<Show>`.
 // Some upstream `skipIf(isJSDOM)` cases run here (user backdrop clicks, touch outside presses with
 // plain touch-point objects). Dropped:
@@ -29,6 +30,7 @@ import { DialogStore } from '../store/DialogStore';
 import { DialogInteractions } from './useDialogRoot';
 import { useDialogRootContext } from './DialogRootContext';
 import { dialogRootSharedTests } from '../../../test/dialogRootSharedTests';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -39,6 +41,21 @@ async function flushMicrotasks() {
 }
 
 describe('<Dialog.Root />', () => {
+  popupConformanceTests({
+    createComponent: (props) => (
+      <Dialog.Root {...props.root}>
+        <Dialog.Trigger {...props.trigger}>Open dialog</Dialog.Trigger>
+        <Dialog.Portal {...props.portal}>
+          <Dialog.Popup {...props.popup}>Dialog</Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
+    ),
+    render,
+    triggerMouseAction: 'click',
+    expectedPopupRole: 'dialog',
+    modal: true,
+  });
+
   const user = userEvent.setup();
   async function click(element: Element) {
     await user.click(element);

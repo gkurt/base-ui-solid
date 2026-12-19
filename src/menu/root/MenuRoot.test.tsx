@@ -3,7 +3,8 @@
 // Solid: rewritten against `test-utils`. `act(...)` becomes `flush()`; `user-event` drives the
 // pointer and keyboard cases, fake timers the hover delays. Dropped: the browser-only cases
 // (`it.skipIf(isJSDOM)`: layout, animations, CSS visibility, real pointer paths), the shared
-// conformance suites (their behaviours are covered below), the React-only cases (layout effects
+// `popupDismissConformanceTests` and `popupListConformanceTests` suites (their behaviours are
+// covered below; `popupConformanceTests` runs from `test/`), the React-only cases (layout effects
 // closing on mount, StrictMode, render counts, React 17 legacy mode), and the cases that need parts
 // not ported yet (`Dialog`/`AlertDialog` nesting). The filtering cases are ported with the filter
 // parts (`menu/filter-root`).
@@ -16,6 +17,7 @@ import { Menu } from '..';
 import { DirectionProvider } from '../../direction-provider';
 import { REASONS } from '../../internals/reasons';
 import type { MenuRoot } from './MenuRoot';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
 
 type TestMenuProps = {
   rootProps?: Partial<MenuRoot.Props>;
@@ -132,6 +134,25 @@ async function openWithKeyboard(user: ReturnType<typeof userEvent.setup>, key = 
 }
 
 describe('<Menu.Root />', () => {
+  popupConformanceTests({
+    createComponent: (props) => (
+      <Menu.Root {...props.root}>
+        <Menu.Trigger {...props.trigger}>Open menu</Menu.Trigger>
+        <Menu.Portal {...props.portal}>
+          <Menu.Positioner>
+            <Menu.Popup {...props.popup}>
+              <Menu.Item>Item</Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ),
+    render,
+    triggerMouseAction: 'click',
+    expectedPopupRole: 'menu',
+    modal: true,
+  });
+
   beforeEach(() => {
     (globalThis as any).BASE_UI_ANIMATIONS_DISABLED = true;
   });

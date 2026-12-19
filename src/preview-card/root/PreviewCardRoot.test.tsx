@@ -3,18 +3,16 @@
 // Solid: rewritten against `test-utils`; `act(...)` + `clock.tick` / `advanceReactClock` become
 // `vi.advanceTimersByTime` + `flush()`, `setProps` becomes signals, and `user-event` drives the
 // keyboard cases. `useRefWithInit(createHandle)` becomes a plain call (components run once).
-// `popupConformanceTests` / `popupDismissConformanceTests` are ported inline below as the
-// 'Popup conformance' / 'Popup dismiss conformance' blocks, for the behaviours that apply to a
-// hover-opened card in jsdom.
+// `popupConformanceTests` runs from `test/` (its header lists what it drops).
+// `popupDismissConformanceTests` is ported inline below as the 'Popup dismiss conformance' block,
+// for the behaviours that apply to a hover-opened card in jsdom.
 // `toBeVisible()` checks wait for positioning: the positioner is transparent until Floating UI's
 // `computePosition` settles, which takes more microtasks than `flushMicrotasks` drains here
 // (upstream's `act` drains them all).
 // Dropped:
 // - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
-// - conformance cases that need a real browser (`skipIf(isJSDOM)`: `onOpenChangeComplete` with
-//   animations, exit animations), touch-tap cases (the trigger is `mouseOnly`), click/ARIA cases
-//   that only apply to press-opened popups, IME composition and touch-listener cases (covered by
-//   the shared `useDismiss` tests), and React commit-order cases ('trigger DOM node').
+// - dismiss conformance cases that need a real browser, IME composition and touch-listener cases
+//   (covered by the shared `useDismiss` tests).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, Show } from 'solid-js';
@@ -23,6 +21,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
 import { REASONS } from '../../internals/reasons';
 import { CLOSE_DELAY, OPEN_DELAY } from '../utils/constants';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -138,6 +137,23 @@ function hoverOpen(trigger: HTMLElement) {
 }
 
 describe('<PreviewCard.Root />', () => {
+  popupConformanceTests({
+    createComponent: (props) => (
+      <PreviewCard.Root {...props.root}>
+        <PreviewCard.Trigger href="#" {...props.trigger}>
+          Link
+        </PreviewCard.Trigger>
+        <PreviewCard.Portal {...props.portal}>
+          <PreviewCard.Positioner>
+            <PreviewCard.Popup {...props.popup}>Content</PreviewCard.Popup>
+          </PreviewCard.Positioner>
+        </PreviewCard.Portal>
+      </PreviewCard.Root>
+    ),
+    render,
+    triggerMouseAction: 'hover',
+  });
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
@@ -192,427 +208,6 @@ describe('<PreviewCard.Root />', () => {
     expect(payloads.at(-1)).toBe('Second');
   });
 
-  // Ported from `popupConformanceTests(popupConfig)` (test/popupConformanceTests.tsx).
-  describe('Popup conformance', () => {
-    type ConformanceProps = {
-      root?: PreviewCard.Root.Props;
-      trigger?: PreviewCard.Trigger.Props;
-    };
-
-    function ConformanceCard(props: ConformanceProps) {
-      return (
-        <PreviewCard.Root {...props.root}>
-          <PreviewCard.Trigger href="#" data-testid="trigger" delay={0} {...props.trigger}>
-            Link
-          </PreviewCard.Trigger>
-          <PreviewCard.Portal>
-            <PreviewCard.Positioner>
-              <PreviewCard.Popup data-testid="popup">Content</PreviewCard.Popup>
-            </PreviewCard.Positioner>
-          </PreviewCard.Portal>
-        </PreviewCard.Root>
-      );
-    }
-
-    const getPopup = () => screen.queryByTestId('popup');
-    const getTrigger = () => screen.getByTestId('trigger');
-    const expectPopupClosed = () => expect(getPopup()).toBe(null);
-
-    function enterWithMouse(element: HTMLElement) {
-      fireEvent.pointerEnter(element, { pointerType: 'mouse' });
-      fireEvent.mouseEnter(element);
-      fireEvent.mouseMove(element);
-    }
-
-    async function openWithTrigger() {
-      enterWithMouse(getTrigger());
-      await flushMicrotasks();
-    }
-
-    async function wait(ms: number) {
-      await new Promise((resolve) => {
-        setTimeout(resolve, ms);
-      });
-      flush();
-    }
-
-    describe('controlled mode', () => {
-      it('opens the popup with the `open` prop', async () => {
-        const [open, setOpen] = createSignal(false);
-        render(() => (
-          <ConformanceCard
-            root={{
-              get open() {
-                return open();
-              },
-            }}
-          />
-        ));
-        expect(getPopup()).toBe(null);
-
-        setOpen(true);
-        flush();
-        expect(getPopup()).not.toBe(null);
-      });
-
-      it('reports every close request while `open={true}` keeps the popup open', async () => {
-        const handleOpenChange = vi.fn();
-        const user = userEvent.setup();
-        render(() => <ConformanceCard root={{ open: true, onOpenChange: handleOpenChange }} />);
-
-        await user.keyboard('[Escape]');
-        await flushMicrotasks();
-        expect(getPopup()).not.toBe(null);
-        await user.keyboard('[Escape]');
-
-        await waitFor(() => {
-          expect(handleOpenChange).toHaveBeenCalledTimes(2);
-        });
-        expect(handleOpenChange).toHaveBeenNthCalledWith(
-          2,
-          false,
-          expect.objectContaining({ reason: REASONS.escapeKey }),
-        );
-      });
-    });
-
-    describe('prop: defaultOpen', () => {
-      it('opens initially and remains uncontrolled', async () => {
-        const user = userEvent.setup();
-        render(() => <ConformanceCard root={{ defaultOpen: true }} />);
-        expect(getPopup()).not.toBe(null);
-
-        await user.keyboard('[Escape]');
-        await waitFor(expectPopupClosed);
-      });
-
-      it('is ignored when `open={false}` is passed', async () => {
-        render(() => <ConformanceCard root={{ defaultOpen: true, open: false }} />);
-        expect(getPopup()).toBe(null);
-      });
-
-      it('is ignored when `open={true}` is passed, so Escape cannot close', async () => {
-        const user = userEvent.setup();
-        render(() => <ConformanceCard root={{ defaultOpen: true, open: true }} />);
-        expect(getPopup()).not.toBe(null);
-
-        await user.keyboard('[Escape]');
-        await flushMicrotasks();
-        expect(getPopup()).not.toBe(null);
-      });
-    });
-
-    describe('prop: onOpenChange', () => {
-      it('is called with the new open state and the change details', async () => {
-        const handleOpenChange = vi.fn();
-        const user = userEvent.setup();
-        render(() => <ConformanceCard root={{ onOpenChange: handleOpenChange }} />);
-        expect(handleOpenChange).not.toHaveBeenCalled();
-
-        await openWithTrigger();
-        await waitFor(() => {
-          expect(handleOpenChange).toHaveBeenCalledTimes(1);
-        });
-        await waitFor(() => {
-          expect(getPopup()).toBeVisible();
-        });
-        expect(handleOpenChange).toHaveBeenCalledTimes(1);
-        expect(handleOpenChange).toHaveBeenNthCalledWith(
-          1,
-          true,
-          expect.objectContaining({
-            reason: REASONS.triggerHover,
-            trigger: getTrigger(),
-          }),
-        );
-
-        await user.keyboard('[Escape]');
-        await waitFor(expectPopupClosed);
-        expect(handleOpenChange).toHaveBeenCalledTimes(2);
-        expect(handleOpenChange).toHaveBeenNthCalledWith(
-          2,
-          false,
-          expect.objectContaining({
-            reason: REASONS.escapeKey,
-            trigger: getTrigger(),
-          }),
-        );
-      });
-
-      it('keeps the popup closed when the open change is canceled', async () => {
-        const handleOpenChange = vi.fn(
-          (nextOpen: boolean, eventDetails: PreviewCard.Root.ChangeEventDetails) => {
-            if (nextOpen) {
-              eventDetails.cancel();
-            }
-          },
-        );
-        render(() => <ConformanceCard root={{ onOpenChange: handleOpenChange }} />);
-
-        await openWithTrigger();
-        await waitFor(() => {
-          expect(handleOpenChange).toHaveBeenCalledTimes(1);
-        });
-        await flushMicrotasks();
-
-        // The open request was made, so a missing popup proves `cancel()` prevented it.
-        expect(handleOpenChange).toHaveBeenCalledTimes(1);
-        expect(handleOpenChange).toHaveBeenNthCalledWith(
-          1,
-          true,
-          expect.objectContaining({ reason: REASONS.triggerHover }),
-        );
-        expectPopupClosed();
-        expect(getTrigger()).not.toHaveAttribute('data-popup-open');
-      });
-
-      it('is not called when the `close` action is called while closed', async () => {
-        const handleOpenChange = vi.fn();
-        const actionsRef: { current: PreviewCard.Root.Actions | null } = { current: null };
-        render(() => <ConformanceCard root={{ actionsRef, onOpenChange: handleOpenChange }} />);
-
-        actionsRef.current!.close();
-        flush();
-
-        expect(handleOpenChange).not.toHaveBeenCalled();
-        expect(getTrigger()).not.toHaveAttribute('data-popup-open');
-      });
-
-      it('is not called when the `close` action is called after the `open` prop opened and closed the popup', async () => {
-        const handleOpenChange = vi.fn();
-        const actionsRef: { current: PreviewCard.Root.Actions | null } = { current: null };
-        const [open, setOpen] = createSignal(false);
-        render(() => (
-          <ConformanceCard
-            root={{
-              actionsRef,
-              onOpenChange: handleOpenChange,
-              get open() {
-                return open();
-              },
-            }}
-          />
-        ));
-
-        // The parent ignores this open, so it stays recorded as a pending request until the prop
-        // opens and closes the popup.
-        await openWithTrigger();
-        await waitFor(() => {
-          expect(handleOpenChange).toHaveBeenCalledWith(true, expect.anything());
-        });
-        setOpen(true);
-        flush();
-        setOpen(false);
-        flush();
-        await waitFor(expectPopupClosed);
-        handleOpenChange.mockClear();
-
-        actionsRef.current!.close();
-        flush();
-
-        expect(handleOpenChange).not.toHaveBeenCalled();
-        expect(getTrigger()).not.toHaveAttribute('data-popup-open');
-      });
-
-      it('is called when the `close` action is called while open', async () => {
-        const handleOpenChange = vi.fn();
-        const actionsRef: { current: PreviewCard.Root.Actions | null } = { current: null };
-        render(() => (
-          <ConformanceCard
-            root={{ actionsRef, defaultOpen: true, onOpenChange: handleOpenChange }}
-          />
-        ));
-        expect(getPopup()).not.toBe(null);
-
-        actionsRef.current!.close();
-        flush();
-
-        expect(handleOpenChange).toHaveBeenCalledTimes(1);
-        expect(handleOpenChange).toHaveBeenNthCalledWith(
-          1,
-          false,
-          expect.objectContaining({ reason: REASONS.imperativeAction }),
-        );
-        await waitFor(expectPopupClosed);
-      });
-
-      it('cancels a pending hover open when the `close` action is called', async () => {
-        const handleOpenChange = vi.fn();
-        const actionsRef: { current: PreviewCard.Root.Actions | null } = { current: null };
-        render(() => (
-          <ConformanceCard
-            root={{ actionsRef, onOpenChange: handleOpenChange }}
-            trigger={{ delay: 100 }}
-          />
-        ));
-
-        enterWithMouse(getTrigger());
-        actionsRef.current!.close();
-        await wait(200);
-
-        expect(handleOpenChange).not.toHaveBeenCalled();
-        expect(getPopup()).toBe(null);
-      });
-
-      it('cancels a pending hover open when the `close` action is called while the popup is still mounted', async () => {
-        const handleOpenChange = vi.fn(
-          (nextOpen: boolean, eventDetails: PreviewCard.Root.ChangeEventDetails) => {
-            if (!nextOpen) {
-              eventDetails.preventUnmountOnClose();
-            }
-          },
-        );
-        const actionsRef: { current: PreviewCard.Root.Actions | null } = { current: null };
-        const user = userEvent.setup();
-        render(() => (
-          <ConformanceCard
-            root={{ actionsRef, defaultOpen: true, onOpenChange: handleOpenChange }}
-            trigger={{ delay: 100 }}
-          />
-        ));
-
-        await user.keyboard('[Escape]');
-        await flushMicrotasks();
-        expect(getPopup()).not.toBe(null);
-        expect(getPopup()).not.toHaveAttribute('data-open');
-        handleOpenChange.mockClear();
-
-        enterWithMouse(getTrigger());
-        actionsRef.current!.close();
-        await wait(200);
-
-        expect(handleOpenChange).not.toHaveBeenCalled();
-        expect(getPopup()).not.toHaveAttribute('data-open');
-      });
-
-      it('reopens a popup that is still mounted once the hover delay ends without a `close` action', async () => {
-        const handleOpenChange = vi.fn(
-          (nextOpen: boolean, eventDetails: PreviewCard.Root.ChangeEventDetails) => {
-            if (!nextOpen) {
-              eventDetails.preventUnmountOnClose();
-            }
-          },
-        );
-        const user = userEvent.setup();
-        render(() => (
-          <ConformanceCard
-            root={{ defaultOpen: true, onOpenChange: handleOpenChange }}
-            trigger={{ delay: 100 }}
-          />
-        ));
-
-        await user.keyboard('[Escape]');
-        await flushMicrotasks();
-        expect(getPopup()).not.toBe(null);
-        expect(getPopup()).not.toHaveAttribute('data-open');
-        handleOpenChange.mockClear();
-
-        enterWithMouse(getTrigger());
-        await wait(200);
-
-        expect(handleOpenChange).toHaveBeenCalledWith(true, expect.anything());
-        expect(getPopup()).toHaveAttribute('data-open');
-      });
-
-      it('is not called when the pointer leaves the trigger before the hover delay ends', async () => {
-        const handleOpenChange = vi.fn();
-        render(() => (
-          <ConformanceCard root={{ onOpenChange: handleOpenChange }} trigger={{ delay: 100 }} />
-        ));
-        const trigger = getTrigger();
-
-        enterWithMouse(trigger);
-        fireEvent.mouseLeave(trigger);
-        await wait(200);
-
-        expect(handleOpenChange).not.toHaveBeenCalled();
-        expect(getPopup()).toBe(null);
-      });
-
-      it('opens once the hover delay ends without a `close` action', async () => {
-        const handleOpenChange = vi.fn();
-        render(() => (
-          <ConformanceCard root={{ onOpenChange: handleOpenChange }} trigger={{ delay: 100 }} />
-        ));
-
-        enterWithMouse(getTrigger());
-        await wait(200);
-
-        expect(handleOpenChange).toHaveBeenCalledWith(true, expect.anything());
-        expect(getPopup()).not.toBe(null);
-      });
-
-      it('closes normally after a canceled close that asked to keep the popup mounted', async () => {
-        let closeCount = 0;
-        const handleOpenChange = vi.fn(
-          (nextOpen: boolean, eventDetails: PreviewCard.Root.ChangeEventDetails) => {
-            if (!nextOpen) {
-              closeCount += 1;
-              if (closeCount === 1) {
-                eventDetails.preventUnmountOnClose();
-                eventDetails.cancel();
-              }
-            }
-          },
-        );
-        const handleOpenChangeComplete = vi.fn();
-        const user = userEvent.setup();
-        render(() => (
-          <ConformanceCard
-            root={{
-              defaultOpen: true,
-              onOpenChange: handleOpenChange,
-              onOpenChangeComplete: handleOpenChangeComplete,
-            }}
-          />
-        ));
-
-        await user.keyboard('[Escape]');
-        await flushMicrotasks();
-        expect(getPopup()).not.toBe(null);
-
-        await user.keyboard('[Escape]');
-        await waitFor(() => {
-          expect(closeCount).toBe(2);
-        });
-        await waitFor(expectPopupClosed);
-        await waitFor(() => {
-          expect(handleOpenChangeComplete).toHaveBeenCalledWith(false);
-        });
-      });
-    });
-
-    describe('prop: onOpenChangeComplete without animations', () => {
-      // Solid: there are no commits to count, so this checks that the open completes once the
-      // popup is mounted.
-      it('is called on open in the commit that mounts the popup', async () => {
-        const [open, setOpen] = createSignal(false);
-        let popupMountedOnComplete: boolean | null = null;
-        const onOpenChangeComplete = (nextOpen: boolean) => {
-          if (nextOpen) {
-            popupMountedOnComplete = getPopup() !== null;
-          }
-        };
-        render(() => (
-          <ConformanceCard
-            root={{
-              get open() {
-                return open();
-              },
-              onOpenChangeComplete,
-            }}
-          />
-        ));
-        setOpen(true);
-        flush();
-        await waitFor(() => {
-          expect(popupMountedOnComplete).not.toBe(null);
-        });
-
-        expect(popupMountedOnComplete).toBe(true);
-      });
-    });
-  });
 
   // Ported from `popupDismissConformanceTests({ ...popupConfig, outsidePressEvent: { mouse:
   // 'sloppy', touch: 'sloppy' } })` (test/popupDismissConformanceTests.tsx).

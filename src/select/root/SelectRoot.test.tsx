@@ -1,8 +1,8 @@
 // Port of packages/react/src/select/root/SelectRoot.test.tsx (lines 1-2855: from the start up to
 // and including `prop: actionsRef`; the rest lives in SelectRoot.part2/part3.test.tsx).
 // Dropped:
-// - `conformance` (popupConformanceTests / popupDismissConformanceTests / popupListConformanceTests
-//   suites are not ported).
+// - `conformance` (popupDismissConformanceTests / popupListConformanceTests suites are not ported).
+//   `popupConformanceTests` runs from `test/`, at the top (its header lists what it drops).
 // - `server-side rendering` (renderToString / hydration).
 // - `skipIf(isJSDOM)` browser-only cases: 'opens on the value that onOpenChange sets when reopened
 //   during the exit animation' and the whole `scroll locking` describe (openMethod tracking and
@@ -25,8 +25,31 @@ import { Field } from '../../field';
 import { Form } from '../../form';
 import { REASONS } from '../../internals/reasons';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
 
 describe('<Select.Root />', () => {
+  popupConformanceTests({
+    createComponent: (props) => (
+      <Select.Root {...props.root}>
+        <Select.Trigger {...props.trigger}>
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Portal {...props.portal}>
+          <Select.Positioner>
+            <Select.Popup {...props.popup}>
+              <Select.Item>Item</Select.Item>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    ),
+    render,
+    triggerMouseAction: 'click',
+    expectedPopupRole: 'listbox',
+    modal: true,
+    alwaysMounted: 'only-after-open',
+  });
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

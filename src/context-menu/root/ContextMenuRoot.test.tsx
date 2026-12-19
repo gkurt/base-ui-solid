@@ -4,15 +4,16 @@
 // `vi.useFakeTimers({ shouldAdvanceTime: true })`.
 // Dropped:
 // - `prop: collisionAvoidance` (`skipIf(isJSDOM)`: needs real layout).
-// - `popupConformanceTests` / `popupDismissConformanceTests`: the shared popup conformance suites
-//   are not ported; their open/close/dismiss behaviours are covered by the cases here and in
-//   `ContextMenuTrigger.test.tsx`.
+// - `popupDismissConformanceTests`: the shared popup dismiss suite is not ported; its dismiss
+//   behaviours are covered by the cases here and in `ContextMenuTrigger.test.tsx`.
+// `popupConformanceTests` runs from `test/` (its header lists what it drops).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { ContextMenu } from '..';
 import { DirectionProvider } from '../../direction-provider';
 import { REASONS } from '../../internals/reasons';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -35,6 +36,27 @@ vi.mock('../../base-utils/platform', async () => {
 });
 
 describe('<ContextMenu.Root />', () => {
+  popupConformanceTests({
+    createComponent: (props) => (
+      // The suite never opens it with a press it cancels, the only reason without
+      // `preventUnmountOnClose()`.
+      <ContextMenu.Root {...(props.root as ContextMenu.Root.Props)}>
+        <ContextMenu.Trigger {...props.trigger}>Right-click here</ContextMenu.Trigger>
+        <ContextMenu.Portal {...props.portal}>
+          <ContextMenu.Positioner>
+            <ContextMenu.Popup {...props.popup}>
+              <ContextMenu.Item>Item</ContextMenu.Item>
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+    ),
+    render,
+    triggerMouseAction: 'contextmenu',
+    expectedPopupRole: 'menu',
+    reportsTrigger: false,
+  });
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
