@@ -1,9 +1,11 @@
 // HEADER
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEffect, createMemo, For, omit, onCleanup, onSettled, Show, untrack } from 'solid-js';
+import { action, createEffect, createMemo, For, omit, onCleanup, onSettled, Show, untrack } from 'solid-js';
+import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { cleanup, fireEvent, flush, render, screen, waitFor } from '../../../test/utils';
 import { signal } from '../../base-utils/signal';
+import { useTimeout } from '../../base-utils/useTimeout';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { Combobox, ComboboxSeparatorDataAttributes } from '..';
 import { Autocomplete } from '../../autocomplete';
@@ -24,6 +26,7 @@ import { popupDismissConformanceTests } from '../../../test/popupDismissConforma
 import { popupListConformanceTests } from '../../../test/popupListConformanceTests';
 import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
 import { hiddenInputTypeTests } from '../../../test/hiddenInputTypeTests';
+import { isScrollLocked } from '../../../test/scrollLock';
 
 function ItemsList(props: { testId?: string }) {
   return (
@@ -518,6 +521,46 @@ describe('<Combobox.Root />', () => {
       await waitFor(() => expect(screen.queryByRole('listbox')).toBe(null));
     });
 
+    it('keeps the opt-out when a controlled close is applied in a transition', async () => {
+      const actionsRef = createActionsRef();
+      const onOpenChangeComplete = vi.fn();
+      function App() {
+        const [open, setOpen] = signal(true);
+        // `React.startTransition(() => setOpen(nextOpen))`: a Solid `action` applies the write in
+        // a transition.
+        const setOpenInTransition = action(function* setOpenAction(nextOpen: boolean) {
+          setOpen(nextOpen);
+        });
+        return (
+          <Popup
+            open={open()}
+            actionsRef={actionsRef}
+            onOpenChangeComplete={onOpenChangeComplete}
+            onOpenChange={(nextOpen, details) => {
+              if (!nextOpen) {
+                details.preventUnmountOnClose();
+              }
+              setOpenInTransition(nextOpen);
+            }}
+          />
+        );
+      }
+
+      const user = setupUser();
+      render(() => <App />);
+      await user.click(screen.getByRole('option'));
+      await waitFor(() =>
+        expect(screen.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false'),
+      );
+      expect(screen.queryByRole('listbox')).not.toBe(null);
+      expect(onOpenChangeComplete).not.toHaveBeenCalledWith(false);
+
+      actionsRef.current!.unmount();
+      flush();
+      expect(screen.queryByRole('listbox')).toBe(null);
+      expect(onOpenChangeComplete.mock.calls.filter(([open]) => !open)).toHaveLength(1);
+    });
+
     it('closes through the `close` action so `onOpenChange` can opt out', async () => {
       const actionsRef = createActionsRef();
       const reasons: string[] = [];
@@ -834,6 +877,128 @@ describe('<Combobox.Root />', () => {
       expect(await screen.findByRole('option', { name: 'Banana' })).not.toBe(null);
       expect(screen.queryByRole('option', { name: 'Apple' })).toBe(null);
     });
+
+    it.skipIf(isJSDOM)(
+      'clears a single-select query and restores the selection when reopening during the close animation',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        // Long enough that a slow run still reopens before the close finishes.
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        const user = setupUser();
+        render(() => (
+          <>
+            <style>{style}</style>
+            <Combobox.Root items={['Apple', 'Banana']} defaultValue="Banana">
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <SelectedIndexProbe />
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.Empty>No matches</Combobox.Empty>
+                    <ItemsList />
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+        await user.click(trigger);
+        const input = await screen.findByTestId('input');
+        await user.clear(input);
+        await user.type(input, 'banana');
+        await user.keyboard('{Escape}');
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+        await user.click(trigger);
+
+        await waitFor(() => expect(popup).not.toHaveAttribute('data-ending-style'));
+        expect(screen.getByTestId('selected-index')).toHaveTextContent('1');
+        expect(input).toHaveValue('');
+        expect(screen.getByRole('option', { name: 'Apple' })).not.toBe(null);
+        const bananaItem = screen.getByRole('option', { name: 'Banana' });
+        await waitFor(() => expect(bananaItem).toHaveAttribute('data-highlighted'));
+        await waitFor(() => expect(input).toHaveAttribute('aria-activedescendant', bananaItem.id));
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'preserves a typed query when input reopens single-select during the close animation',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        const user = setupUser();
+        render(() => (
+          <>
+            <style>{style}</style>
+            <Combobox.Root items={['Apple', 'Banana']}>
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.Empty>No matches</Combobox.Empty>
+                    <ItemsList />
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        ));
+
+        await user.click(screen.getByTestId('trigger'));
+        const input = await screen.findByTestId('input');
+        await user.type(input, 'ap');
+        await user.keyboard('{Escape}');
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+        input.focus();
+        await user.type(input, 'b', { skipClick: true });
+
+        await waitFor(() => expect(popup).not.toHaveAttribute('data-ending-style'));
+        expect(input).toHaveValue('apb');
+        expect(screen.getByRole('status')).toHaveTextContent('No matches');
+        expect(screen.queryByRole('option')).toBe(null);
+      },
+    );
   });
 
   it('does not aria-hide the input group when the input is outside the popup', async () => {
@@ -937,6 +1102,60 @@ describe('<Combobox.Root />', () => {
     await waitFor(() => {
       expect(screen.queryByRole('listbox')).toBe(null);
     });
+  });
+
+  it('does not dismiss when pressing portalled content inside the popup but outside the list', async () => {
+    const user = setupUser();
+    render(() => (
+      <Combobox.Root defaultOpen>
+        <Combobox.Trigger>Open</Combobox.Trigger>
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup>
+              <Combobox.Input />
+              <Combobox.List>
+                <Combobox.Item value="apple">Apple</Combobox.Item>
+              </Combobox.List>
+              <Portal mount={document.body}>
+                <div>Portalled content</div>
+              </Portal>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+    ));
+
+    await user.click(screen.getByText('Portalled content'));
+
+    expect(screen.getByRole('listbox')).not.toBe(null);
+  });
+
+  it('does not navigate the list with arrow keys from portalled controls inside the popup', async () => {
+    render(() => (
+      <Combobox.Root defaultOpen>
+        <Combobox.Trigger>Open</Combobox.Trigger>
+        <ActiveIndexProbe />
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup>
+              <Combobox.Input />
+              <Combobox.List>
+                <Combobox.Item value="apple">Apple</Combobox.Item>
+              </Combobox.List>
+              <Portal mount={document.body}>
+                <button type="button">Portalled control</button>
+              </Portal>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+    ));
+
+    const portalledControl = screen.getByRole('button', { name: 'Portalled control' });
+    portalledControl.focus();
+    fireEvent.keyDown(portalledControl, { key: 'ArrowDown' });
+
+    expect(screen.getByTestId('active-index')).toHaveTextContent('null');
   });
 
   it('does not dismiss when pressing content inside a nested popover', async () => {
@@ -1462,6 +1681,669 @@ describe('<Combobox.Root />', () => {
         expect(screen.getByRole('listbox')).not.toBe(null);
       });
 
+      it.skipIf(isJSDOM)(
+        'highlights and scrolls the selected item into view on first open (no items prop)',
+        async ({ onTestFinished }) => {
+          const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+          onTestFinished(() => scrollIntoView.mockRestore());
+
+          const user = setupUser();
+          render(() => (
+            <Combobox.Root defaultValue="banana">
+              <Combobox.Input data-testid="input" />
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup>
+                    <Combobox.List>
+                      <Combobox.Item value="apple">apple</Combobox.Item>
+                      <Combobox.Item value="banana">banana</Combobox.Item>
+                      <Combobox.Item value="cherry">cherry</Combobox.Item>
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          ));
+
+          const input = screen.getByTestId('input');
+          await user.click(input);
+
+          const selectedItem = await screen.findByRole('option', { name: 'banana' });
+          await waitFor(() => {
+            expect(selectedItem).toHaveAttribute('data-highlighted');
+          });
+          await waitFor(() => {
+            expect(input).toHaveAttribute('aria-activedescendant', selectedItem.id);
+          });
+          await waitFor(() => {
+            expect(scrollIntoView.mock.contexts).toEqual([selectedItem]);
+          });
+          expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'highlights and scrolls the selected item into view on mount when inline (items prop)',
+        async ({ onTestFinished }) => {
+          const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+          onTestFinished(() => scrollIntoView.mockRestore());
+
+          render(() => (
+            <Combobox.Root items={['apple', 'banana', 'cherry']} inline open defaultValue="banana">
+              <Combobox.Input data-testid="input" />
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Root>
+          ));
+
+          const input = screen.getByTestId('input');
+          const selectedItem = await screen.findByRole('option', { name: 'banana' });
+
+          await waitFor(() => {
+            expect(selectedItem).toHaveAttribute('data-highlighted');
+          });
+          await waitFor(() => {
+            expect(input).toHaveAttribute('aria-activedescendant', selectedItem.id);
+          });
+          await waitFor(() => {
+            expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+          });
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'does not restore the initial highlight after focus leaves an inline input (items prop)',
+        async () => {
+          function App() {
+            const [value, setValue] = signal<string | null>('banana');
+
+            return (
+              <Combobox.Root
+                items={['apple', 'banana', 'cherry']}
+                inline
+                open
+                value={value()}
+                onValueChange={setValue}
+              >
+                <Combobox.Input data-testid="input" />
+                <button type="button" onClick={() => setValue('cherry')}>
+                  Change value
+                </button>
+                <Combobox.List>
+                  {(item: string) => (
+                    <Combobox.Item value={item}>
+                      {item}
+                    </Combobox.Item>
+                  )}
+                </Combobox.List>
+              </Combobox.Root>
+            );
+          }
+
+          const user = setupUser();
+          render(() => (
+            <App />
+          ));
+          const input = screen.getByTestId('input');
+          const banana = await screen.findByRole('option', { name: 'banana' });
+
+          await waitFor(() => {
+            expect(banana).toHaveAttribute('data-highlighted');
+          });
+
+          await user.click(input);
+          await user.click(screen.getByRole('button', { name: 'Change value' }));
+
+          await waitFor(() => {
+            expect(input).not.toHaveAttribute('aria-activedescendant');
+          });
+          expect(screen.getByRole('option', { name: 'cherry' })).not.toHaveAttribute(
+            'data-highlighted',
+          );
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'does not apply the initial highlight when a selection resolves after blur (items prop)',
+        async ({ onTestFinished }) => {
+          const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+          onTestFinished(() => scrollIntoView.mockRestore());
+
+          function App() {
+            const [value, setValue] = signal<string | null>(null);
+
+            return (
+              <>
+                <Combobox.Root
+                  items={['apple', 'banana', 'cherry']}
+                  inline
+                  open
+                  value={value()}
+                  onValueChange={setValue}
+                >
+                  <Combobox.Input data-testid="input" />
+                  <Combobox.List>
+                    {(item: string) => (
+                      <Combobox.Item value={item}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Root>
+                <button type="button">Blur target</button>
+                <button type="button" onClick={() => setValue('banana')}>
+                  Resolve selection
+                </button>
+              </>
+            );
+          }
+
+          const user = setupUser();
+          render(() => (
+            <App />
+          ));
+          const input = screen.getByTestId('input');
+
+          await user.click(input);
+          await user.click(screen.getByRole('button', { name: 'Blur target' }));
+          await user.click(screen.getByRole('button', { name: 'Resolve selection' }));
+
+          const selectedItem = screen.getByRole('option', { name: 'banana' });
+          expect(selectedItem).not.toHaveAttribute('data-highlighted');
+          expect(input).not.toHaveAttribute('aria-activedescendant');
+          expect(scrollIntoView).not.toHaveBeenCalled();
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'does not snap the highlight to a stale index while filtering an inline list (items prop)',
+        async () => {
+          // The selected item survives filtering but shifts index: `banana` is at unfiltered
+          // index 1, but after typing `b` the visible list is `[banana, blueberry]` so index 1
+          // is `blueberry`. Recomputing the frozen selected index against the unfiltered list
+          // would highlight `blueberry`.
+          const user = setupUser();
+          render(() => (
+            <Combobox.Root
+              items={['apple', 'banana', 'blueberry', 'cherry']}
+              inline
+              open
+              defaultValue="banana"
+            >
+              <Combobox.Input data-testid="input" />
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Root>
+          ));
+
+          const input = screen.getByTestId('input');
+          const banana = await screen.findByRole('option', { name: 'banana' });
+          await waitFor(() => {
+            expect(banana).toHaveAttribute('data-highlighted');
+          });
+
+          await user.click(input);
+          await user.keyboard('b');
+
+          await waitFor(() => {
+            expect(screen.queryByRole('option', { name: 'cherry' })).toBe(null);
+          });
+
+          // Typing without `autoHighlight` clears the highlight; it must not be re-derived from
+          // a stale unfiltered index onto a different item.
+          expect(input).not.toHaveAttribute('aria-activedescendant');
+          expect(screen.getByRole('option', { name: 'blueberry' })).not.toHaveAttribute(
+            'data-highlighted',
+          );
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'does not transfer a stale highlight when clearing an inline list without a selection (items prop)',
+        async () => {
+          const user = setupUser();
+          render(() => (
+            <Combobox.Root items={['apple', 'banana', 'blueberry', 'cherry']} inline open>
+              <Combobox.Input data-testid="input" />
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Root>
+          ));
+
+          const input = screen.getByTestId('input');
+          await user.type(input, 'b');
+          await user.keyboard('{ArrowDown}{ArrowDown}');
+
+          const blueberry = screen.getByRole('option', { name: 'blueberry' });
+          await waitFor(() => {
+            expect(blueberry).toHaveAttribute('data-highlighted');
+          });
+
+          await user.clear(input);
+
+          expect(input).not.toHaveAttribute('aria-activedescendant');
+          expect(screen.getByRole('option', { name: 'banana' })).not.toHaveAttribute(
+            'data-highlighted',
+          );
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'waits for a controlled query clear to commit before restoring the selection (items prop)',
+        async () => {
+          function App() {
+            const [tick, setTick] = signal(0);
+            const forceRender = () => setTick((count) => count + 1);
+            // A React re-render recreates the inline `items` array.
+            const items = () => {
+              tick();
+              return ['apple', 'banana', 'blueberry', 'cherry'];
+            };
+
+            return (
+              <Combobox.Root
+                items={items()}
+                defaultValue="banana"
+                inputValue="b"
+                onInputValueChange={() => {}}
+                defaultOpen
+              >
+                <Combobox.Portal>
+                  <Combobox.Positioner>
+                    <Combobox.Popup>
+                      <Combobox.Input data-testid="input" />
+                      <ClearActiveIndexButton />
+                      <button type="button" onClick={forceRender}>
+                        Rerender
+                      </button>
+                      <Combobox.List>
+                        {(item: string) => (
+                          <Combobox.Item value={item}>
+                            {item}
+                          </Combobox.Item>
+                        )}
+                      </Combobox.List>
+                    </Combobox.Popup>
+                  </Combobox.Positioner>
+                </Combobox.Portal>
+              </Combobox.Root>
+            );
+          }
+
+          const user = setupUser();
+          render(() => (
+            <App />
+          ));
+          const input = screen.getByTestId('input');
+          const banana = await screen.findByRole('option', { name: 'banana' });
+
+          await user.click(screen.getByRole('button', { name: 'Clear highlight' }));
+          expect(input).not.toHaveAttribute('aria-activedescendant');
+          expect(banana).not.toHaveAttribute('data-highlighted');
+
+          await user.clear(input);
+          expect(input).toHaveValue('b');
+          expect(banana).not.toHaveAttribute('data-highlighted');
+
+          await user.click(screen.getByRole('button', { name: 'Rerender' }));
+          expect(input).not.toHaveAttribute('aria-activedescendant');
+          expect(banana).not.toHaveAttribute('data-highlighted');
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'highlights the first selected item on mount and keeps the highlight when toggling in a multiple inline list (items prop)',
+        async () => {
+          const user = setupUser();
+          render(() => (
+            <Combobox.Root
+              items={['apple', 'banana', 'cherry', 'date', 'elderberry']}
+              inline
+              open
+              multiple
+              defaultValue={['apple', 'date']}
+            >
+              <Combobox.Input data-testid="input" />
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Root>
+          ));
+
+          const input = screen.getByTestId('input');
+          const date = await screen.findByRole('option', { name: 'date' });
+          const apple = screen.getByRole('option', { name: 'apple' });
+
+          // Initial highlight follows the first selected value in rendered order.
+          await waitFor(() => {
+            expect(apple).toHaveAttribute('data-highlighted');
+          });
+          await waitFor(() => {
+            expect(input).toHaveAttribute('aria-activedescendant', apple.id);
+          });
+
+          // Deselecting must not jump the highlight (and scroll) to the other selected item.
+          await user.click(date);
+
+          await waitFor(() => {
+            expect(date).toHaveAttribute('aria-selected', 'false');
+          });
+          expect(apple).not.toHaveAttribute('data-highlighted');
+          expect(input).not.toHaveAttribute('aria-activedescendant', apple.id);
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'does not highlight a non-selected item when an initial input value pre-filters the inline list (items prop)',
+        async () => {
+          // The selected value is filtered out by the initial input value, but its unfiltered
+          // index stays in range of the filtered list. Resolving that index against the
+          // unfiltered list would highlight whichever item now occupies that slot.
+          render(() => (
+            <Combobox.Root
+              items={['b0', 'sel', 'b1', 'b2', 'b3']}
+              inline
+              open
+              defaultValue="sel"
+              defaultInputValue="b"
+            >
+              <Combobox.Input data-testid="input" />
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Root>
+          ));
+
+          const input = screen.getByTestId('input');
+          const b1 = await screen.findByRole('option', { name: 'b1' });
+          await waitFor(() => {
+            expect(screen.queryByRole('option', { name: 'sel' })).toBe(null);
+          });
+
+          expect(b1).not.toHaveAttribute('data-highlighted');
+          expect(input).not.toHaveAttribute('aria-activedescendant');
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'does not replace a pointer highlight when the initial selection resolves after mount (items prop)',
+        async ({ onTestFinished }) => {
+          const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+          onTestFinished(() => scrollIntoView.mockRestore());
+
+          const user = setupUser();
+          const { props, setProps } = createProps({ items: ['apple', 'cherry'] });
+          render(() => (
+            <Combobox.Root items={props().items} inline open defaultValue="banana">
+              <Combobox.Input data-testid="input" />
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Root>
+          ));
+
+          const input = screen.getByTestId('input');
+          const apple = await screen.findByRole('option', { name: 'apple' });
+          await user.hover(apple);
+
+          await waitFor(() => {
+            expect(apple).toHaveAttribute('data-highlighted');
+          });
+
+          await setProps({ items: ['apple', 'banana', 'cherry'] });
+          await act(async () => {
+            await new Promise<void>((resolve) => {
+              requestAnimationFrame(() => resolve());
+            });
+          });
+
+          expect(apple).toHaveAttribute('data-highlighted');
+          expect(screen.getByRole('option', { name: 'banana' })).not.toHaveAttribute(
+            'data-highlighted',
+          );
+          expect(input).toHaveAttribute('aria-activedescendant', apple.id);
+          expect(scrollIntoView).not.toHaveBeenCalled();
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'does not restore the initial highlight after pointer navigation is cleared (items prop)',
+        async ({ onTestFinished }) => {
+          const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+          onTestFinished(() => scrollIntoView.mockRestore());
+
+          const user = setupUser();
+          const { props, setProps } = createProps({ items: ['apple', 'cherry'] });
+          render(() => (
+            <Combobox.Root items={props().items} inline open defaultValue="banana">
+              <Combobox.Input data-testid="input" />
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Root>
+          ));
+
+          const input = screen.getByTestId('input');
+          const apple = await screen.findByRole('option', { name: 'apple' });
+          await user.hover(apple);
+
+          await waitFor(() => {
+            expect(apple).toHaveAttribute('data-highlighted');
+          });
+
+          await user.unhover(apple);
+          await waitFor(() => {
+            expect(apple).not.toHaveAttribute('data-highlighted');
+          });
+
+          scrollIntoView.mockClear();
+          await setProps({ items: ['apple', 'banana', 'cherry'] });
+
+          expect(screen.getByRole('option', { name: 'banana' })).not.toHaveAttribute(
+            'data-highlighted',
+          );
+          expect(input).not.toHaveAttribute('aria-activedescendant');
+          expect(scrollIntoView).not.toHaveBeenCalled();
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'emits the selected item index to onItemHighlighted on mount when inline and virtualized (items prop)',
+        async () => {
+          const onItemHighlighted = vi.fn();
+          const items = Array.from({ length: 50 }, (_, index) => `item-${index}`);
+
+          render(() => (
+            <Combobox.Root
+              items={items}
+              inline
+              open
+              virtualized
+              defaultValue="item-30"
+              onItemHighlighted={onItemHighlighted}
+            >
+              <Combobox.Input data-testid="input" />
+              <Combobox.List>
+                {items.map((item, index) => (
+                  <Combobox.Item value={item} index={index}>
+                    {item}
+                  </Combobox.Item>
+                ))}
+              </Combobox.List>
+            </Combobox.Root>
+          ));
+
+          await waitFor(() => {
+            expect(onItemHighlighted).toHaveBeenCalledWith(
+              'item-30',
+              expect.objectContaining({ index: 30 }),
+            );
+          });
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'restores the highlight and scroll to the selected item when the query is cleared',
+        async ({ onTestFinished }) => {
+          const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+          onTestFinished(() => scrollIntoView.mockRestore());
+
+          const user = setupUser();
+          render(() => (
+            <Combobox.Root items={['apple', 'banana', 'cherry']} defaultValue="banana">
+              <Combobox.Trigger data-testid="trigger">
+                <Combobox.Value />
+              </Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup>
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          ));
+
+          await user.click(screen.getByTestId('trigger'));
+          const input = await screen.findByTestId('input');
+
+          // Move the highlight away from the selected item by filtering.
+          await user.type(input, 'cherry');
+          await waitFor(() => {
+            expect(screen.queryByRole('option', { name: 'banana' })).toBe(null);
+          });
+
+          scrollIntoView.mockClear();
+
+          // Clearing the query should restore the highlight to the selected item.
+          await user.clear(input);
+
+          const selectedItem = await screen.findByRole('option', { name: 'banana' });
+          await waitFor(() => {
+            expect(selectedItem).toHaveAttribute('data-highlighted');
+          });
+          await waitFor(() => {
+            expect(input).toHaveAttribute('aria-activedescendant', selectedItem.id);
+          });
+          await waitFor(() => {
+            expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+          });
+        },
+      );
+
+      it.skipIf(isJSDOM)(
+        'restores the selected direct item after its registration index changes',
+        async ({ onTestFinished }) => {
+          const scrollIntoView = vi
+            .spyOn(HTMLElement.prototype, 'scrollIntoView')
+            .mockImplementation(() => {});
+          onTestFinished(() => scrollIntoView.mockRestore());
+
+          const onItemHighlighted = vi.fn();
+
+          function App() {
+            const [query, setQuery] = signal('');
+            const visibleItems = () => (query() ? ['cherry'] : ['apple', 'banana', 'cherry']);
+
+            return (
+              <Combobox.Root
+                onInputValueChange={setQuery}
+                defaultValue="banana"
+                defaultOpen
+                autoHighlight
+                onItemHighlighted={onItemHighlighted}
+              >
+                <Combobox.Portal>
+                  <Combobox.Positioner>
+                    <Combobox.Popup>
+                      <Combobox.Input data-testid="input" />
+                      <Combobox.List>
+                        <For each={visibleItems()}>
+                          {(item) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+                        </For>
+                      </Combobox.List>
+                    </Combobox.Popup>
+                  </Combobox.Positioner>
+                </Combobox.Portal>
+              </Combobox.Root>
+            );
+          }
+
+          const user = setupUser();
+          render(() => (
+            <App />
+          ));
+          const input = screen.getByTestId('input');
+
+          await user.type(input, 'c');
+          const cherry = await screen.findByRole('option', { name: 'cherry' });
+          fireEvent.mouseMove(cherry, { pointerType: 'mouse' });
+          await waitFor(() => expect(cherry).toHaveAttribute('data-highlighted'));
+          await act(async () => new Promise(requestAnimationFrame));
+
+          scrollIntoView.mockClear();
+          onItemHighlighted.mockClear();
+          await user.clear(input);
+
+          const banana = await screen.findByRole('option', { name: 'banana' });
+          await waitFor(() => expect(banana).toHaveAttribute('data-highlighted'));
+          await waitFor(() => expect(input).toHaveAttribute('aria-activedescendant', banana.id));
+          // Interim registrations may scroll transiently before paint; the final scroll
+          // must land on the restored selected item.
+          await waitFor(() => expect(scrollIntoView.mock.contexts.at(-1)).toBe(banana));
+          expect(scrollIntoView.mock.lastCall).toEqual([{ block: 'nearest', inline: 'nearest' }]);
+          expect(onItemHighlighted.mock.lastCall?.[0]).toBe('banana');
+
+          // The restore must never report an item at an index it does not occupy: the
+          // re-mounted items publish their real indices a commit later, so reading the
+          // registry too early pairs the selected item with a stale index.
+          const positions: Record<string, number> = { apple: 0, banana: 1, cherry: 2 };
+          const inconsistent = onItemHighlighted.mock.calls
+            .filter(([item]) => item != null)
+            .filter(([item, details]) => positions[item] !== details.index)
+            .map(([item, details]) => `${item}@${details.index}`);
+          expect(inconsistent).toEqual([]);
+        },
+      );
+
       it('does not navigate kept-mounted items while controlled closed', async () => {
         const user = setupUser();
         render(() => (
@@ -1509,6 +2391,68 @@ describe('<Combobox.Root />', () => {
         await waitFor(() => expect(banana).toHaveAttribute('data-highlighted'));
         expect(input).toHaveAttribute('aria-activedescendant', banana.id);
       });
+
+      it.skipIf(isJSDOM)(
+        'scrolls to programmatic highlights after the filtered list changes',
+        async () => {
+          const items = Array.from(
+            { length: 200 },
+            (_, index) => `item-${String(index).padStart(3, '0')}`,
+          );
+          const user = setupUser();
+          render(() => (
+            <Combobox.Root items={items} defaultValue="item-180" autoHighlight>
+              <Combobox.Trigger data-testid="trigger">
+                <Combobox.Value />
+              </Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup>
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.List data-testid="list" style={{ 'max-height': '100px', overflow: 'auto' }}>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          ));
+
+          await user.click(screen.getByTestId('trigger'));
+          const input = await screen.findByTestId('input');
+          const list = screen.getByTestId('list');
+          list.scrollTop = list.scrollHeight;
+
+          await user.type(input, '9');
+
+          const firstMatch = await screen.findByRole('option', { name: 'item-009' });
+          await waitFor(() => {
+            expect(firstMatch).toHaveAttribute('data-highlighted');
+          });
+          await waitFor(() => {
+            expect(list.scrollTop).toBe(0);
+          });
+
+          list.scrollTop = list.scrollHeight;
+          await user.clear(input);
+
+          const selectedItem = await screen.findByRole('option', { name: 'item-180' });
+          await waitFor(() => {
+            expect(selectedItem).toHaveAttribute('data-highlighted');
+          });
+          await waitFor(() => {
+            const listRect = list.getBoundingClientRect();
+            const selectedRect = selectedItem.getBoundingClientRect();
+            expect(selectedRect.top >= listRect.top && selectedRect.bottom <= listRect.bottom).toBe(
+              true,
+            );
+          });
+        },
+      );
 
       it('restores the selected item instead of the first item when clearing with autoHighlight', async () => {
         const user = setupUser();
@@ -1591,6 +2535,102 @@ describe('<Combobox.Root />', () => {
           );
         });
       });
+
+      it.skipIf(isJSDOM)(
+        'restores the selected item through an externally virtualized list',
+        async () => {
+          const items = Array.from(
+            { length: 100 },
+            (_, index) => `item-${String(index).padStart(3, '0')}`,
+          );
+          const scrollToIndex = vi.fn();
+
+          function VirtualizedItems(props: {
+            windowStart: number;
+            setWindowStart: (next: number) => void;
+          }) {
+            const filteredItems = Combobox.useFilteredItems<string>();
+
+            createEffect(
+              () => filteredItems().length,
+              (length) => {
+                if (length < items.length) {
+                  props.setWindowStart(0);
+                }
+              },
+            );
+
+            return (
+              <For each={filteredItems().slice(props.windowStart, props.windowStart + 10)}>
+                {(item, offset) => (
+                  <Combobox.Item value={item} index={props.windowStart + offset()}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </For>
+            );
+          }
+
+          function App() {
+            const [windowStart, setWindowStart] = signal(80);
+
+            return (
+              <Combobox.Root
+                items={items}
+                defaultValue="item-080"
+                virtualized
+                onItemHighlighted={(item, { index }) => {
+                  if (item) {
+                    scrollToIndex(index);
+                    queueMicrotask(() => setWindowStart(index));
+                  }
+                }}
+              >
+                <Combobox.Trigger data-testid="trigger">
+                  <Combobox.Value />
+                </Combobox.Trigger>
+                <Combobox.Portal>
+                  <Combobox.Positioner>
+                    <Combobox.Popup>
+                      <Combobox.Input data-testid="input" />
+                      <Combobox.List>
+                        <VirtualizedItems
+                          windowStart={windowStart()}
+                          setWindowStart={setWindowStart}
+                        />
+                      </Combobox.List>
+                    </Combobox.Popup>
+                  </Combobox.Positioner>
+                </Combobox.Portal>
+              </Combobox.Root>
+            );
+          }
+
+          const user = setupUser();
+          render(() => (
+            <App />
+          ));
+          await user.click(screen.getByTestId('trigger'));
+          const input = await screen.findByTestId('input');
+
+          await user.type(input, 'item-000');
+          await screen.findByRole('option', { name: 'item-000' });
+          scrollToIndex.mockClear();
+
+          await user.clear(input);
+
+          await waitFor(() => {
+            expect(scrollToIndex).toHaveBeenCalledWith(80);
+          });
+          const selectedItem = await screen.findByRole('option', { name: 'item-080' });
+          await waitFor(() => {
+            expect(selectedItem).toHaveAttribute('data-highlighted');
+          });
+          await waitFor(() => {
+            expect(input).toHaveAttribute('aria-activedescendant', selectedItem.id);
+          });
+        },
+      );
 
       it('consumes a query-clear restore when the selected item is absent', async () => {
         const onItemHighlighted = vi.fn();
@@ -2525,6 +3565,41 @@ describe('<Combobox.Root />', () => {
           );
         });
       });
+
+      it.skipIf(isJSDOM)(
+        'scrolls the first selected item into view when clearing (input inside popup)',
+        async ({ onTestFinished }) => {
+          const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+          onTestFinished(() => scrollIntoView.mockRestore());
+          const items = Array.from({ length: 100 }, (_, index) => `item ${index}`);
+          const user = setupUser();
+          render(() => (
+            <MultiplePopupCombobox items={items} defaultValue={['item 90', 'item 80']} />
+          ));
+
+          await user.click(screen.getByTestId('trigger'));
+          const input = await screen.findByTestId('input');
+          await user.type(input, 'item 0');
+          await waitFor(() => {
+            expect(screen.queryByRole('option', { name: 'item 80' })).toBe(null);
+          });
+
+          scrollIntoView.mockClear();
+          await user.clear(input);
+
+          const selectedItem = await screen.findByRole('option', { name: 'item 80' });
+          await waitFor(() => {
+            expect(selectedItem).toHaveAttribute('data-highlighted');
+          });
+          await waitFor(() => {
+            expect(screen.getByTestId('active-index')).toHaveTextContent('80');
+          });
+          await waitFor(() => {
+            expect(scrollIntoView.mock.contexts).toEqual([selectedItem]);
+          });
+          expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+        },
+      );
 
       it('restores the highlight when clearing with the input outside the popup', async () => {
         const user = setupUser();
@@ -4103,6 +5178,72 @@ describe('<Combobox.Root />', () => {
     expect(hiddenInput).toHaveAttribute('autocomplete', 'country');
   });
 
+  describe.skipIf(isJSDOM)('scroll locking', () => {
+    describe('touch scroll lock', () => {
+      it('applies scroll lock when a touch-opened popup covers the viewport width', async () => {
+        render(() => (
+          <Combobox.Root modal items={['Apple']}>
+            <Combobox.Input />
+            <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+            <Combobox.Portal>
+              <Combobox.Positioner data-testid="positioner" style={{ width: 'calc(100vw - 10px)' }}>
+                <Combobox.Popup>
+                  <Combobox.List>
+                    <Combobox.Item value="Apple">Apple</Combobox.Item>
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+
+        fireEvent.pointerDown(trigger, { pointerType: 'touch' });
+        fireEvent.mouseDown(trigger);
+
+        await screen.findByRole('listbox');
+
+        await waitFor(() => {
+          expect(isScrollLocked(trigger.ownerDocument)).toBe(true);
+        });
+      });
+
+      it('does not apply scroll lock when a touch-opened popup is narrower than the viewport', async () => {
+        render(() => (
+          <Combobox.Root modal items={['Apple']}>
+            <Combobox.Input />
+            <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+            <Combobox.Portal>
+              <Combobox.Positioner data-testid="positioner" style={{ width: '240px' }}>
+                <Combobox.Popup>
+                  <Combobox.List>
+                    <Combobox.Item value="Apple">Apple</Combobox.Item>
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+
+        fireEvent.pointerDown(trigger, { pointerType: 'touch' });
+        fireEvent.mouseDown(trigger);
+
+        await screen.findByRole('listbox');
+
+        await act(async () => {
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => resolve());
+          });
+        });
+
+        expect(isScrollLocked(trigger.ownerDocument)).toBe(false);
+      });
+    });
+  });
+
   it('does not open on programmatic input events', async () => {
     render(() => (
       <Combobox.Root>
@@ -5190,6 +6331,736 @@ describe('<Combobox.Root />', () => {
     });
   });
 
+  describe.skipIf(isJSDOM)('reopening during the close animation', () => {
+    const closeAnimationStyle = `
+      @keyframes combobox-close-test {
+        to {
+          opacity: 0;
+        }
+      }
+
+      .animation-test-popup[data-ending-style] {
+        animation: combobox-close-test 400ms linear;
+      }
+    `;
+
+    it('shows every item when a controlled reopen interrupts a canceled mirrored-selection clear', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      function App() {
+        const [open, setOpen] = signal(false);
+        const [inputValue, setInputValue] = signal('');
+
+        return (
+          <>
+            <style>{closeAnimationStyle}</style>
+            <button type="button" data-testid="open" onClick={() => setOpen(true)}>
+              Open
+            </button>
+            <Combobox.Root
+              items={['apple', 'apricot', 'banana']}
+              open={open()}
+              onOpenChange={setOpen}
+              onValueChange={(value: string | null) => setInputValue(value ?? '')}
+              inputValue={inputValue()}
+              onInputValueChange={(value, eventDetails) => {
+                if (eventDetails.reason === REASONS.inputClear) {
+                  eventDetails.cancel();
+                } else {
+                  setInputValue(value);
+                }
+              }}
+            >
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        );
+      }
+
+      const user = setupUser();
+      render(() => (
+        <App />
+      ));
+
+      await user.click(screen.getByTestId('open'));
+      const input = await screen.findByTestId('input');
+      await user.type(input, 'ap');
+      await user.click(await screen.findByRole('option', { name: 'apple' }));
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      await user.click(screen.getByTestId('open'));
+      await waitFor(() => expect(popup).not.toHaveAttribute('data-ending-style'));
+
+      expect(input).toHaveValue('apple');
+      await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3));
+    });
+
+    it('keeps the typed filter when items change afterwards (input outside popup)', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      function App() {
+        const [items, setItems] = signal(['apple', 'apricot', 'banana']);
+        return (
+          <>
+            <style>{closeAnimationStyle}</style>
+            <button
+              type="button"
+              data-testid="refetch"
+              onClick={() => setItems((prev) => [...prev])}
+            >
+              refetch
+            </button>
+            <Combobox.Root items={items()}>
+              <Combobox.Input data-testid="input" />
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        );
+      }
+
+      const user = setupUser();
+      render(() => (
+        <App />
+      ));
+
+      const input = screen.getByTestId('input');
+      await user.type(input, 'app');
+      await user.keyboard('{Escape}');
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      await user.click(screen.getByTestId('trigger'));
+      await flushMicrotasks();
+
+      expect(input).toHaveValue('app');
+
+      // A new `items` identity must not resync the input to the selected label while the
+      // user's filter is still in it.
+      await user.click(screen.getByTestId('refetch'));
+      await flushMicrotasks();
+
+      expect(input).toHaveValue('app');
+    });
+
+    it('keeps filtering when typing reopens the popup (input outside popup)', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      const user = setupUser();
+      render(() => (
+        <>
+          <style>{closeAnimationStyle}</style>
+          <Combobox.Root items={['apple', 'apricot', 'banana']} defaultValue="apple">
+            <Combobox.Input data-testid="input" />
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                  <Combobox.List>
+                    {(item: string) => (
+                      <Combobox.Item value={item}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        </>
+      ));
+
+      const input = screen.getByTestId('input');
+      expect(input).toHaveValue('apple');
+
+      await user.click(input);
+      await user.keyboard('{Backspace}');
+      await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(1));
+
+      await user.keyboard('{Escape}');
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      // Typing reopens the popup, so the keystroke's own "query changed" flag must survive
+      // the reopen even when it restores the selected label exactly.
+      await user.keyboard('e');
+      await flushMicrotasks();
+
+      expect(input).toHaveValue('apple');
+      await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(1));
+    });
+
+    it('does not re-emit a clear when closing again without typing (multiple, input outside popup)', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      const onInputValueChange = vi.fn();
+
+      const user = setupUser();
+      render(() => (
+        <>
+          <style>{closeAnimationStyle}</style>
+          <Combobox.Root
+            multiple
+            items={['apple', 'apricot', 'banana']}
+            onInputValueChange={onInputValueChange}
+          >
+            <Combobox.Input data-testid="input" />
+            <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                  <Combobox.List>
+                    {(item: string) => (
+                      <Combobox.Item value={item}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        </>
+      ));
+
+      const input = screen.getByTestId('input');
+      await user.type(input, 'app');
+      await user.keyboard('{Escape}');
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      // The close path already cleared the input, so nothing survives the reopen.
+      await user.click(screen.getByTestId('trigger'));
+      await flushMicrotasks();
+
+      expect(input).toHaveValue('');
+
+      onInputValueChange.mockClear();
+
+      await user.keyboard('{Escape}');
+      await flushMicrotasks();
+
+      expect(onInputValueChange).not.toHaveBeenCalled();
+    });
+
+    it('keeps a keystroke typed into an empty input when items refresh synchronously', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      function App() {
+        const [items, setItems] = signal(['apple', 'apricot', 'banana']);
+        return (
+          <>
+            <style>{closeAnimationStyle}</style>
+            <Combobox.Root
+              items={items()}
+              defaultValue="apple"
+              onInputValueChange={() => {
+                setItems((prev) => [...prev]);
+              }}
+            >
+              <Combobox.Input data-testid="input" />
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        );
+      }
+
+      const user = setupUser();
+      render(() => (
+        <App />
+      ));
+
+      const input = screen.getByTestId('input');
+      expect(input).toHaveValue('apple');
+
+      await user.click(input);
+      await user.keyboard('{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}');
+      expect(input).toHaveValue('');
+
+      await user.keyboard('{Escape}');
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      // `ComboboxInput` sets the input value before requesting the open, so the reopen must not
+      // judge survival from the stale empty value and let the `items` sync undo the keystroke.
+      await user.keyboard('a');
+      await flushMicrotasks();
+
+      expect(input).toHaveValue('a');
+    });
+
+    it('releases the frozen query when controlled open reopens the popup', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+      const onInputValueChange = vi.fn();
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      function App() {
+        const [open, setOpen] = signal(false);
+
+        return (
+          <>
+            <style>{closeAnimationStyle}</style>
+            <button type="button" data-testid="reopen" onClick={() => setOpen(true)}>
+              Reopen
+            </button>
+            <Combobox.Root
+              multiple
+              items={['apple', 'apricot', 'banana']}
+              open={open()}
+              onOpenChange={setOpen}
+              onInputValueChange={onInputValueChange}
+            >
+              <Combobox.Input data-testid="input" />
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        );
+      }
+
+      const user = setupUser();
+      render(() => (
+        <App />
+      ));
+      const input = screen.getByTestId('input');
+
+      await user.type(input, 'app');
+      await user.keyboard('{Escape}');
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      await user.click(screen.getByTestId('reopen'));
+
+      await waitFor(() => expect(input).toHaveValue(''));
+      expect(await screen.findByRole('option', { name: 'banana' })).not.toBe(null);
+
+      onInputValueChange.mockClear();
+      await user.keyboard('{Escape}');
+
+      expect(onInputValueChange).not.toHaveBeenCalled();
+    });
+
+    it('unfreezes filtering when a controlled open ignores the close request (multiple, input outside popup)', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root multiple items={['apple', 'apricot', 'banana']} open onOpenChange={() => {}}>
+          <Combobox.Input data-testid="input" />
+          <Combobox.Portal>
+            <Combobox.Positioner>
+              <Combobox.Popup data-testid="popup">
+                <Combobox.List>
+                  {(item: string) => (
+                    <Combobox.Item value={item}>
+                      {item}
+                    </Combobox.Item>
+                  )}
+                </Combobox.List>
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+      await user.type(input, 'ap');
+      await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(2));
+
+      // The close request clears the input and freezes the query for the exit animation,
+      // but the consumer keeps the popup open, so the frozen query must stop filtering.
+      await user.keyboard('{Escape}');
+      await flushMicrotasks();
+
+      expect(input).toHaveValue('');
+      await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(3));
+    });
+
+    it('opens blank when the input only mirrors the selection (single, input inside popup)', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      function App() {
+        const [value, setValue] = signal<string | null>(null);
+        const [inputValue, setInputValue] = signal('');
+        return (
+          <>
+            <style>{closeAnimationStyle}</style>
+            <Combobox.Root
+              items={['apple', 'apricot', 'banana']}
+              value={value()}
+              onValueChange={(next: string | null) => {
+                setValue(next);
+                setInputValue(next ?? '');
+              }}
+              inputValue={inputValue()}
+              onInputValueChange={setInputValue}
+            >
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        );
+      }
+
+      const user = setupUser();
+      render(() => (
+        <App />
+      ));
+
+      await user.click(screen.getByTestId('trigger'));
+      const input = await screen.findByTestId('input');
+      await waitFor(() => expect(input).toHaveFocus());
+
+      await user.type(input, 'ap');
+      await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(2));
+
+      await user.click(screen.getByRole('option', { name: 'apple' }));
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      // A consumer mirroring the selection into the popup input must not leave the reopened
+      // list filtered by it: an interrupted close opens blank, same as a completed one.
+      await user.click(screen.getByTestId('trigger'));
+
+      const inputAfter = await screen.findByTestId('input');
+      await waitFor(() => expect(inputAfter).toHaveValue(''));
+      await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(3));
+    });
+
+    it('keeps an input value set in the same batch as a controlled reopen (input inside popup)', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      const onInputValueChange = vi.fn();
+
+      function App() {
+        const [open, setOpen] = signal(false);
+        const [inputValue, setInputValue] = signal('');
+        return (
+          <>
+            <style>{closeAnimationStyle}</style>
+            <button
+              type="button"
+              data-testid="preset"
+              onClick={() => {
+                setInputValue('banana');
+                setOpen(true);
+              }}
+            >
+              preset
+            </button>
+            <Combobox.Root
+              items={['apple', 'apricot', 'banana']}
+              open={open()}
+              onOpenChange={setOpen}
+              inputValue={inputValue()}
+              onInputValueChange={(value, eventDetails) => {
+                onInputValueChange(value, eventDetails.reason);
+                setInputValue(value);
+              }}
+            >
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        );
+      }
+
+      const user = setupUser();
+      render(() => (
+        <App />
+      ));
+
+      await user.click(screen.getByTestId('trigger'));
+      const input = await screen.findByTestId('input');
+      await waitFor(() => expect(input).toHaveFocus());
+
+      await user.type(input, 'ap');
+      await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(2));
+
+      await user.keyboard('{Escape}');
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      onInputValueChange.mockClear();
+
+      // The consumer's value never fed the frozen query, so the reopen cleanup must not
+      // mistake it for leftover filter text and clear it.
+      await user.click(screen.getByTestId('preset'));
+      await flushMicrotasks();
+
+      const inputAfter = await screen.findByTestId('input');
+      expect(inputAfter).toHaveValue('banana');
+      expect(onInputValueChange).not.toHaveBeenCalledWith('', 'input-clear');
+    });
+
+    it('shows every item when selection reopens the popup', async ({ onTestFinished }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      const user = setupUser();
+      render(() => (
+        <>
+          <style>{closeAnimationStyle}</style>
+          <Combobox.Root items={['apple', 'apricot', 'banana']}>
+            <Combobox.Input data-testid="input" />
+            <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                  <Combobox.List>
+                    {(item: string) => (
+                      <Combobox.Item value={item}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        </>
+      ));
+
+      const input = screen.getByTestId('input');
+      await user.type(input, 'ap');
+      await user.click(screen.getByRole('option', { name: 'apple' }));
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+      await user.click(screen.getByTestId('trigger'));
+
+      expect(input).toHaveValue('apple');
+      await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3));
+    });
+
+    it('highlights the first item when ArrowDown reopens the popup', async ({ onTestFinished }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      const user = setupUser();
+      render(() => (
+        <>
+          <style>{closeAnimationStyle}</style>
+          <Combobox.Root items={['apple', 'banana']} defaultOpen>
+            <Combobox.Input data-testid="input" />
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                  <Combobox.List>
+                    {(item: string) => (
+                      <Combobox.Item value={item}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        </>
+      ));
+
+      const input = screen.getByTestId('input');
+      await user.click(input);
+      await user.keyboard('{Escape}');
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+      expect(input).not.toHaveAttribute('aria-activedescendant');
+
+      await user.keyboard('{ArrowDown}');
+      await waitFor(() => expect(popup).not.toHaveAttribute('data-ending-style'));
+
+      const apple = screen.getByRole('option', { name: 'apple' });
+      await waitFor(() => expect(apple).toHaveAttribute('data-highlighted'));
+      expect(input).toHaveAttribute('aria-activedescendant', apple.id);
+    });
+
+    it('selects the first enabled item after Enter closes and ArrowDown reopens the popup', async ({
+      onTestFinished,
+    }) => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      onTestFinished(() => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      });
+
+      const user = setupUser();
+      render(() => (
+        <>
+          <style>{closeAnimationStyle}</style>
+          <Combobox.Root items={['apple', 'banana', 'cherry']} defaultOpen>
+            <Combobox.Input data-testid="input" />
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                  <Combobox.List>
+                    {(item: string) => (
+                      <Combobox.Item value={item} disabled={item === 'apple'}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        </>
+      ));
+
+      const input = screen.getByTestId('input');
+      await user.click(input);
+      await user.keyboard('{Enter}');
+
+      const popup = screen.getByTestId('popup');
+      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+      expect(input).not.toHaveAttribute('aria-activedescendant');
+
+      await user.keyboard('{ArrowDown}');
+      await waitFor(() => expect(popup).not.toHaveAttribute('data-ending-style'));
+
+      const banana = screen.getByRole('option', { name: 'banana' });
+      await waitFor(() => expect(banana).toHaveAttribute('data-highlighted'));
+      expect(input).toHaveAttribute('aria-activedescendant', banana.id);
+
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(input).toHaveValue('banana'));
+    });
+  });
+
   it('does not render aria-orientation on the listbox role', async () => {
     render(() => (
       <Combobox.Root defaultOpen>
@@ -6142,6 +8013,150 @@ describe('<Combobox.Root />', () => {
       expect(onInputValueChange.mock.lastCall?.[1].isItemPress).toBe(true);
     });
 
+    it.skipIf(isJSDOM)(
+      'clears the pending filter with the "input-clear" reason when reopening interrupts the close animation',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        const onInputValueChange = vi.fn(
+          (_value, eventDetails: Combobox.Root.ChangeEventDetails) => {
+            if (eventDetails.isItemPress) {
+              eventDetails.cancel();
+            }
+          },
+        );
+
+        const user = setupUser();
+        render(() => (
+          <>
+            <style>{style}</style>
+            <Combobox.Root
+              multiple
+              items={['apple', 'apricot', 'banana']}
+              onInputValueChange={onInputValueChange}
+            >
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+        await user.click(trigger);
+
+        const input = await screen.findByTestId('input');
+        await waitFor(() => expect(input).toHaveFocus());
+
+        await user.type(input, 'app');
+        await user.keyboard('{Escape}');
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+        const callsBeforeReopen = onInputValueChange.mock.calls.length;
+        await user.click(trigger);
+
+        await waitFor(() => expect(screen.getByTestId('input')).toHaveValue(''));
+
+        const cleanupCall = onInputValueChange.mock.calls
+          .slice(callsBeforeReopen)
+          .find((call) => call[0] === '');
+        expect(cleanupCall).not.toBe(undefined);
+        expect(cleanupCall?.[1].reason).toBe(REASONS.inputClear);
+        expect(cleanupCall?.[1].isItemPress).toBe(undefined);
+        // The synthetic placeholder event proves cleanup clears never carry the reopening gesture.
+        expect(cleanupCall?.[1].event.type).toBe('base-ui');
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'releases the frozen query when reopening during the close animation with the input outside the popup',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        const user = setupUser();
+        render(() => (
+          <>
+            <style>{style}</style>
+            <Combobox.Root multiple items={['apple', 'apricot', 'banana']}>
+              <Combobox.Input data-testid="input" />
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        ));
+
+        const input = screen.getByTestId('input');
+        await user.type(input, 'app');
+        await user.keyboard('{Escape}');
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+        await user.click(screen.getByTestId('trigger'));
+
+        await waitFor(() => expect(input).toHaveValue(''));
+        expect(await screen.findByRole('option', { name: 'banana' })).not.toBe(null);
+      },
+    );
+
 
 
     it('does not close popup when filtering with input inside popup in multiple mode', async () => {
@@ -6234,6 +8249,326 @@ describe('<Combobox.Root />', () => {
       expect(selectedOption).toHaveAttribute('aria-selected', 'true');
       await waitFor(() => expect(selectedOption).toHaveAttribute('data-highlighted'));
     });
+
+    it.skipIf(isJSDOM)(
+      'keeps filtered popup content stable while closing with input inside popup',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        const items = ['apple', 'apricot', 'banana'];
+        const user = setupUser();
+        render(() => (
+          <>
+            <style>{style}</style>
+            <Combobox.Root multiple items={items}>
+              <Combobox.Trigger data-testid="trigger">
+                <Combobox.Value />
+              </Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup
+                    data-testid="popup"
+                    class="animation-test-popup"
+                    aria-label="Fruits"
+                  >
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.Empty>No matches</Combobox.Empty>
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+        await user.click(trigger);
+
+        const input = await screen.findByTestId('input');
+        await user.type(input, 'zz');
+
+        await waitFor(() => {
+          expect(screen.getByRole('status')).toHaveTextContent('No matches');
+        });
+        expect(screen.queryByText('apple')).toBe(null);
+
+        await user.keyboard('{Escape}');
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => {
+          expect(popup).toHaveAttribute('data-ending-style');
+        });
+
+        expect(screen.getByRole('status')).toHaveTextContent('No matches');
+        expect(screen.queryByText('apple')).toBe(null);
+
+        // The close animation is long so a slow run can't finish it before the checks above.
+        popup.getAnimations().forEach((animation) => animation.finish());
+        await waitFor(() => {
+          expect(screen.queryByTestId('popup')).toBe(null);
+        });
+
+        await user.click(trigger);
+
+        const reopenedInput = await screen.findByTestId('input');
+        expect(reopenedInput).toHaveValue('');
+        expect(screen.getByText('apple')).not.toBe(null);
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'keeps filtered popup content stable when input changes during the close animation',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        const user = setupUser();
+        render(() => (
+          <>
+            <style>{style}</style>
+            <Combobox.Root multiple items={['apple', 'apricot', 'banana']}>
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        ));
+
+        await user.click(screen.getByTestId('trigger'));
+        const input = await screen.findByTestId('input');
+        await user.type(input, 'ap');
+        await user.keyboard('{Escape}');
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+        await user.clear(input);
+
+        expect(screen.getByText('apple')).not.toBe(null);
+        expect(screen.getByText('apricot')).not.toBe(null);
+        expect(screen.queryByText('banana')).toBe(null);
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'clears the deferred popup input when reopening during close animation',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        const items = ['apple', 'apricot', 'banana'];
+        const user = setupUser();
+        render(() => (
+          <>
+            <style>{style}</style>
+            <Combobox.Root multiple items={items}>
+              <Combobox.Trigger data-testid="trigger">
+                <Combobox.Value />
+              </Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup
+                    data-testid="popup"
+                    class="animation-test-popup"
+                    aria-label="Fruits"
+                  >
+                    <Combobox.Input data-testid="input" />
+                    <Combobox.Empty>No matches</Combobox.Empty>
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+        await user.click(trigger);
+
+        const input = await screen.findByTestId('input');
+        await user.type(input, 'zz');
+
+        await waitFor(() => {
+          expect(screen.getByRole('status')).toHaveTextContent('No matches');
+        });
+
+        await user.keyboard('{Escape}');
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => {
+          expect(popup).toHaveAttribute('data-ending-style');
+        });
+
+        await user.click(trigger);
+
+        await waitFor(() => {
+          expect(popup).not.toHaveAttribute('data-ending-style');
+        });
+
+        expect(screen.getByTestId('input')).toHaveValue('');
+        expect(screen.getByText('apple')).not.toBe(null);
+        expect(screen.getByText('banana')).not.toBe(null);
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'does not emit another clear when controlled input is already empty on interrupted close',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        const onInputValueChange = vi.fn();
+
+        function Test() {
+          const [inputValue, setInputValue] = signal('');
+          return (
+            <>
+              <style>{style}</style>
+              <Combobox.Root
+                multiple
+                items={['apple', 'banana']}
+                inputValue={inputValue()}
+                onInputValueChange={(value) => {
+                  onInputValueChange(value);
+                  setInputValue(value);
+                }}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    setInputValue('');
+                  }
+                }}
+              >
+                <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+                <Combobox.Portal>
+                  <Combobox.Positioner>
+                    <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                      <Combobox.Input data-testid="input" />
+                      <Combobox.List>
+                        {(item: string) => (
+                          <Combobox.Item value={item}>
+                            {item}
+                          </Combobox.Item>
+                        )}
+                      </Combobox.List>
+                    </Combobox.Popup>
+                  </Combobox.Positioner>
+                </Combobox.Portal>
+              </Combobox.Root>
+            </>
+          );
+        }
+
+        const user = setupUser();
+        render(() => (
+          <Test />
+        ));
+        const trigger = screen.getByTestId('trigger');
+        await user.click(trigger);
+        await user.type(await screen.findByTestId('input'), 'zz');
+        await user.keyboard('{Escape}');
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => {
+          expect(popup).toHaveAttribute('data-ending-style');
+        });
+        expect(screen.getByTestId('input')).toHaveValue('');
+
+        const callsBeforeReopen = onInputValueChange.mock.calls.length;
+
+        await user.click(trigger);
+
+        await waitFor(() => {
+          expect(popup).not.toHaveAttribute('data-ending-style');
+        });
+        expect(screen.getByTestId('input')).toHaveValue('');
+        expect(onInputValueChange).toHaveBeenCalledTimes(callsBeforeReopen);
+      },
+    );
 
 
 
@@ -7056,6 +9391,369 @@ describe('<Combobox.Root />', () => {
     });
   });
 
+  describe('scroll reset on input value change', () => {
+    const manyItems = Array.from({ length: 50 }, (_, index) => `item-${index}`);
+
+    it.skipIf(isJSDOM)(
+      'resets the list scroll position to the top when the query changes',
+      async () => {
+        const filteringItems = Array.from({ length: 50 }, (_, index) =>
+          index < 25 ? `alpha-${index}` : `beta-${index - 25}`,
+        );
+
+        const user = setupUser();
+        render(() => (
+          <Combobox.Root items={filteringItems}>
+            <Combobox.Input data-testid="input" />
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup>
+                  <Combobox.List style={{ 'max-height': '100px', 'overflow-y': 'auto' }}>
+                    {(item: string) => (
+                      <Combobox.Item value={item}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        ));
+
+        const input = screen.getByTestId('input');
+        await user.click(input);
+
+        const list = screen.getByRole('listbox');
+        list.scrollTop = 40;
+        expect(list.scrollTop).toBeGreaterThan(0);
+
+        // Remove the current first item while keeping enough matches for the list to scroll.
+        await user.type(input, 'b');
+
+        await waitFor(() => {
+          expect(list.scrollTop).toBe(0);
+        });
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'resets manually filtered children without deferring the reset until hover',
+      async () => {
+        const filteringItems = Array.from({ length: 50 }, (_, index) =>
+          index < 25 ? `alpha-${index}` : `beta-${index - 25}`,
+        );
+
+        function ManuallyFilteredCombobox() {
+          const [inputValue, setInputValue] = signal('');
+          const visibleItems = () =>
+            filteringItems.filter((item) => item.startsWith(inputValue()));
+
+          return (
+            <Combobox.Root inputValue={inputValue()} onInputValueChange={setInputValue}>
+              <Combobox.Input data-testid="input" />
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup>
+                    <Combobox.List style={{ 'max-height': '100px', 'overflow-y': 'auto' }}>
+                      <For each={visibleItems()}>
+                        {(item) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+                      </For>
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          );
+        }
+
+        const user = setupUser();
+        render(() => (
+          <ManuallyFilteredCombobox />
+        ));
+        const input = screen.getByTestId('input');
+        await user.click(input);
+
+        const list = screen.getByRole('listbox');
+        list.scrollTop = 40;
+        expect(list.scrollTop).toBeGreaterThan(0);
+
+        await user.type(input, 'b');
+
+        await waitFor(() => {
+          expect(list.scrollTop).toBe(0);
+        });
+
+        // A later highlight must not consume a typed-input reset that should already be cleared.
+        list.scrollTop = 40;
+        const visibleOption = screen.getByRole('option', { name: 'beta-5' });
+        fireEvent.mouseMove(visibleOption, { pointerType: 'mouse' });
+        await waitFor(() => {
+          expect(visibleOption).toHaveAttribute('data-highlighted');
+        });
+        expect(list.scrollTop).toBe(40);
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'resets the scroll position of a scrollable wrapper around the list',
+      async () => {
+        const user = setupUser();
+        render(() => (
+          <Combobox.Root items={manyItems}>
+            <Combobox.Input data-testid="input" />
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup>
+                  <div data-testid="viewport" style={{ 'max-height': '100px', 'overflow-y': 'auto' }}>
+                    <Combobox.List style={{ 'overflow-y': 'auto' }}>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </div>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        ));
+
+        const input = screen.getByTestId('input');
+        await user.click(input);
+
+        const viewport = screen.getByTestId('viewport');
+        viewport.scrollTop = 40;
+        expect(viewport.scrollTop).toBeGreaterThan(0);
+
+        await user.type(input, 'item-1');
+
+        await waitFor(() => {
+          expect(viewport.scrollTop).toBe(0);
+        });
+      },
+    );
+
+    it.skipIf(isJSDOM)('skips clipping ancestors when finding the scroll container', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root items={manyItems}>
+          <Combobox.Input data-testid="input" />
+          <Combobox.Portal>
+            <Combobox.Positioner>
+              <Combobox.Popup>
+                <div data-testid="viewport" style={{ height: '100px', 'overflow-y': 'auto' }}>
+                  <div style={{ 'overflow-y': 'clip' }}>
+                    <Combobox.List>
+                      {(item: string) => (
+                        <Combobox.Item value={item}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </div>
+                </div>
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+      await user.click(input);
+
+      const viewport = screen.getByTestId('viewport');
+      viewport.scrollTop = 40;
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+
+      await user.type(input, 'item-1');
+
+      await waitFor(() => {
+        expect(viewport.scrollTop).toBe(0);
+      });
+    });
+
+    it.skipIf(isJSDOM)(
+      'keeps the auto-highlighted first item in view after the query changes',
+      async () => {
+        const user = setupUser();
+        render(() => (
+          <Combobox.Root items={manyItems} autoHighlight>
+            <Combobox.Input data-testid="input" />
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup>
+                  <Combobox.List style={{ 'max-height': '100px', 'overflow-y': 'auto' }}>
+                    {(item: string) => (
+                      <Combobox.Item value={item}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        ));
+
+        const input = screen.getByTestId('input');
+        await user.click(input);
+
+        const list = screen.getByRole('listbox');
+        list.scrollTop = 40;
+
+        await user.type(input, 'item-1');
+
+        await waitFor(() => {
+          expect(list.scrollTop).toBe(0);
+        });
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'resets the scroll container when filtering reorders retained items',
+      async () => {
+        const items = Array.from({ length: 10 }, (_, index) => `item-${index}`);
+
+        function ReorderingCombobox() {
+          const [inputValue, setInputValue] = signal('');
+          const filteredItems = () => (inputValue() === '' ? items : [...items].reverse());
+
+          return (
+            <Combobox.Root
+              filteredItems={filteredItems()}
+              inputValue={inputValue()}
+              onInputValueChange={setInputValue}
+            >
+              <Combobox.Input data-testid="input" />
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup>
+                    <Combobox.List style={{ 'max-height': '60px', 'overflow-y': 'auto' }}>
+                      {(item: string) => (
+                        <Combobox.Item value={item} style={{ height: '24px' }}>
+                          {item}
+                        </Combobox.Item>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          );
+        }
+
+        const user = setupUser();
+        render(() => (
+          <ReorderingCombobox />
+        ));
+        const input = screen.getByTestId('input');
+        await user.click(input);
+
+        const list = screen.getByRole('listbox');
+        list.scrollTop = 40;
+        expect(list.scrollTop).toBeGreaterThan(0);
+
+        await user.type(input, 'x');
+
+        await waitFor(() => {
+          expect(screen.getAllByRole('option')[0]).toHaveTextContent('item-9');
+        });
+        await waitFor(() => {
+          expect(list.scrollTop).toBe(0);
+        });
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'resets only the nearest scrollable wrapper when composed in a scrollable dialog',
+      async () => {
+        const user = setupUser();
+        render(() => (
+          <Combobox.Root items={manyItems} inline open>
+            <div
+              role="dialog"
+              data-testid="dialog"
+              style={{ height: '80px', 'overflow-y': 'auto', 'overflow-anchor': 'none' }}
+            >
+              <div style={{ height: '100px' }} />
+              <Combobox.Input data-testid="input" />
+              <div data-testid="viewport" style={{ height: '100px', 'overflow-y': 'auto' }}>
+                <Combobox.List>
+                  {(item: string) => (
+                    <Combobox.Item value={item}>
+                      {item}
+                    </Combobox.Item>
+                  )}
+                </Combobox.List>
+              </div>
+            </div>
+          </Combobox.Root>
+        ));
+
+        const input = screen.getByTestId('input');
+        const dialog = screen.getByTestId('dialog');
+        const viewport = screen.getByTestId('viewport');
+        await user.click(input);
+        dialog.scrollTop = 150;
+        viewport.scrollTop = 40;
+        const dialogScrollTop = dialog.scrollTop;
+        expect(dialog.scrollTop).toBeGreaterThan(0);
+        expect(viewport.scrollTop).toBeGreaterThan(0);
+
+        await user.keyboard('item-1');
+
+        await waitFor(() => {
+          expect(viewport.scrollTop).toBe(0);
+        });
+        expect(dialog.scrollTop).toBe(dialogScrollTop);
+      },
+    );
+
+    it.skipIf(isJSDOM)('does not reset a surrounding dialog', async () => {
+      const [dialogElement, setDialogElement] = signal<HTMLDivElement | null>(null);
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root items={manyItems} open>
+          <div
+            ref={setDialogElement}
+            role="dialog"
+            data-testid="dialog"
+            style={{ height: '80px', 'overflow-y': 'auto', 'overflow-anchor': 'none' }}
+          >
+            <div style={{ height: '100px' }} />
+            <Combobox.Input data-testid="input" />
+            <Combobox.Portal container={dialogElement()}>
+              <Combobox.Positioner>
+                <Combobox.Popup>
+                  <Combobox.List>
+                    {(item: string) => (
+                      <Combobox.Item value={item}>
+                        {item}
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </div>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+      const dialog = screen.getByTestId('dialog');
+      await user.click(input);
+      dialog.scrollTop = dialog.scrollHeight;
+      const dialogScrollTop = dialog.scrollTop;
+      expect(dialogScrollTop).toBeGreaterThan(0);
+
+      await user.keyboard('item-1');
+
+      expect(dialog.scrollTop).toBe(dialogScrollTop);
+    });
+  });
+
 
   describe('prop: autoHighlight', () => {
     it('keeps the first highlight when typing opens a kept-mounted list', async () => {
@@ -7100,9 +9798,10 @@ describe('<Combobox.Root />', () => {
         props: Omit<Combobox.Root.Props<string>, 'items'> & {
           items?: string[];
           dataProp?: 'items' | 'filteredItems';
+          popupRef?: (element: HTMLDivElement) => void;
         },
       ) {
-        const other = omit(props, 'items', 'dataProp');
+        const other = omit(props, 'items', 'dataProp', 'popupRef');
         const items = () => props.items ?? [];
         const itemsProp = () => ((props.dataProp ?? 'items') === 'items' ? items() : undefined);
         const filteredItemsProp = () =>
@@ -7119,7 +9818,7 @@ describe('<Combobox.Root />', () => {
             <Combobox.Trigger data-testid="trigger" />
             <Combobox.Portal>
               <Combobox.Positioner>
-                <Combobox.Popup>
+                <Combobox.Popup ref={props.popupRef}>
                   <Combobox.Empty>No matches</Combobox.Empty>
                   <Combobox.List>
                     {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
@@ -7335,6 +10034,34 @@ describe('<Combobox.Root />', () => {
         await user.keyboard('{Enter}');
         expect(onValueChange).not.toHaveBeenCalled();
       });
+
+      it.skipIf(isJSDOM)(
+        'discards the request when a controlled close is interrupted',
+        async () => {
+          let popup: HTMLDivElement | null = null;
+          const user = setupUser();
+          const setProps = renderAsync({
+            open: true,
+            popupRef: (element: HTMLDivElement) => {
+              popup = element;
+            },
+          });
+          const input = screen.getByRole('combobox');
+          await user.type(input, '32');
+          const animation = popup!.animate({ opacity: [1, 0] }, { duration: 10000 });
+
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+          try {
+            await setProps({ open: false, items: ['32'] });
+            await setProps({ open: true, items: ['32'] });
+            expect(input).toHaveValue('32');
+            expect(screen.getByRole('option')).not.toHaveAttribute('data-highlighted');
+          } finally {
+            globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+            animation.cancel();
+          }
+        },
+      );
 
       it('does not reset keyboard navigation when candidates change', async () => {
         const user = setupUser();
@@ -8636,6 +11363,78 @@ describe('<Combobox.Root />', () => {
       });
       expect(screen.queryByRole('option', { name: 'Apple' })).toBe(null);
     });
+
+    it.skipIf(isJSDOM)(
+      'keeps filtered content stable when a controlled close is deferred',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes combobox-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: combobox-close-test 10s linear;
+          }
+        `;
+
+        function Test() {
+          const [open, setOpen] = signal(true);
+          const closeTimeout = useTimeout();
+
+          return (
+            <>
+              <style>{style}</style>
+              <Combobox.Root
+                items={['Apple', 'Apricot', 'Banana']}
+                open={open()}
+                onOpenChange={(nextOpen) => {
+                  if (!nextOpen) {
+                    closeTimeout.start(50, () => setOpen(false));
+                  }
+                }}
+              >
+                <Combobox.Input data-testid="input" />
+                <Combobox.Portal>
+                  <Combobox.Positioner>
+                    <Combobox.Popup data-testid="popup" class="animation-test-popup">
+                      <Combobox.List>
+                        {(item: string) => (
+                          <Combobox.Item value={item}>
+                            {item}
+                          </Combobox.Item>
+                        )}
+                      </Combobox.List>
+                    </Combobox.Popup>
+                  </Combobox.Positioner>
+                </Combobox.Portal>
+              </Combobox.Root>
+            </>
+          );
+        }
+
+        const user = setupUser();
+        render(() => (
+          <Test />
+        ));
+        await user.type(screen.getByTestId('input'), 'ap');
+        await user.click(screen.getByRole('option', { name: 'Apple' }));
+
+        const popup = screen.getByTestId('popup');
+        await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
+
+        expect(screen.getByTestId('input')).toHaveValue('Apple');
+        expect(screen.getByRole('option', { name: 'Apple' })).not.toBe(null);
+        expect(screen.getByRole('option', { name: 'Apricot' })).not.toBe(null);
+      },
+    );
 
   });
 
