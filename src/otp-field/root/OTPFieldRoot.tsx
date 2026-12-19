@@ -117,6 +117,7 @@ export function OTPFieldRoot(componentProps: OTPFieldRoot.Props): JSX.Element {
   const pendingCompleteValueRef: {
     current: { value: string; eventDetails: OTPFieldRoot.CompleteEventDetails } | null;
   } = { current: null };
+  const [inputCount, setInputCount] = signal(0);
   const firstInputRef = {
     get current() {
       return inputRefs.current[0] ?? null;
@@ -132,7 +133,10 @@ export function OTPFieldRoot(componentProps: OTPFieldRoot.Props): JSX.Element {
     () => componentProps['aria-labelledby'],
     () => labelableContext.labelId,
     firstInputRef,
-    () => true,
+    // Solid: upstream passes `true` and relies on the fallback effect running after every commit,
+    // which finds the first slot once the list has registered it. The effect here only re-runs
+    // when its inputs change, so the fallback waits for the slots to register.
+    () => inputCount() > 0,
     id,
   );
   const inputAriaLabelledBy = () =>
@@ -162,7 +166,6 @@ export function OTPFieldRoot(componentProps: OTPFieldRoot.Props): JSX.Element {
   };
   const filled = () => value() !== '';
 
-  const [inputCount, setInputCount] = signal(0);
   const [focusedIndex, setFocusedIndex] = signal(
     untrack(() => Math.min(value().length, length() - 1)),
   );
@@ -272,10 +275,21 @@ export function OTPFieldRoot(componentProps: OTPFieldRoot.Props): JSX.Element {
       focusedElement &&
       inputRefs.current.indexOf(focusedElement as HTMLInputElement) > currentValue.length
     ) {
-      focusInput(currentValue.length);
-      // Slots may not have their updated indexes yet when leading slots unmount, so sync the
-      // tab stop with the redirect target directly.
-      setFocusedIndex(currentValue.length);
+      const redirectFocus = () => {
+        focusInput(currentValue.length);
+        // Slots may not have their updated indexes yet when leading slots unmount, so sync the
+        // tab stop with the redirect target directly.
+        setFocusedIndex(currentValue.length);
+      };
+
+      // Solid: upstream's `<CompositeList>` layout effect (a child's) refreshes `inputRefs` before
+      // this one runs. Solid runs effects in creation order, so when slots just unmounted the list
+      // still holds them; the redirect then waits for the list to flush.
+      if (inputRefs.current.some((element) => element != null && !element.isConnected)) {
+        queueMicrotask(redirectFocus);
+      } else {
+        redirectFocus();
+      }
     }
 
     const pendingCompleteValue = pendingCompleteValueRef.current;

@@ -1,0 +1,918 @@
+// Port of packages/react/src/otp-field/input/OTPFieldInput.test.tsx
+// Solid: `fireEvent.change` on a slot becomes a `value` write plus `fireEvent.input` (Solid binds
+// native `input` events), `rerender`/`setProps` become `renderWithProps`, and `act(() => focus())`
+// becomes a focus followed by a flush.
+// Dropped:
+// - describeConformance (no shared harness): a few direct checks replace it.
+// - "allows a composed focus handler to prevent internal focus state" and "allows a composed blur
+//   handler to preserve internal focus state": native focus/blur events can't be canceled, so
+//   `preventDefault()` in them leaves `defaultPrevented` false (React's synthetic events allow it).
+// - The `SafeReact.captureOwnerStack` spies (no owner stacks in Solid).
+import { describe, expect, it, vi } from 'vitest';
+import type { JSX } from '@solidjs/web';
+import { fireEvent, flush, screen } from 'test-utils';
+import { render, renderWithProps, pasteText } from '../../number-field/test-utils';
+import { OTPField } from '..';
+import { Field } from '../../field';
+import { DirectionProvider } from '../../direction-provider';
+import { REASONS } from '../../internals/reasons';
+
+describe('<OTPField.Input />', () => {
+  const OTP_LENGTH = 6;
+  const modifierKeys = [
+    ['Ctrl', { ctrlKey: true }],
+    ['Cmd', { metaKey: true }],
+  ] as const;
+
+  type OTPFieldTestProps = Omit<OTPField.Root.Props, 'children' | 'length'>;
+
+  function OTPFieldTest(props: OTPFieldTestProps) {
+    return (
+      <OTPField.Root length={OTP_LENGTH} {...props}>
+        {Array.from({ length: OTP_LENGTH }, () => (
+          <OTPField.Input />
+        ))}
+      </OTPField.Root>
+    );
+  }
+
+  function change(input: HTMLInputElement, value: string) {
+    input.value = value;
+    fireEvent.input(input);
+  }
+
+  function focus(input: HTMLElement) {
+    input.focus();
+    flush();
+  }
+
+  describe('conformance', () => {
+    it('renders an input element and forwards the ref', () => {
+      let element: HTMLInputElement | undefined;
+      render(() => (
+        <OTPField.Root length={1}>
+          <OTPField.Input ref={(el: HTMLInputElement) => (element = el)} data-testid="input" />
+        </OTPField.Root>
+      ));
+      expect(screen.getByTestId('input').tagName).toBe('INPUT');
+      expect(element).toBe(screen.getByTestId('input'));
+    });
+
+    it('accepts a class callback with the state', () => {
+      render(() => (
+        <OTPField.Root length={1} defaultValue="1">
+          <OTPField.Input data-testid="input" class={(state) => `slot-${state.index}-${state.value}`} />
+        </OTPField.Root>
+      ));
+      expect(screen.getByTestId('input')).toHaveClass('slot-0-1');
+    });
+
+    it('replaces the element with a render function', () => {
+      render(() => (
+        <OTPField.Root length={1}>
+          <OTPField.Input
+            data-testid="input"
+            render={(props: JSX.HTMLAttributes<HTMLInputElement>) => <input {...props} data-custom="" />}
+          />
+        </OTPField.Root>
+      ));
+      expect(screen.getByTestId('input')).toHaveAttribute('data-custom');
+    });
+  });
+
+  function pasteWithError(target: HTMLElement, error: Error) {
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: {
+        getData() {
+          throw error;
+        },
+      },
+    });
+
+    fireEvent(target, pasteEvent);
+  }
+
+  it('renders one textbox per slot', async () => {
+    render(() => <OTPFieldTest />);
+
+    expect(screen.getAllByRole('textbox')).toHaveLength(6);
+  });
+
+  it('moves focus with arrow keys', async () => {
+    render(() => <OTPFieldTest defaultValue="12" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(inputs[2]);
+
+    fireEvent.keyDown(inputs[2], { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  it('moves focus with arrow keys in RTL', async () => {
+    render(() => (
+      <DirectionProvider direction="rtl">
+        <OTPFieldTest defaultValue="12" />
+      </DirectionProvider>
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(inputs[2]);
+
+    fireEvent.keyDown(inputs[2], { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  it('redirects focus to the first empty slot when a later empty slot is focused', async () => {
+    render(() => <OTPFieldTest defaultValue="12" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[4]);
+
+    expect(document.activeElement).toBe(inputs[2]);
+  });
+
+  it('moves focus to the next slot after typing', async () => {
+    render(() => <OTPFieldTest />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[0]);
+
+    change(inputs[0], '1');
+
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  it('selects the last slot after typing into it for the first time', async () => {
+    render(() => <OTPFieldTest defaultValue="12345" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+    const lastInput = inputs[5];
+
+    focus(lastInput);
+
+    change(lastInput, '6');
+
+    expect(document.activeElement).toBe(lastInput);
+    expect(lastInput.selectionStart).toBe(0);
+    expect(lastInput.selectionEnd).toBe(1);
+  });
+
+  it('keeps focus in place when typing is canceled', async () => {
+    render(() => (
+      <OTPFieldTest
+        onValueChange={(_, eventDetails) => {
+          eventDetails.cancel();
+        }}
+      />
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[0]);
+
+    change(inputs[0], '1');
+
+    expect(inputs.map((input) => input.value)).toEqual(['', '', '', '', '', '']);
+    expect(document.activeElement).toBe(inputs[0]);
+  });
+
+  it('keeps the filled slot selected when typing an invalid character', async () => {
+    render(() => <OTPFieldTest defaultValue="1" />);
+
+    const [firstInput] = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(firstInput);
+
+    change(firstInput, 'a');
+
+    expect(firstInput).toHaveValue('1');
+    expect(document.activeElement).toBe(firstInput);
+    expect(firstInput.selectionStart).toBe(0);
+    expect(firstInput.selectionEnd).toBe(1);
+  });
+
+  it('commits an IME composition once on compositionend instead of per intermediate change', async () => {
+    const onValueChange = vi.fn();
+
+    render(() => <OTPFieldTest validationType="alphanumeric" onValueChange={onValueChange} />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+    const firstInput = inputs[0];
+
+    focus(firstInput);
+
+    fireEvent.compositionStart(firstInput);
+
+    // Safari can surface in-progress IME text through `change` as an accumulating string.
+    change(firstInput, 'd');
+    change(firstInput, 'dd');
+    change(firstInput, 'ddd');
+
+    // No value commits while the composition is active; the text is only buffered for display.
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(inputs.map((input) => input.value)).toEqual(['ddd', '', '', '', '', '']);
+
+    fireEvent.compositionEnd(firstInput, { target: { value: 'ddd' } });
+
+    // The final composed value commits once across three slots, not six.
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith('ddd', expect.anything());
+    expect(inputs.map((input) => input.value)).toEqual(['d', 'd', 'd', '', '', '']);
+    expect(document.activeElement).toBe(inputs[3]);
+  });
+
+  it('reports characters rejected from a committed IME composition', async () => {
+    const onValueChange = vi.fn();
+    const onValueInvalid = vi.fn();
+
+    render(() => <OTPFieldTest onValueChange={onValueChange} onValueInvalid={onValueInvalid} />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+    const firstInput = inputs[0];
+
+    focus(firstInput);
+
+    fireEvent.compositionStart(firstInput);
+    change(firstInput, '1a');
+
+    expect(onValueInvalid).not.toHaveBeenCalled();
+
+    fireEvent.compositionEnd(firstInput, { target: { value: '1a' } });
+
+    expect(onValueInvalid).toHaveBeenCalledTimes(1);
+    expect(onValueInvalid.mock.calls[0]?.[0]).toBe('1a');
+    expect(onValueInvalid.mock.calls[0]?.[1].reason).toBe(REASONS.inputChange);
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith('1', expect.anything());
+    expect(inputs.map((input) => input.value)).toEqual(['1', '', '', '', '', '']);
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  it('ignores keyboard commands while a composition is buffered', async () => {
+    const onValueChange = vi.fn();
+
+    render(() => (
+      <OTPFieldTest
+        validationType="alphanumeric"
+        defaultValue="12"
+        onValueChange={onValueChange}
+      />
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+    const thirdInput = inputs[2];
+
+    focus(thirdInput);
+
+    fireEvent.compositionStart(thirdInput);
+    change(thirdInput, 'a');
+
+    // iOS Safari fires a real `Backspace` keydown while the IME is still composing.
+    fireEvent.keyDown(thirdInput, { key: 'Backspace' });
+
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(thirdInput);
+    expect(inputs.map((input) => input.value)).toEqual(['1', '2', 'a', '', '', '']);
+
+    // The IME deleted its own text, so the composition ends empty and nothing commits.
+    fireEvent.compositionEnd(thirdInput, { target: { value: '' } });
+
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(inputs.map((input) => input.value)).toEqual(['1', '2', '', '', '', '']);
+  });
+
+  it.each([{ prop: 'disabled' as const }, { prop: 'readOnly' as const }])(
+    'does not commit a composition that ends after the field becomes $prop',
+    async ({ prop }) => {
+      const onValueChange = vi.fn();
+
+      const { setProps } = renderWithProps<OTPFieldTestProps>(OTPFieldTest, {
+        validationType: 'alphanumeric',
+        onValueChange,
+      });
+
+      const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+      const firstInput = inputs[0];
+
+      focus(firstInput);
+
+      fireEvent.compositionStart(firstInput);
+      change(firstInput, 'abc');
+
+      setProps({ [prop]: true });
+
+      fireEvent.compositionEnd(firstInput, { target: { value: 'abc' } });
+
+      expect(onValueChange).not.toHaveBeenCalled();
+      expect(inputs.map((input) => input.value)).toEqual(['', '', '', '', '', '']);
+    },
+  );
+
+  it('selects the slot value on mousedown', async () => {
+    render(() => <OTPFieldTest defaultValue="1" />);
+
+    const [firstInput] = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    fireEvent.mouseDown(firstInput);
+
+    expect(firstInput.selectionStart).toBe(0);
+    expect(firstInput.selectionEnd).toBe(1);
+  });
+
+  it('allows a composed mousedown handler to prevent focus', async () => {
+    render(() => (
+      <OTPField.Root length={2}>
+        <OTPField.Input
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+        />
+        <OTPField.Input />
+      </OTPField.Root>
+    ));
+
+    const [firstInput] = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    expect(fireEvent.mouseDown(firstInput)).toBe(false);
+    expect(firstInput).not.toHaveFocus();
+  });
+
+  it('moves focus to the next slot when typing the same character into a filled slot', async () => {
+    const { user } = render(() => <OTPFieldTest defaultValue="12" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    await user.keyboard('2');
+
+    expect(document.activeElement).toBe(inputs[2]);
+  });
+
+  it.each([
+    ['ArrowUp', 0],
+    ['ArrowDown', 4],
+  ] as const)('moves focus to the field boundary with %s', async (key, targetIndex) => {
+    render(() => <OTPFieldTest defaultValue="1234" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    expect(fireEvent.keyDown(inputs[1], { key })).toBe(false);
+    expect(inputs[targetIndex]).toHaveFocus();
+  });
+
+  it('stops propagation when ArrowDown moves focus to the empty end slot', async () => {
+    const onKeyDown = vi.fn();
+
+    render(() => (
+      <div onKeyDown={onKeyDown}>
+        <OTPFieldTest defaultValue="1234" />
+      </div>
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    expect(fireEvent.keyDown(inputs[1], { key: 'ArrowDown' })).toBe(false);
+    expect(onKeyDown).not.toHaveBeenCalled();
+    expect(inputs[4]).toHaveFocus();
+  });
+
+  it('keeps focus on the empty end slot with ArrowDown', async () => {
+    render(() => <OTPFieldTest defaultValue="12" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[2]);
+
+    expect(fireEvent.keyDown(inputs[2], { key: 'ArrowDown' })).toBe(false);
+    expect(inputs[2]).toHaveFocus();
+  });
+
+  it('keeps focus on the final slot with ArrowDown when the value is complete', async () => {
+    render(() => <OTPFieldTest defaultValue="123456" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[5]);
+
+    expect(fireEvent.keyDown(inputs[5], { key: 'ArrowDown' })).toBe(false);
+    expect(inputs[5]).toHaveFocus();
+  });
+
+  it('does not reselect the final slot when typing the same character', async () => {
+    const { user } = render(() => <OTPFieldTest defaultValue="123456" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+    const lastInput = inputs[5];
+
+    focus(lastInput);
+
+    const select = vi.spyOn(lastInput, 'select');
+
+    try {
+      await user.keyboard('6');
+
+      expect(select).not.toHaveBeenCalled();
+      expect(lastInput).toHaveFocus();
+    } finally {
+      select.mockRestore();
+    }
+  });
+
+  it('moves focus to the first slot with Home', async () => {
+    render(() => <OTPFieldTest defaultValue="1234" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[3]);
+
+    fireEvent.keyDown(inputs[3], { key: 'Home' });
+
+    expect(document.activeElement).toBe(inputs[0]);
+  });
+
+  it('moves focus to the empty end slot with End', async () => {
+    render(() => <OTPFieldTest defaultValue="1234" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[0]);
+
+    fireEvent.keyDown(inputs[0], { key: 'End' });
+
+    expect(document.activeElement).toBe(inputs[4]);
+  });
+
+  it.each(modifierKeys)(
+    'moves focus to the field boundaries with %s + arrow keys',
+    async (_, modifierKey) => {
+      render(() => <OTPFieldTest defaultValue="1234" />);
+
+      const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+      focus(inputs[2]);
+
+      fireEvent.keyDown(inputs[2], { key: 'ArrowLeft', ...modifierKey });
+      expect(document.activeElement).toBe(inputs[0]);
+
+      fireEvent.keyDown(inputs[0], { key: 'ArrowRight', ...modifierKey });
+      expect(document.activeElement).toBe(inputs[4]);
+    },
+  );
+
+  it.each(modifierKeys)(
+    'moves focus to the field boundaries with %s + arrow keys in RTL',
+    async (_, modifierKey) => {
+      render(() => (
+        <DirectionProvider direction="rtl">
+          <OTPFieldTest defaultValue="1234" />
+        </DirectionProvider>
+      ));
+
+      const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+      focus(inputs[2]);
+
+      fireEvent.keyDown(inputs[2], { key: 'ArrowLeft', ...modifierKey });
+      expect(document.activeElement).toBe(inputs[4]);
+
+      fireEvent.keyDown(inputs[4], { key: 'ArrowRight', ...modifierKey });
+      expect(document.activeElement).toBe(inputs[0]);
+    },
+  );
+
+  it('keeps arrow and home/end navigation working in readonly mode', async () => {
+    render(() => <OTPFieldTest defaultValue="1234" readOnly />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(inputs[2]);
+
+    fireEvent.keyDown(inputs[2], { key: 'Home' });
+    expect(document.activeElement).toBe(inputs[0]);
+
+    fireEvent.keyDown(inputs[0], { key: 'End' });
+    expect(document.activeElement).toBe(inputs[4]);
+
+    fireEvent.keyDown(inputs[4], { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(inputs[0]);
+
+    fireEvent.keyDown(inputs[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(inputs[4]);
+  });
+
+  it('leaves vertical arrow navigation unhandled in disabled mode', async () => {
+    const onKeyDown = vi.fn();
+
+    render(() => (
+      <div onKeyDown={onKeyDown}>
+        <OTPFieldTest defaultValue="12" disabled />
+      </div>
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    const arrowUpEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'ArrowUp',
+    });
+    const arrowDownEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'ArrowDown',
+    });
+
+    expect(inputs[1].dispatchEvent(arrowUpEvent)).toBe(true);
+    expect(inputs[1].dispatchEvent(arrowDownEvent)).toBe(true);
+    expect(onKeyDown).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks Delete and Backspace from changing the value in readonly mode', async () => {
+    render(() => <OTPFieldTest defaultValue="1234" readOnly />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'Delete' });
+    expect(inputs.map((input) => input.value)).toEqual(['1', '2', '3', '4', '', '']);
+    expect(document.activeElement).toBe(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'Backspace' });
+    expect(inputs.map((input) => input.value)).toEqual(['1', '2', '3', '4', '', '']);
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  it('blocks paste from changing the value in readonly mode', async () => {
+    render(() => <OTPFieldTest defaultValue="1234" readOnly />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    pasteText(inputs[1], '99');
+
+    expect(inputs.map((input) => input.value)).toEqual(['1', '2', '3', '4', '', '']);
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  it('warns in development when clipboard text cannot be read during paste handling', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      render(() => <OTPFieldTest defaultValue="12" />);
+
+      const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+      focus(inputs[1]);
+
+      pasteWithError(inputs[1], new DOMException('Blocked', 'SecurityError'));
+
+      expect(inputs.map((input) => input.value)).toEqual(['1', '2', '', '', '', '']);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0]?.[0]).toContain(
+        'Base UI: <OTPField.Input> could not read clipboard text during paste handling.',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('ignores a paste event when clipboard text is unavailable', async () => {
+    render(() => <OTPFieldTest defaultValue="12" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+
+    expect(inputs[1].dispatchEvent(pasteEvent)).toBe(false);
+    expect(inputs.map((input) => input.value)).toEqual(['1', '2', '', '', '', '']);
+  });
+
+  it('allows tabbing out of the field from the active slot', async () => {
+    const { user } = render(() => (
+      <>
+        <OTPFieldTest />
+        <button type="button">Next</button>
+      </>
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[0]);
+
+    change(inputs[0], '1');
+    expect(document.activeElement).toBe(inputs[1]);
+
+    await user.tab();
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
+  });
+
+  it('deletes the current character and moves focus to the previous slot on backspace', async () => {
+    render(() => <OTPFieldTest defaultValue="1234" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'Backspace' });
+
+    expect(inputs.map((input) => input.value)).toEqual(['1', '3', '4', '', '', '']);
+    expect(document.activeElement).toBe(inputs[0]);
+  });
+
+  it('deletes the previous filled slot when backspacing on an empty non-first slot', async () => {
+    render(() => <OTPFieldTest defaultValue="12" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[2]);
+
+    fireEvent.keyDown(inputs[2], { key: 'Backspace' });
+
+    expect(inputs.map((input) => input.value)).toEqual(['1', '', '', '', '', '']);
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  it.each(modifierKeys)('clears all slots with %s + Backspace', async (_, modifierKey) => {
+    render(() => <OTPFieldTest defaultValue="1234" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[2]);
+
+    fireEvent.keyDown(inputs[2], { key: 'Backspace', ...modifierKey });
+
+    expect(inputs.map((input) => input.value)).toEqual(['', '', '', '', '', '']);
+    expect(document.activeElement).toBe(inputs[0]);
+  });
+
+  it('keeps focus in place when backspace is canceled', async () => {
+    render(() => (
+      <OTPFieldTest
+        defaultValue="1234"
+        onValueChange={(_, eventDetails) => {
+          eventDetails.cancel();
+        }}
+      />
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'Backspace' });
+
+    expect(inputs.map((input) => input.value)).toEqual(['1', '2', '3', '4', '', '']);
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  it('deletes the current character with Delete without moving focus', async () => {
+    render(() => <OTPFieldTest defaultValue="1234" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'Delete' });
+
+    expect(inputs.map((input) => input.value)).toEqual(['1', '3', '4', '', '', '']);
+    expect(document.activeElement).toBe(inputs[1]);
+    expect(inputs[1].selectionStart).toBe(0);
+    expect(inputs[1].selectionEnd).toBe(1);
+  });
+
+  it('selects the previous slot value after backspacing into the first slot', async () => {
+    render(() => <OTPFieldTest defaultValue="12" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[1]);
+
+    fireEvent.keyDown(inputs[1], { key: 'Backspace' });
+
+    expect(document.activeElement).toBe(inputs[0]);
+    expect(inputs[0].selectionStart).toBe(0);
+    expect(inputs[0].selectionEnd).toBe(1);
+  });
+
+  it('keeps focus in place when paste is canceled', async () => {
+    render(() => (
+      <OTPFieldTest
+        onValueChange={(_, eventDetails) => {
+          eventDetails.cancel();
+        }}
+      />
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[0]);
+
+    pasteText(inputs[0], '1234');
+
+    expect(inputs.map((input) => input.value)).toEqual(['', '', '', '', '', '']);
+    expect(document.activeElement).toBe(inputs[0]);
+  });
+
+  it('replaces values from the middle when pasting into a later slot', async () => {
+    render(() => <OTPFieldTest defaultValue="123456" />);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    focus(inputs[2]);
+
+    pasteText(inputs[2], '99');
+
+    expect(inputs.map((input) => input.value)).toEqual(['1', '2', '9', '9', '5', '6']);
+    expect(document.activeElement).toBe(inputs[4]);
+  });
+
+  it('marks each input as complete when all slots are filled', async () => {
+    render(() => <OTPFieldTest defaultValue="123456" />);
+
+    screen.getAllByRole<HTMLInputElement>('textbox').forEach((input) => {
+      expect(input).toHaveAttribute('data-complete', '');
+    });
+  });
+
+  it('adds disabled and readonly state attributes to each slot', async () => {
+    const { setProps } = renderWithProps<OTPFieldTestProps>(OTPFieldTest, { disabled: true } as OTPFieldTestProps);
+
+    screen.getAllByRole<HTMLInputElement>('textbox').forEach((input) => {
+      expect(input).toHaveAttribute('data-disabled', '');
+    });
+
+    setProps({ disabled: undefined, readOnly: true });
+
+    screen.getAllByRole<HTMLInputElement>('textbox').forEach((input) => {
+      expect(input).toHaveAttribute('data-readonly', '');
+    });
+  });
+
+  it('applies the Field label to every slot', async () => {
+    render(() => (
+      <Field.Root>
+        <Field.Label data-testid="label">Verification code</Field.Label>
+        <Field.Description data-testid="description">Enter the code.</Field.Description>
+        <OTPFieldTest />
+      </Field.Root>
+    ));
+
+    const label = screen.getByTestId('label');
+    const description = screen.getByTestId('description');
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    inputs.forEach((input) => {
+      expect(input).toHaveAttribute('aria-labelledby', label.id);
+      expect(input).not.toHaveAttribute('aria-describedby', description.id);
+    });
+  });
+
+  it('applies a native label to every slot', async () => {
+    render(() => (
+      <>
+        <label for="verification-code">Verification code</label>
+        <OTPField.Root id="verification-code" length={OTP_LENGTH}>
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+        </OTPField.Root>
+      </>
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    inputs.forEach((input) => {
+      expect(input).toHaveAccessibleName('Verification code');
+    });
+  });
+
+  it('keeps the shared label on the first slot even if an aria-label is provided', async () => {
+    render(() => (
+      <>
+        <label for="verification-code">Verification code</label>
+        <OTPField.Root id="verification-code" length={OTP_LENGTH}>
+          <OTPField.Input aria-label="Character 1 of 6" />
+          <OTPField.Input aria-label="Character 2 of 6" />
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+        </OTPField.Root>
+      </>
+    ));
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox');
+
+    expect(inputs[0]).toHaveAccessibleName('Verification code');
+    expect(inputs[0]).not.toHaveAttribute('aria-label', 'Character 1 of 6');
+    expect(inputs[1]).toHaveAttribute('aria-label', 'Character 2 of 6');
+  });
+
+  it('warns when aria-label is provided on the first slot without an associated label', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      render(() => (
+        <OTPField.Root length={OTP_LENGTH}>
+          <OTPField.Input aria-label="Character 1 of 6" />
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+          <OTPField.Input />
+        </OTPField.Root>
+      ));
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0]?.[0]).toContain(
+        'Base UI: <OTPField.Input> ignores `aria-label` on the first input.',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('does not warn for a first-slot aria-label when a native label is associated', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      render(() => (
+        <>
+          <label for="verification-code">Verification code</label>
+          <OTPField.Root id="verification-code" length={OTP_LENGTH}>
+            <OTPField.Input aria-label="Character 1 of 6" />
+            <OTPField.Input />
+            <OTPField.Input />
+            <OTPField.Input />
+            <OTPField.Input />
+            <OTPField.Input />
+          </OTPField.Root>
+        </>
+      ));
+
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('does not warn for a first-slot aria-label when Field.Label is associated', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      render(() => (
+        <Field.Root>
+          <Field.Label>Verification code</Field.Label>
+          <OTPField.Root length={OTP_LENGTH}>
+            <OTPField.Input aria-label="Character 1 of 6" />
+            <OTPField.Input />
+            <OTPField.Input />
+            <OTPField.Input />
+            <OTPField.Input />
+            <OTPField.Input />
+          </OTPField.Root>
+        </Field.Root>
+      ));
+
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('throws a descriptive error when rendered outside <OTPField.Root>', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      expect(() => render(() => <OTPField.Input />)).toThrow(
+        'OTPFieldRootContext is missing. OTPField parts must be placed within <OTPField.Root>.',
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+});
