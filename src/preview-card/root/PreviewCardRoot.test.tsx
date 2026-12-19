@@ -3,16 +3,13 @@
 // Solid: rewritten against `test-utils`; `act(...)` + `clock.tick` / `advanceReactClock` become
 // `vi.advanceTimersByTime` + `flush()`, `setProps` becomes signals, and `user-event` drives the
 // keyboard cases. `useRefWithInit(createHandle)` becomes a plain call (components run once).
-// `popupConformanceTests` runs from `test/` (its header lists what it drops).
-// `popupDismissConformanceTests` is ported inline below as the 'Popup dismiss conformance' block,
-// for the behaviours that apply to a hover-opened card in jsdom.
+// `popupConformanceTests` / `popupDismissConformanceTests` run from `test/` (their headers list
+// what they drop).
 // `toBeVisible()` checks wait for positioning: the positioner is transparent until Floating UI's
 // `computePosition` settles, which takes more microtasks than `flushMicrotasks` drains here
 // (upstream's `act` drains them all).
 // Dropped:
 // - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
-// - dismiss conformance cases that need a real browser, IME composition and touch-listener cases
-//   (covered by the shared `useDismiss` tests).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, Show } from 'solid-js';
@@ -22,6 +19,8 @@ import { PreviewCard } from '..';
 import { REASONS } from '../../internals/reasons';
 import { CLOSE_DELAY, OPEN_DELAY } from '../utils/constants';
 import { popupConformanceTests } from '../../../test/popupConformanceTests';
+import type { PopupTestConfig } from '../../../test/popupConformanceTests';
+import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -137,7 +136,7 @@ function hoverOpen(trigger: HTMLElement) {
 }
 
 describe('<PreviewCard.Root />', () => {
-  popupConformanceTests({
+  const popupConfig: PopupTestConfig = {
     createComponent: (props) => (
       <PreviewCard.Root {...props.root}>
         <PreviewCard.Trigger href="#" {...props.trigger}>
@@ -152,6 +151,13 @@ describe('<PreviewCard.Root />', () => {
     ),
     render,
     triggerMouseAction: 'hover',
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
   });
 
   beforeEach(() => {
@@ -208,140 +214,6 @@ describe('<PreviewCard.Root />', () => {
     expect(payloads.at(-1)).toBe('Second');
   });
 
-
-  // Ported from `popupDismissConformanceTests({ ...popupConfig, outsidePressEvent: { mouse:
-  // 'sloppy', touch: 'sloppy' } })` (test/popupDismissConformanceTests.tsx).
-  describe('Popup dismiss conformance', () => {
-    function renderOpen(
-      root: { onOpenChange?: PreviewCard.Root.Props['onOpenChange'] } = {},
-    ) {
-      const onOpenChange = vi.fn<NonNullable<PreviewCard.Root.Props['onOpenChange']>>(
-        (open, eventDetails) => {
-          root.onOpenChange?.(open, eventDetails);
-        },
-      );
-      render(() => (
-        <div>
-          <PreviewCard.Root defaultOpen onOpenChange={onOpenChange}>
-            <PreviewCard.Trigger href="#" data-testid="trigger">
-              Link
-            </PreviewCard.Trigger>
-            <PreviewCard.Portal>
-              <PreviewCard.Positioner>
-                <PreviewCard.Popup data-testid="popup">Content</PreviewCard.Popup>
-              </PreviewCard.Positioner>
-            </PreviewCard.Portal>
-          </PreviewCard.Root>
-          {/* Not focusable, so pressing it doesn't move focus out of the popup. */}
-          <div data-testid="outside" style={{ 'overflow-y': 'auto' }}>
-            Outside
-          </div>
-        </div>
-      ));
-      expect(getPopup()).not.toBe(null);
-      return { onOpenChange };
-    }
-
-    const getPopup = () => screen.queryByTestId('popup');
-    const getOutsideTarget = () => screen.getByTestId('outside');
-    const expectPopupClosed = () => expect(getPopup()).toBe(null);
-
-    const expectClosedWith = (onOpenChange: ReturnType<typeof vi.fn>, reason: string) => {
-      expect(onOpenChange).toHaveBeenCalledTimes(1);
-      expect(onOpenChange).toHaveBeenCalledWith(false, expect.objectContaining({ reason }));
-    };
-
-    const pressEscape = () =>
-      fireEvent.keyDown(document.activeElement ?? document.body, {
-        key: 'Escape',
-      });
-
-    describe('Escape key', () => {
-      it('prevents the default action of the Escape key that closes it', async () => {
-        const { onOpenChange } = renderOpen();
-
-        const notCanceled = pressEscape();
-
-        expect(notCanceled).toBe(false);
-        expectClosedWith(onOpenChange, REASONS.escapeKey);
-        await waitFor(expectPopupClosed);
-      });
-
-      it('passes the Escape keydown to onOpenChange', async () => {
-        const { onOpenChange } = renderOpen();
-        const event = new KeyboardEvent('keydown', {
-          key: 'Escape',
-          bubbles: true,
-          cancelable: true,
-        });
-
-        fireEvent(document.activeElement ?? document.body, event);
-
-        expectClosedWith(onOpenChange, REASONS.escapeKey);
-        expect(onOpenChange.mock.calls[0][1].event).toBe(event);
-      });
-
-      it('keeps the default action of an Escape key whose close is canceled', async () => {
-        const { onOpenChange } = renderOpen({
-          onOpenChange: (open, eventDetails) => eventDetails.cancel(),
-        });
-
-        const notCanceled = pressEscape();
-        await flushMicrotasks();
-
-        expectClosedWith(onOpenChange, REASONS.escapeKey);
-        expect(notCanceled).toBe(true);
-        expect(getPopup()).not.toBe(null);
-      });
-    });
-
-    describe('outside press', () => {
-      function pressMouse(target: Element) {
-        fireEvent.pointerDown(target, { pointerType: 'mouse', button: 0 });
-        fireEvent.mouseDown(target);
-      }
-
-      function clickMouse(target: Element) {
-        pressMouse(target);
-        fireEvent.pointerUp(target, { pointerType: 'mouse' });
-        fireEvent.mouseUp(target);
-        fireEvent.click(target, { detail: 1 });
-      }
-
-      it('closes on an outside click', async () => {
-        const user = userEvent.setup();
-        const { onOpenChange } = renderOpen();
-
-        await user.click(getOutsideTarget());
-        flush();
-
-        expectClosedWith(onOpenChange, REASONS.outsidePress);
-      });
-
-      it('stays open on a click inside the popup', async () => {
-        const { onOpenChange } = renderOpen();
-
-        clickMouse(getPopup()!);
-        await flushMicrotasks();
-
-        expect(onOpenChange).not.toHaveBeenCalled();
-        expect(getPopup()).not.toBe(null);
-      });
-
-      it('closes on an outside press that a listener on its target stops', async () => {
-        const { onOpenChange } = renderOpen();
-        const outside = getOutsideTarget();
-        const stop = (event: Event) => event.stopPropagation();
-        ['pointerdown', 'mousedown', 'click'].forEach((type) => {
-          outside.addEventListener(type, stop);
-        });
-
-        clickMouse(outside);
-
-        expectClosedWith(onOpenChange, REASONS.outsidePress);
-      });
-    });
-  });
 
   describe('data-instant', () => {
     function setupKeepMountedCard() {

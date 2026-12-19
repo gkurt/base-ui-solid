@@ -1,8 +1,8 @@
 // Port of packages/react/src/select/root/SelectRoot.test.tsx (lines 1-2855: from the start up to
 // and including `prop: actionsRef`; the rest lives in SelectRoot.part2/part3.test.tsx).
 // Dropped:
-// - `conformance` (popupDismissConformanceTests / popupListConformanceTests suites are not ported).
-//   `popupConformanceTests` runs from `test/`, at the top (its header lists what it drops).
+// - `conformance` (the popupListConformanceTests suite is not ported). `popupConformanceTests` /
+//   `popupDismissConformanceTests` run from `test/`, at the top (their headers list what they drop).
 // - `server-side rendering` (renderToString / hydration).
 // - `skipIf(isJSDOM)` browser-only cases: 'opens on the value that onOpenChange sets when reopened
 //   during the exit animation' and the whole `scroll locking` describe (openMethod tracking and
@@ -26,9 +26,11 @@ import { Form } from '../../form';
 import { REASONS } from '../../internals/reasons';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
 import { popupConformanceTests } from '../../../test/popupConformanceTests';
+import type { PopupTestConfig } from '../../../test/popupConformanceTests';
+import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
 describe('<Select.Root />', () => {
-  popupConformanceTests({
+  const popupConfig: PopupTestConfig = {
     createComponent: (props) => (
       <Select.Root {...props.root}>
         <Select.Trigger {...props.trigger}>
@@ -48,6 +50,14 @@ describe('<Select.Root />', () => {
     expectedPopupRole: 'listbox',
     modal: true,
     alwaysMounted: 'only-after-open',
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
+    ignoresElementsAddedWhileOpen: true,
   });
 
   beforeEach(() => {

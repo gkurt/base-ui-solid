@@ -6,10 +6,9 @@
 // - the browser-only cases (`skipIf(isJSDOM)`: animations, instant animations, the safe-polygon
 //   `hoverable popup` trips, cursor anchoring after a close, the real-pointer hover-change case, and
 //   'should open when the trigger is focused', which upstream skips in jsdom);
-// - `popupDismissConformanceTests`: the behaviours it covers for a hover popup (Escape and
-//   outside-press dismissal) are covered by the cases below and in the part tests;
-// `popupConformanceTests` runs from `test/` (its header lists what it drops).
 // - `resetBrowserPointer` (a real-browser helper).
+// `popupConformanceTests` / `popupDismissConformanceTests` run from `test/` (their headers list
+// what they drop).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, omit, Show } from 'solid-js';
@@ -20,6 +19,8 @@ import { OPEN_DELAY } from '../utils/constants';
 import { REASONS } from '../../internals/reasons';
 import type { TooltipRoot } from './TooltipRoot';
 import { popupConformanceTests } from '../../../test/popupConformanceTests';
+import type { PopupTestConfig } from '../../../test/popupConformanceTests';
+import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -43,7 +44,7 @@ const clock = {
 };
 
 describe('<Tooltip.Root />', () => {
-  popupConformanceTests({
+  const popupConfig: PopupTestConfig = {
     createComponent: (props) => (
       <Tooltip.Root {...props.root}>
         <Tooltip.Trigger {...props.trigger}>Open menu</Tooltip.Trigger>
@@ -56,6 +57,15 @@ describe('<Tooltip.Root />', () => {
     ),
     render,
     triggerMouseAction: 'hover',
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
+    // Opening a tooltip closes any other open tooltip.
+    opensAlongsideOtherInstances: false,
   });
 
   beforeEach(async () => {
