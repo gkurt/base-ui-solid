@@ -53,6 +53,10 @@ Same as upstream's `packages/`:
 - Attributes use Solid's names: `tabindex`, `for`, `autofocus`; style objects use CSS property names with units.
 - Text inputs fire `onInput` per keystroke (Solid's `onChange` is the native `change` event).
 
+## Browsers
+
+Upstream's CI runs the unit suite in jsdom and Chromium; both are green here. `pnpm test:firefox` and `pnpm test:webkit` fail on the same upstream cases upstream itself fails in those browsers (about 175 in Firefox, 375 in WebKit), mostly because desktop Firefox has no touch events and desktop WebKit can't construct `Touch`.
+
 ## Known issues
 
 Each is commented where it shows, and skipped tests say why in the test file:
@@ -67,6 +71,7 @@ Each is commented where it shows, and skipped tests say why in the test file:
 - Toast `title`/`description` should be strings or other primitives: a DOM node moves into the hidden alert region the viewport renders for high-priority toasts.
 - Solid's delegated events don't reach a portal element that a portal part's `render` returns inside its own `<Portal>` (1 portal-suite case per exhaustive run), and a portal container that an exit animation removes resolves before it is removed, since Solid refs attach during creation (1 case).
 - A `render` function can't expose a React element's props, so upstream cases that read an `id` or `aria-*` off the rendered React element are dropped (listed in each file's header).
+- Firefox: 2 NavigationMenu popup-size cases are flaky. `useTransitionStatus` writes its status in the frame callback (`requestAfterFrame`, so CSS enter transitions run), where React renders that update in a later task; the popup's transient size can then be gone before the test's `waitFor` observes it. Deferring the write to a later task fixes these but breaks a Tooltip viewport transition, so it isn't done.
 - `vite.config.ts` defines `process.env.NODE_ENV` at build time, so upstream's production-mode cases that flip it at runtime are skipped (4 `formatErrorMessage` cases, 1 NavigationMenu context case).
 - Native focus/blur events aren't cancelable, so a handler's `preventDefault()` leaves `defaultPrevented` false where React's synthetic events set it (2 NumberField and 2 OTPField cases).
 - Solid delegates events through `composedPath()`, so a touch whose path is only `window` never reaches the handler (1 Drawer case); a component body runs once, so cases that swap refs or parents on re-render don't apply (3 cases).
