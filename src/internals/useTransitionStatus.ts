@@ -10,19 +10,18 @@ import { AnimationFrame } from '../base-utils/useAnimationFrame';
 
 /**
  * Solid-only: requests `fn` on the next animation frame, as upstream does, and returns a
- * canceller. Upstream calls `setState` from the frame callback; React renders that update in a
- * later scheduler task, after the browser has styled the frame, so an element that mounted with
- * `data-starting-style` is styled with it once and its CSS transition runs. A Solid write lands in
- * the frame callback's own microtask, before the browser styles the frame, so the starting style
- * would never be computed. Reading layout first makes the browser style the mounted element.
+ * canceller. Upstream calls `setState` from the frame callback, and React renders that update in a
+ * later scheduler task. A Solid write would land in the frame callback's own task (its flush is a
+ * microtask), before the browser styles the frame, so an element that mounted with
+ * `data-starting-style` would never be styled with it and its CSS transition wouldn't run; and
+ * effects that read the status would re-run a task earlier than upstream's (Firefox runs React's
+ * render task after timers queued before the frame). So the write moves to a task after the frame.
+ * As with React's queued `setState`, cancelling only cancels the frame: once the frame has run,
+ * the write is already queued and still lands.
  */
 function requestAfterFrame(fn: () => void) {
   const frame = AnimationFrame.request(() => {
-    if (typeof document !== 'undefined') {
-      // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-      document.documentElement.offsetWidth;
-    }
-    fn();
+    setTimeout(fn);
   });
   return () => {
     AnimationFrame.cancel(frame);
@@ -121,13 +120,9 @@ export function useTransitionStatus(
     () => [open(), mounted(), transitionStatus()] as const,
     ([isOpen, isMounted, status]) => {
       if (!isOpen && isMounted && status !== 'ending' && deferEndingState) {
-        const frame = AnimationFrame.request(() => {
+        return requestAfterFrame(() => {
           setTransitionStatus('ending');
         });
-
-        return () => {
-          AnimationFrame.cancel(frame);
-        };
       }
 
       return undefined;
