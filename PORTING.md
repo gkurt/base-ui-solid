@@ -128,6 +128,7 @@ Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupS
 - `useSwipeDismiss` returns `swiping`/`dragDismissed` as getters and `pointerProps`/`touchProps` as live props; `style={swipe.getDragStyles()}` tracks the swiping state, not the drag offset, which the hook writes imperatively.
 - Upstream decides whether to render Toast's Title/Description/Action by inspecting React children; here a part renders when its resolved children are renderable or `render` is a function.
 - A fragment holding one element plus `<Show>` siblings can re-insert the element when they mount and drop its focus: put an empty text node next to it (PopoverTrigger, Toast viewport).
+- The compiler drops a component `ref` written as an expression (`<Part ref={x ?? undefined} />`); bind it to a `const` first. On plain elements the expression works.
 
 ## Testing
 
@@ -148,6 +149,9 @@ Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupS
 - jsdom touch tests can use plain touch-point objects with `fireEvent.touchStart/Move`; scroll-container gating runs with stubbed scroll and client sizes.
 - jsdom rejects `new PointerEvent(type, { view: window })` under vitest; tests whose code dispatches one replace `window.PointerEvent` with a subclass that drops `view`.
 - Moving a focused node in a keyed `<For>` blurs it, and Solid's swap moves both nodes, so upstream tests that reorder around the focused item can differ.
+- Tests run with `TZ=UTC` (`vite.config.ts`), as upstream's do.
+- `describeConformance(Part, () => options)` (`test/describeConformance.tsx`): pass a component that spreads its props onto the part and render `{node()}` in the `render` option; use `skip: [...]` with a comment for cases a part can't pass.
+- Upstream browser-only (`skipIf(isJSDOM)`) suites often run under jsdom: user-event for Tab and focus flows, a mocked `platform` for WebKit/VoiceOver/`env.jsdom`, `test/simulateCssTransitions` for code that waits on `getAnimations()`, and emulated scroll geometry (whole-pixel client/scroll sizes, scroll position clamped to the unrounded range). jsdom lacks `Element#scrollTo` and `isContentEditable`.
 
 ## useRenderElement
 
