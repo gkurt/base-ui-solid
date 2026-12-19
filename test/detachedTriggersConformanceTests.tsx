@@ -10,10 +10,6 @@
 // - `{cond && <X />}` becomes `<Show>`, React `key` remounts become keyed `<Show>`, and the
 //   overlap case's `useLayoutEffect(fn, [])` becomes `onSettled`, rendered inside the incoming Root
 //   instead of after it (see the case).
-// - `describe.skipIf(isJSDOM)` blocks ('multiple triggers', 'reparenting') run here: they only
-//   need events. `expectPositionerAlignedWith` needs layout: the cases that call it stub the
-//   triggers' rects and the viewport size, and read the positioner's position from its styles
-//   (jsdom measures the positioner as 0x0).
 // - `skip` (Solid-only) lists case titles a component can't pass; they stay visible as `it.skip`,
 //   and each call site comments why.
 import { describe, expect, it, vi } from 'vitest';
@@ -21,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, For, onSettled, Show, untrack, type Component } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { isJSDOM } from '../src/base-utils/testUtils';
 import { REASONS } from '../src/internals/reasons';
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -322,7 +319,7 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersTestCon
         // In `contained` mode the handle is never passed to the parts.
         const getHandle = () => (mode === 'detached' ? createHandle() : undefined);
 
-        describe('multiple triggers', () => {
+        describe.skipIf(isJSDOM)('multiple triggers', () => {
           it.each(openInteractions.map((interaction) => ({ interaction })))(
             'opens with any trigger on $interaction and marks only that trigger as active',
             async ({ interaction }) => {
@@ -469,7 +466,6 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersTestCon
           it('allows controlling the open state and active trigger programmatically', async () => {
             const user = userEvent.setup();
             const handle = getHandle();
-            const restoreLayout = stubTriggerLayout();
 
             function Controlled() {
               const [open, setOpen] = createSignal(false);
@@ -522,50 +518,45 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersTestCon
               );
             }
 
-            try {
-              render(() => <Controlled />);
+            render(() => <Controlled />);
 
-              // Queried up front: a modal popup hides the rest of the page from the accessibility tree.
-              const openTrigger1 = screen.getByRole('button', { name: 'Open Trigger 1' });
-              const openTrigger2 = screen.getByRole('button', { name: 'Open Trigger 2' });
-              const closeExternally = screen.getByRole('button', { name: 'Close externally' });
+            // Queried up front: a modal popup hides the rest of the page from the accessibility tree.
+            const openTrigger1 = screen.getByRole('button', { name: 'Open Trigger 1' });
+            const openTrigger2 = screen.getByRole('button', { name: 'Open Trigger 2' });
+            const closeExternally = screen.getByRole('button', { name: 'Close externally' });
 
-              await user.click(openTrigger1);
+            await user.click(openTrigger1);
+            flush();
+            await waitForContent('1');
+            expectActiveTrigger(1);
+            await expectPositionerAlignedWith(getTrigger(1));
+
+            await user.click(openTrigger2);
+            flush();
+            await waitForContent('2');
+            expectActiveTrigger(2);
+            await expectPositionerAlignedWith(getTrigger(2));
+
+            if (Close) {
+              await user.click(screen.getByText('Close popup'));
               flush();
-              await waitForContent('1');
-              expectActiveTrigger(1);
-              await expectPositionerAlignedWith(getTrigger(1));
-
-              await user.click(openTrigger2);
+              await waitForPopupClosed();
+              // Focus returns to the element that opened the popup.
+              await waitFor(() => {
+                // eslint-disable-next-line vitest/no-conditional-expect -- only popups with a Close part can be closed from inside
+                expect(openTrigger2).toHaveFocus();
+              });
+            } else {
+              await user.click(closeExternally);
               flush();
-              await waitForContent('2');
-              expectActiveTrigger(2);
-              await expectPositionerAlignedWith(getTrigger(2));
-
-              if (Close) {
-                await user.click(screen.getByText('Close popup'));
-                flush();
-                await waitForPopupClosed();
-                // Focus returns to the element that opened the popup.
-                await waitFor(() => {
-                  // eslint-disable-next-line vitest/no-conditional-expect -- only popups with a Close part can be closed from inside
-                  expect(openTrigger2).toHaveFocus();
-                });
-              } else {
-                await user.click(closeExternally);
-                flush();
-                await waitForPopupClosed();
-              }
-              expectActiveTrigger(null);
-            } finally {
-              restoreLayout();
+              await waitForPopupClosed();
             }
+            expectActiveTrigger(null);
           });
 
           it('keeps the trigger a controlled `triggerId` moved the popup to while it closes', async () => {
             const user = userEvent.setup();
             const handle = getHandle();
-            const restoreLayout = stubTriggerLayout();
             let moveToTrigger2 = () => {};
 
             function Controlled() {
@@ -603,28 +594,24 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersTestCon
               );
             }
 
-            try {
-              render(() => <Controlled />);
+            render(() => <Controlled />);
 
-              await openWith(primaryInteraction, user, getTrigger(1));
-              await waitForContent('1');
-              moveToTrigger2();
-              flush();
-              await waitForContent('2');
-              expectActiveTrigger(2);
+            await openWith(primaryInteraction, user, getTrigger(1));
+            await waitForContent('1');
+            moveToTrigger2();
+            flush();
+            await waitForContent('2');
+            expectActiveTrigger(2);
 
-              await user.keyboard('[Escape]');
-              flush();
-              await waitFor(() => {
-                expect(getTrigger(2)).not.toHaveAttribute('data-popup-open');
-              });
-              await flushMicrotasks();
+            await user.keyboard('[Escape]');
+            flush();
+            await waitFor(() => {
+              expect(getTrigger(2)).not.toHaveAttribute('data-popup-open');
+            });
+            await flushMicrotasks();
 
-              expect(screen.getByTestId('content').textContent).toBe('2');
-              await expectPositionerAlignedWith(getTrigger(2));
-            } finally {
-              restoreLayout();
-            }
+            expect(screen.getByTestId('content').textContent).toBe('2');
+            await expectPositionerAlignedWith(getTrigger(2));
           });
 
           if (Viewport) {
@@ -897,7 +884,7 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersTestCon
         );
       });
 
-      describe('reparenting', () => {
+      describe.skipIf(isJSDOM)('reparenting', () => {
         async function expectOpensAndCloses(user: User) {
           await openWith(primaryInteraction, user, getTrigger(1));
           await waitForPopupOpen();
@@ -941,32 +928,6 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersTestCon
     });
   });
 
-  /**
-   * Solid: jsdom has no layout. Places each trigger at its own spot and gives the viewport a size,
-   * so the positioner (measured 0x0) is placed against the trigger's stubbed rect.
-   */
-  function stubTriggerLayout() {
-    if (!Positioner) {
-      return () => {};
-    }
-    const original = HTMLElement.prototype.getBoundingClientRect;
-    const spy = vi
-      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-      .mockImplementation(function getBoundingClientRect(this: HTMLElement) {
-        const rect = triggerRect(this);
-        return rect ?? original.call(this);
-      });
-    const clientWidth = vi.spyOn(document.documentElement, 'clientWidth', 'get');
-    const clientHeight = vi.spyOn(document.documentElement, 'clientHeight', 'get');
-    clientWidth.mockReturnValue(1000);
-    clientHeight.mockReturnValue(1000);
-    return () => {
-      spy.mockRestore();
-      clientWidth.mockRestore();
-      clientHeight.mockRestore();
-    };
-  }
-
   async function expectPositionerAlignedWith(trigger: HTMLElement) {
     if (!Positioner) {
       return;
@@ -975,32 +936,12 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersTestCon
     await waitFor(() => {
       expect(
         Math.abs(
-          getPositionerLeft(screen.getByTestId('positioner')) -
+          screen.getByTestId('positioner').getBoundingClientRect().left -
             trigger.getBoundingClientRect().left,
         ),
       ).toBeLessThanOrEqual(1);
     });
   }
-}
-
-function triggerRect(element: Element) {
-  const match = /^trigger-(\d+)$/.exec(element.getAttribute('data-testid') ?? '');
-  if (!match) {
-    return null;
-  }
-  const left = 100 * Number(match[1]);
-  return DOMRect.fromRect({ x: left, y: 100, width: 80, height: 20 });
-}
-
-/**
- * Solid: reads the positioner's left edge from its styles (jsdom measures it as 0x0 at 0,0).
- */
-function getPositionerLeft(positioner: HTMLElement) {
-  const match = /translate\((-?[\d.]+)px/.exec(positioner.style.transform);
-  if (match) {
-    return Number(match[1]);
-  }
-  return parseFloat(positioner.style.left);
 }
 
 type OpenInteraction = 'click' | 'hover' | 'focus';
