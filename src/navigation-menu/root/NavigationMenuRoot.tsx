@@ -9,7 +9,7 @@
 //   a context and renders its own element), and the tree is built through functions so
 //   `PopupTree`'s context is in place when the parts below it set up.
 // - The component's `ref` stays in its element props.
-import { createEffect, omit, untrack } from 'solid-js';
+import { createEffect, createMemo, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isHTMLElement } from '@floating-ui/utils/dom';
 import { useControlled } from '../../base-utils/useControlled';
@@ -73,15 +73,18 @@ export function NavigationMenuRoot<Value = any>(
   const nested = parentRootContext != null;
   const popupParentNodeId = usePopupParentNodeId();
 
-  const [value, setValueUnwrapped] = useControlled<NavigationMenuRoot.Value<Value>>({
+  const [controlledValue, setValueUnwrapped] = useControlled<NavigationMenuRoot.Value<Value>>({
     controlled: () => componentProps.value,
     default: untrack(() => componentProps.defaultValue ?? null),
     name: 'NavigationMenu',
     state: 'value',
   });
+  // Solid: a memo, so re-setting the same value (a hover over the active trigger) doesn't notify
+  // dependents; React bails out of identical state updates.
+  const value = createMemo(controlledValue);
 
   // Derive open state from value being non-nullish
-  const open = () => value() != null;
+  const open = createMemo(() => value() != null);
 
   const closeReasonRef: { current: NavigationMenuRoot.ChangeEventReason | undefined } = {
     current: undefined,
@@ -159,7 +162,12 @@ export function NavigationMenuRoot<Value = any>(
     get open() {
       return open();
     },
-    ref: viewportTargetElement,
+    // Solid: read untracked; the element is resolved inside the completion effect's callback.
+    ref: {
+      get current() {
+        return untrack(viewportTargetElement);
+      },
+    },
     onComplete() {
       if (!untrack(open)) {
         handleUnmount();

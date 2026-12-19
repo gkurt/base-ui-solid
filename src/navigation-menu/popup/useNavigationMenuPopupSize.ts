@@ -4,9 +4,12 @@
 // two-phase effects whose compute reads every dependency; the unmount-only effect becomes
 // `onCleanup`. The returned refs also take `null`, which the popup and positioner pass when they
 // unmount (Solid never calls refs with `null`).
-// The passive effect that observes the active content defers its work with `queueMicrotask`:
-// upstream relies on it running after every layout effect, by which time the active content has
-// claimed the shared ref (see PORTING.md).
+// The passive effect that observes the active content relies on upstream's ordering: it runs after
+// every layout effect, by which time the active content has claimed the shared ref. Here the
+// active content claims it from its ref, before effects run; when no content has claimed it yet,
+// the effect defers its work with `queueMicrotask` (see PORTING.md). Attaching synchronously
+// otherwise keeps the observer in place for content that moves later in the same flush (a
+// `keepMounted` nested content moving into its viewport).
 import { createEffect, onCleanup, untrack } from 'solid-js';
 import { addEventListener } from '../../base-utils/addEventListener';
 import { ownerWindow } from '../../base-utils/owner';
@@ -283,7 +286,7 @@ export function useNavigationMenuPopupSize(
       let disposed = false;
 
       // Solid: see the file header.
-      queueMicrotask(() => {
+      const attach = () => {
         if (disposed) {
           return;
         }
@@ -327,7 +330,13 @@ export function useNavigationMenuPopupSize(
           attributes: true,
           attributeFilter: ['hidden'],
         });
-      });
+      };
+
+      if (contentRef.current) {
+        attach();
+      } else {
+        queueMicrotask(attach);
+      }
 
       return () => {
         disposed = true;

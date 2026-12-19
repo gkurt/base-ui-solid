@@ -504,7 +504,9 @@ export function NavigationMenuTrigger(componentProps: NavigationMenuTrigger.Prop
 
 /**
  * Solid-only: a `FocusGuard` whose element is kept in a `{ current }` ref and cleared when it
- * unmounts (Solid never calls refs with `null`).
+ * unmounts (Solid never calls refs with `null`). Its handler listens to `focusin`, as React's
+ * `onFocus` does: the Positioner's capture `focusin` listener must re-enable the tabbables inside
+ * the popup before the guard moves focus among them (native `focus` fires before `focusin`).
  */
 function GuardWithRef(props: {
   guardRef: { current: HTMLSpanElement | null };
@@ -522,7 +524,7 @@ function GuardWithRef(props: {
         element = node;
         props.guardRef.current = node;
       }}
-      onFocus={(event: FocusEvent) => props.onFocus(event)}
+      onFocusIn={(event: FocusEvent) => props.onFocus(event)}
     />
   );
 }
