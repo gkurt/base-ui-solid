@@ -136,15 +136,5 @@ export function createClock() {
   return clock;
 }
 
-/**
- * Port of `pasteText` from `#test-utils`: dispatches a `paste` event carrying `text`.
- */
-export function pasteText(element: Element, text: string) {
-  const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
-  Object.defineProperty(event, 'clipboardData', {
-    value: { getData: (type: string) => (type === 'text/plain' ? text : '') },
-  });
-  element.dispatchEvent(event);
-  flush();
-  return event;
-}
+// `pasteText` comes from `#test-utils` (test/clipboard.ts), as upstream imports it.
+export { pasteText } from 'test-utils';
