@@ -1,13 +1,10 @@
 // Port of packages/react/src/popover/popup/PopoverPopupTransitionState.test.tsx
-// Solid: upstream runs this suite in a real browser only (`describe.skipIf(isJSDOM)`). Here it runs
-// under jsdom with the CSS transition simulated by `test/simulateCssTransitions` (opacity toggled
-// by `[data-enter]`, as upstream's stylesheet does); `user-event` dispatches the events.
-// `useIsoLayoutEffect` becomes a two-phase `createEffect`; `forwardRef` becomes a `ref` prop.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Solid: `useIsoLayoutEffect` becomes a two-phase `createEffect`; `forwardRef` becomes a `ref`
+// prop. `user-event` dispatches the events.
+import { describe, expect, it, vi } from 'vitest';
 import { createEffect, omit } from 'solid-js';
 import userEvent from '@testing-library/user-event';
-import { flush, render, screen, waitFor } from 'test-utils';
-import { simulateCssTransitions } from '../../../test/simulateCssTransitions';
+import { flush, isJSDOM, render, screen, waitFor } from 'test-utils';
 import { Popover } from '..';
 import type { HTMLProps } from '../../internals/types';
 
@@ -31,20 +28,7 @@ function TrackedPopup(
   return <div {...elementProps} data-enter={enter() || undefined} />;
 }
 
-describe('Popover popup transition state', () => {
-  let restoreTransitions: () => void;
-
-  beforeEach(() => {
-    restoreTransitions = simulateCssTransitions({
-      selector: '.transition-state-popup',
-      computeStyle: (element) => (element.hasAttribute('data-enter') ? '1' : '0'),
-    });
-  });
-
-  afterEach(() => {
-    restoreTransitions();
-  });
-
+describe.skipIf(isJSDOM)('Popover popup transition state', () => {
   it('starts each opening once when the popup is kept mounted', async () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
     const states: PopupState[] = [];
@@ -58,21 +42,27 @@ describe('Popover popup transition state', () => {
 
     function TestPopover() {
       return (
-        <Popover.Root onOpenChangeComplete={completed}>
-          <Popover.Trigger>Toggle</Popover.Trigger>
-          <Popover.Portal keepMounted>
-            <Popover.Positioner>
-              <Popover.Popup
-                class="transition-state-popup"
-                render={(props, state) => (
-                  <TrackedPopup {...props} state={state} onState={onState} />
-                )}
-              >
-                Content
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
+        <>
+          <style>{`
+            .transition-state-popup { opacity: 0; transition: opacity 10s linear; }
+            .transition-state-popup[data-enter] { opacity: 1; }
+          `}</style>
+          <Popover.Root onOpenChangeComplete={completed}>
+            <Popover.Trigger>Toggle</Popover.Trigger>
+            <Popover.Portal keepMounted>
+              <Popover.Positioner>
+                <Popover.Popup
+                  class="transition-state-popup"
+                  render={(props, state) => (
+                    <TrackedPopup {...props} state={state} onState={onState} />
+                  )}
+                >
+                  Content
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
+        </>
       );
     }
 
