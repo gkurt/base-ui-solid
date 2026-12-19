@@ -1,30 +1,36 @@
 // Port of packages/react/src/dialog/root/DialogRoot.test.tsx. `popupConformanceTests` /
-// `popupDismissConformanceTests` run from `test/` (their headers list what they drop).
-// Solid: `setProps` becomes signals, `act` becomes `flush`, `key` remounts become keyed `<Show>`.
-// Some upstream `skipIf(isJSDOM)` cases run here (user backdrop clicks, touch outside presses with
-// plain touch-point objects). Dropped:
-// - React-only: 'ignores a native click whose pointerdown opened the dialog' (CDP input).
-// - Browser-only (real layout, CSS transitions/animations or focus behaviour jsdom lacks):
-//   'waits for the exit transition to finish before unmounting' (CSS transition; see the
-//   `transitions` case with mocked animations), 'pointerdown removal' (jsdom fires no focusout when
-//   a focused element is removed), 'prop: onOpenChangeComplete' (CSS keyframes), the third-party
-//   scroll lock handoff cases (computed overflow), the 'does not return focus when ... replaces a
-//   focused outside element' / '... unrelated popover' cases (autofocus on mount), 'returns focus
-//   into the dialog when a close confirmation opened by an outside press closes' and 'does not leak
-//   a non-modal popup field into an unrelated dialog return focus' (browser focus on press).
-// - Need other ports (Menu, Select, NumberField, ScrollArea), and are browser-only upstream too:
-//   'nested popups', the NumberField scrub case, the Menu focus-return cases and the ScrollArea
-//   focus-trap case.
+// `popupDismissConformanceTests` / `dialogRootSharedTests` run from `test/` (their headers list
+// what they drop).
+//
+// Solid: `render(<X />)` becomes `render(() => <X />)`, `setProps`/`useState` become signals, `act`
+// becomes `flush`, `key` remounts become keyed `<Show>`, `{cond && <X />}` becomes `<Show>`.
+// `popupProps.children` becomes `popupChildren` (a function, so each dialog renders its own
+// copy), `triggerProps.children` becomes `triggerChildren`, and `triggerWrapper` gets a render
+// function since Solid's `render` takes no element. An `autoFocus` input outside a popup becomes
+// `AutoFocusInput` (Solid doesn't focus an inserted `autofocus` element); inside a popup,
+// `FloatingFocusManager` focuses it.
+//
+// 'reports nested drawer counts before passive effects' checks React's layout-vs-passive effect
+// order; Solid has no such split, so it checks that the counts are reported synchronously on mount
+// and unmount.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createEffect, Show } from 'solid-js';
+import { createEffect, onSettled, Show } from 'solid-js';
+import type { CDPSession } from '@vitest/browser-playwright';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, screen, wait, waitFor, waitSingleFrame } from 'test-utils';
 import { signal } from '../../base-utils/signal';
+import { isJSDOM } from '../../base-utils/testUtils';
+import { platform } from '../../base-utils/platform';
+import { useTimeout } from '../../base-utils/useTimeout';
 import { REASONS } from '../../internals/reasons';
 import { Dialog } from '..';
 import { AlertDialog } from '../../alert-dialog';
+import { Menu } from '../../menu';
+import { NumberField } from '../../number-field';
 import { Popover } from '../../popover';
+import { ScrollArea } from '../../scroll-area';
+import { Select } from '../../select';
 import { DialogStore } from '../store/DialogStore';
 import { DialogInteractions } from './useDialogRoot';
 import { useDialogRootContext } from './DialogRootContext';
@@ -33,11 +39,16 @@ import { popupConformanceTests } from '../../../test/popupConformanceTests';
 import type { PopupTestConfig } from '../../../test/popupConformanceTests';
 import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
+// Upstream's `flushMicrotasks` (@mui/internal-test-utils) is `await act(async () => {})`, and
+// React's async `act` resolves after a macrotask, so this waits for one too.
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
     // eslint-disable-next-line no-await-in-loop
     await Promise.resolve();
   }
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
   flush();
 }
 
@@ -67,6 +78,131 @@ describe('<Dialog.Root />', () => {
     stacksWithOtherInstances: false,
   });
 
+  it.skipIf(isJSDOM || !platform.engine.blink)(
+    'ignores a native click whose pointerdown opened the dialog',
+    async () => {
+      const { cdp } = await import('vitest/browser');
+      const openChangeSpy = vi.fn();
+      const documentClicks: MouseEvent[] = [];
+
+      function App() {
+        const [open, setOpen] = signal(false);
+
+        return (
+          <>
+            <button type="button" onPointerDown={() => setOpen(true)}>
+              Open
+            </button>
+            <Dialog.Root
+              open={open()}
+              onOpenChange={(nextOpen, eventDetails) => {
+                openChangeSpy(nextOpen, eventDetails.reason);
+                setOpen(nextOpen);
+              }}
+            >
+              <Dialog.Portal>
+                <Dialog.Backdrop data-testid="backdrop" style={{ position: 'fixed', inset: '0' }} />
+                <Dialog.Popup data-testid="popup">Dialog</Dialog.Popup>
+              </Dialog.Portal>
+            </Dialog.Root>
+          </>
+        );
+      }
+
+      render(() => <App />);
+
+      const openButton = screen.getByRole('button', { name: 'Open' });
+      const frame = window.frameElement as HTMLIFrameElement | null;
+      const frameRect = frame?.getBoundingClientRect();
+      const buttonRect = openButton.getBoundingClientRect();
+      const buttonCenter = {
+        x:
+          (frameRect?.left ?? 0) +
+          (frame?.clientLeft ?? 0) +
+          buttonRect.left +
+          buttonRect.width / 2,
+        y: (frameRect?.top ?? 0) + (frame?.clientTop ?? 0) + buttonRect.top + buttonRect.height / 2,
+      };
+      const session = cdp() as CDPSession;
+
+      function recordClick(event: MouseEvent) {
+        documentClicks.push(event);
+      }
+
+      document.addEventListener('click', recordClick, true);
+
+      try {
+        await session.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          ...buttonCenter,
+        });
+        await session.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          ...buttonCenter,
+          button: 'left',
+          buttons: 1,
+          clickCount: 1,
+        });
+        flush();
+
+        await waitFor(() => {
+          expect(screen.queryByTestId('popup')).not.toBe(null);
+        });
+
+        await session.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          ...buttonCenter,
+          button: 'left',
+          buttons: 0,
+          clickCount: 1,
+        });
+        flush();
+
+        // The browser synthesizes the gesture's click asynchronously after
+        // the release; wait for it instead of sleeping a fixed amount.
+        await waitFor(() => {
+          expect(documentClicks.some((event) => event.isTrusted)).toBe(true);
+        });
+
+        const trustedClick = documentClicks.find((event) => event.isTrusted);
+        expect(trustedClick?.target).not.toBe(openButton);
+        // The click must land outside the popup subtree so it is evaluated as
+        // an outside press; a click inside the popup would be ignored for a
+        // different reason and stop covering the press-observed guard.
+        expect(screen.getByTestId('popup').contains(trustedClick?.target as Node)).toBe(false);
+        expect(screen.queryByTestId('popup')).not.toBe(null);
+        expect(openChangeSpy).not.toHaveBeenCalledWith(false, REASONS.outsidePress);
+
+        // The guard must only suppress the gesture that opened the dialog. A
+        // fresh press observed while open still dismisses — without this the
+        // suite would stay green if the press were never recorded for trusted
+        // input at all.
+        await session.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          ...buttonCenter,
+          button: 'left',
+          buttons: 1,
+          clickCount: 1,
+        });
+        await session.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          ...buttonCenter,
+          button: 'left',
+          buttons: 0,
+          clickCount: 1,
+        });
+        flush();
+
+        await waitFor(() => {
+          expect(screen.queryByTestId('popup')).toBe(null);
+        });
+        expect(openChangeSpy).toHaveBeenCalledWith(false, REASONS.outsidePress);
+      } finally {
+        document.removeEventListener('click', recordClick, true);
+      }
+    },
+  );
+
   const user = userEvent.setup();
   async function click(element: Element) {
     await user.click(element);
@@ -82,35 +218,6 @@ describe('<Dialog.Root />', () => {
   });
 
   dialogRootSharedTests({ parts: Dialog, popupRole: 'dialog' });
-
-  describe('prop: onOpenChange', () => {
-    it('reports no trigger when closing with an initial trigger id that is not mounted', () => {
-      const handleOpenChange = vi.fn();
-      const actionsRef: { current: Dialog.Root.Actions | null } = { current: null };
-
-      render(() => (
-        <Dialog.Root
-          actionsRef={actionsRef}
-          defaultOpen
-          defaultTriggerId="missing-trigger"
-          modal={false}
-          onOpenChange={handleOpenChange}
-        >
-          <Dialog.Portal>
-            <Dialog.Popup>Dialog</Dialog.Popup>
-          </Dialog.Portal>
-        </Dialog.Root>
-      ));
-
-      actionsRef.current?.close();
-      flush();
-
-      expect(handleOpenChange.mock.calls.length).toBe(1);
-      expect(handleOpenChange.mock.calls[0][0]).toBe(false);
-      expect(handleOpenChange.mock.calls[0][1].reason).toBe(REASONS.imperativeAction);
-      expect(handleOpenChange.mock.calls[0][1].trigger).toBe(undefined);
-    });
-  });
 
   // Solid has no passive/layout effect split; this checks that a drawer's interactions report
   // their nested counts to the parent while open and clear them on unmount.
@@ -180,13 +287,13 @@ describe('<Dialog.Root />', () => {
     expect(trigger2).not.toHaveAttribute('aria-controls');
   });
 
-  describe.each([
+  describe.for([
     { name: 'contained triggers', Component: ContainedTriggerDialog },
     { name: 'detached triggers', Component: DetachedTriggerDialog },
     { name: 'multiple detached triggers', Component: MultipleDetachedTriggersDialog },
-  ])('when using $name', ({ Component: TestDialogComponent }) => {
+  ])('when using $name', ({ Component: TestDialog }) => {
     it('rewires dismiss interactions after closing and reopening', async () => {
-      render(() => <TestDialogComponent rootProps={{ modal: false }} />);
+      render(() => <TestDialog rootProps={{ modal: false }} />);
 
       const trigger = screen.getByTestId('trigger');
 
@@ -213,7 +320,7 @@ describe('<Dialog.Root />', () => {
 
     it('ARIA attributes', () => {
       render(() => (
-        <TestDialogComponent
+        <TestDialog
           rootProps={{ modal: false, open: true }}
           popupChildren={() => (
             <>
@@ -255,7 +362,7 @@ describe('<Dialog.Root />', () => {
       }
 
       render(() => (
-        <TestDialogComponent
+        <TestDialog
           rootProps={{ modal: false, open: true }}
           popupChildren={() => <DynamicLabels />}
         />
@@ -293,11 +400,38 @@ describe('<Dialog.Root />', () => {
     });
 
     describe('prop: onOpenChange', () => {
+      it('reports no trigger when closing with an initial trigger id that is not mounted', () => {
+        const handleOpenChange = vi.fn();
+        const actionsRef: { current: Dialog.Root.Actions | null } = { current: null };
+
+        render(() => (
+          <Dialog.Root
+            actionsRef={actionsRef}
+            defaultOpen
+            defaultTriggerId="missing-trigger"
+            modal={false}
+            onOpenChange={handleOpenChange}
+          >
+            <Dialog.Portal>
+              <Dialog.Popup>Dialog</Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        ));
+
+        actionsRef.current?.close();
+        flush();
+
+        expect(handleOpenChange.mock.calls.length).toBe(1);
+        expect(handleOpenChange.mock.calls[0][0]).toBe(false);
+        expect(handleOpenChange.mock.calls[0][1].reason).toBe(REASONS.imperativeAction);
+        expect(handleOpenChange.mock.calls[0][1].trigger).toBe(undefined);
+      });
+
       it('calls onOpenChange with the reason for change when user clicks backdrop while the modal dialog is open', async () => {
         const handleOpenChange = vi.fn();
 
         render(() => (
-          <TestDialogComponent rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange }} />
+          <TestDialog rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange }} />
         ));
 
         await click(screen.getByRole('presentation', { hidden: true }));
@@ -310,7 +444,7 @@ describe('<Dialog.Root />', () => {
         const handleOpenChange = vi.fn();
 
         render(() => (
-          <TestDialogComponent
+          <TestDialog
             rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange, modal: false }}
           />
         ));
@@ -322,12 +456,12 @@ describe('<Dialog.Root />', () => {
       });
 
       // Upstream skips these in jsdom; they pass here with the backdrop styled `position: fixed`.
-      describe('clicks on user backdrop', () => {
+      describe.skipIf(isJSDOM)('clicks on user backdrop', () => {
         it('detects clicks on user backdrop', async () => {
           const handleOpenChange = vi.fn();
 
           render(() => (
-            <TestDialogComponent
+            <TestDialog
               rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange }}
               popupProps={{ style: { position: 'fixed', 'z-index': '10' } }}
               includeBackdrop
@@ -344,7 +478,7 @@ describe('<Dialog.Root />', () => {
           const handleOpenChange = vi.fn();
 
           render(() => (
-            <TestDialogComponent
+            <TestDialog
               rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange }}
               includeBackdrop
             />
@@ -361,7 +495,7 @@ describe('<Dialog.Root />', () => {
       it('emits a single internal openchange when closing on Escape', async () => {
         const handleInternalOpenChange = vi.fn();
         render(() => (
-          <TestDialogComponent
+          <TestDialog
             rootProps={{ defaultOpen: true }}
             popupChildren={() => (
               <>
@@ -386,7 +520,7 @@ describe('<Dialog.Root />', () => {
       it('does not emit internal openchange when an Escape close is canceled', async () => {
         const handleInternalOpenChange = vi.fn();
         render(() => (
-          <TestDialogComponent
+          <TestDialog
             rootProps={{
               defaultOpen: true,
               onOpenChange: (nextOpen, eventDetails) => {
@@ -425,7 +559,7 @@ describe('<Dialog.Root />', () => {
 
           render(() => (
             <div data-testid="outside">
-              <TestDialogComponent
+              <TestDialog
                 rootProps={{
                   defaultOpen: true,
                   onOpenChange: handleOpenChange,
@@ -453,7 +587,7 @@ describe('<Dialog.Root />', () => {
         async ({ disablePointerDismissal, expectDismissed }) => {
           render(() => (
             <>
-              <TestDialogComponent rootProps={{ modal: false, disablePointerDismissal }} />
+              <TestDialog rootProps={{ modal: false, disablePointerDismissal }} />
               <button>After</button>
             </>
           ));
@@ -481,7 +615,7 @@ describe('<Dialog.Root />', () => {
         const handleOpenChange = vi.fn();
 
         render(() => (
-          <TestDialogComponent
+          <TestDialog
             rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange, modal: false }}
             includeBackdrop
           />
@@ -507,7 +641,7 @@ describe('<Dialog.Root />', () => {
 
         try {
           render(() => (
-            <TestDialogComponent
+            <TestDialog
               rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange, modal: true }}
               portalProps={{ container: shadowRoot }}
               includeBackdrop
@@ -539,7 +673,7 @@ describe('<Dialog.Root />', () => {
             () => (
               <>
                 <button data-testid="outside">Outside</button>
-                <TestDialogComponent
+                <TestDialog
                   rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange, modal: false }}
                   portalProps={{ container: shadowRoot }}
                 />
@@ -568,7 +702,7 @@ describe('<Dialog.Root />', () => {
         const handleOpenChange = vi.fn();
 
         render(() => (
-          <TestDialogComponent
+          <TestDialog
             rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange, modal: true }}
           />
         ));
@@ -586,7 +720,7 @@ describe('<Dialog.Root />', () => {
         const handleOpenChange = vi.fn();
 
         render(() => (
-          <TestDialogComponent
+          <TestDialog
             rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange, modal: true }}
           />
         ));
@@ -626,7 +760,7 @@ describe('<Dialog.Root />', () => {
         try {
           render(
             () => (
-              <TestDialogComponent
+              <TestDialog
                 rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange, modal: false }}
                 portalProps={{ container: shadowRoot }}
               />
@@ -659,7 +793,7 @@ describe('<Dialog.Root />', () => {
         try {
           render(
             () => (
-              <TestDialogComponent
+              <TestDialog
                 rootProps={{ defaultOpen: true, onOpenChange: handleOpenChange, modal: true }}
                 portalProps={{ container: shadowRoot }}
               />
@@ -682,15 +816,73 @@ describe('<Dialog.Root />', () => {
       });
     });
 
+    it.skipIf(isJSDOM)('waits for the exit transition to finish before unmounting', async () => {
+      const css = `
+    .dialog {
+      opacity: 0;
+      transition: opacity 200ms;
+    }
+    .dialog[data-open] {
+      opacity: 1;
+    }
+  `;
+
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const notifyTransitionEnd = vi.fn();
+      const [open, setOpen] = signal(true);
+
+      function TransitionTest(props: { open: boolean }) {
+        return (
+          <>
+            <style>{css}</style>
+            <TestDialog
+              rootProps={{
+                get open() {
+                  return props.open;
+                },
+                modal: false,
+              }}
+              portalProps={{ keepMounted: true }}
+              popupProps={{
+                class: 'dialog',
+                onTransitionEnd: notifyTransitionEnd,
+              }}
+              popupChildren={() => null}
+            />
+          </>
+        );
+      }
+
+      render(() => <TransitionTest open={open()} />);
+      // Upstream's `render` is async and lets mount-time frames run (the initial focus, which
+      // computes the open style the exit transition starts from); ours is synchronous.
+      await waitSingleFrame();
+      flush();
+
+      setOpen(false);
+      flush();
+      expect(screen.queryByRole('dialog')).not.toBe(null);
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBe(null);
+      });
+      // Upstream's `waitFor` resolves inside an async `act`, a macrotask later: the popup's
+      // `transitionend` is dispatched by then.
+      await flushMicrotasks();
+
+      expect(notifyTransitionEnd.mock.calls.length).toBe(1);
+    });
+
     describe('prop: modal', () => {
       it('makes other interactive elements on the page inert when a modal dialog is open', () => {
-        render(() => <TestDialogComponent rootProps={{ defaultOpen: true, modal: true }} />);
+        render(() => <TestDialog rootProps={{ defaultOpen: true, modal: true }} />);
 
         expect(screen.getByRole('presentation', { hidden: true })).not.toBe(null);
       });
 
       it('does not make other interactive elements on the page inert when a non-modal dialog is open', () => {
-        render(() => <TestDialogComponent rootProps={{ defaultOpen: true, modal: false }} />);
+        render(() => <TestDialog rootProps={{ defaultOpen: true, modal: false }} />);
 
         expect(screen.queryByRole('presentation')).toBe(null);
       });
@@ -698,7 +890,7 @@ describe('<Dialog.Root />', () => {
       it('should render an internal backdrop when `true`', async () => {
         render(() => (
           <div>
-            <TestDialogComponent rootProps={{ modal: true }} />
+            <TestDialog rootProps={{ modal: true }} />
             <button>Outside</button>
           </div>
         ));
@@ -721,7 +913,7 @@ describe('<Dialog.Root />', () => {
       it('should not render an internal backdrop when `false`', async () => {
         render(() => (
           <div>
-            <TestDialogComponent rootProps={{ modal: false }} />
+            <TestDialog rootProps={{ modal: false }} />
             <button>Outside</button>
           </div>
         ));
@@ -745,7 +937,7 @@ describe('<Dialog.Root />', () => {
 
       render(() => (
         <div>
-          <TestDialogComponent
+          <TestDialog
             triggerChildren="Open base"
             popupChildren={() => <button onClick={() => setOpenNested(true)}>Open nested 1</button>}
           />
@@ -779,138 +971,456 @@ describe('<Dialog.Root />', () => {
       expect(screen.getByText('Final nested')).not.toBe(null);
       expect(screen.getByRole('button', { name: 'Open nested 1', hidden: true })).not.toBe(null);
     });
-  });
+    it('dismisses non-nested dialogs one by one', async () => {
+      const [openNested, setOpenNested] = signal(false);
+      const [openNested2, setOpenNested2] = signal(false);
 
-  it('dismisses non-nested dialogs one by one', async () => {
-    const [openNested, setOpenNested] = signal(false);
-    const [openNested2, setOpenNested2] = signal(false);
+      render(() => (
+        <div>
+          <TestDialog
+            triggerChildren="Open base"
+            popupProps={{ 'data-testid': 'level-1' } as Dialog.Popup.Props}
+            popupChildren={() => <button onClick={() => setOpenNested(true)}>Open nested 1</button>}
+          />
+          <TestDialog
+            rootProps={{
+              get open() {
+                return openNested();
+              },
+              onOpenChange: setOpenNested,
+            }}
+            popupProps={{ 'data-testid': 'level-2' } as Dialog.Popup.Props}
+            popupChildren={() => <button onClick={() => setOpenNested2(true)}>Open nested 2</button>}
+          />
+          <TestDialog
+            rootProps={{
+              get open() {
+                return openNested2();
+              },
+              onOpenChange: setOpenNested2,
+            }}
+            popupProps={{ 'data-testid': 'level-3' } as Dialog.Popup.Props}
+            popupChildren={() => 'Final nested'}
+          />
+        </div>
+      ));
 
-    render(() => (
-      <div>
-        <TestDialog
-          triggerChildren="Open base"
-          popupProps={{ 'data-testid': 'level-1' } as Dialog.Popup.Props}
-          popupChildren={() => <button onClick={() => setOpenNested(true)}>Open nested 1</button>}
-        />
-        <TestDialog
-          rootProps={{
-            get open() {
-              return openNested();
-            },
-            onOpenChange: setOpenNested,
-          }}
-          popupProps={{ 'data-testid': 'level-2' } as Dialog.Popup.Props}
-          popupChildren={() => <button onClick={() => setOpenNested2(true)}>Open nested 2</button>}
-        />
-        <TestDialog
-          rootProps={{
-            get open() {
-              return openNested2();
-            },
-            onOpenChange: setOpenNested2,
-          }}
-          popupProps={{ 'data-testid': 'level-3' } as Dialog.Popup.Props}
-          popupChildren={() => 'Final nested'}
-        />
-      </div>
-    ));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open base' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open nested 1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open nested 2' }));
-
-    const backdrops = Array.from(document.querySelectorAll('[role="presentation"]'));
-    fireEvent.click(backdrops[backdrops.length - 1]);
-
-    await waitFor(() => {
-      expect(screen.queryByTestId('level-3')).toBe(null);
-    });
-
-    expect(screen.getByTestId('level-2')).toBeInTheDocument();
-    expect(screen.getByTestId('level-1')).toBeInTheDocument();
-
-    fireEvent.click(backdrops[backdrops.length - 2]);
-
-    await waitFor(() => {
-      expect(screen.queryByTestId('level-2')).toBe(null);
-    });
-
-    expect(screen.getByTestId('level-1')).toBeInTheDocument();
-
-    fireEvent.click(backdrops[backdrops.length - 3]);
-
-    await waitFor(() => {
-      expect(screen.queryByTestId('level-1')).toBe(null);
-    });
-  });
-
-  describe('nested dialogs', () => {
-    function NestedDialogs(props: { onParentOpenChange?: (open: boolean) => void }) {
-      return (
-        <Dialog.Root onOpenChange={(open) => props.onParentOpenChange?.(open)}>
-          <Dialog.Trigger>Open parent</Dialog.Trigger>
-          <Dialog.Portal>
-            <Dialog.Popup data-testid="parent">
-              <Dialog.Root>
-                <Dialog.Trigger>Open child</Dialog.Trigger>
-                <Dialog.Portal>
-                  <Dialog.Popup data-testid="child">
-                    <Dialog.Close>Close child</Dialog.Close>
-                  </Dialog.Popup>
-                </Dialog.Portal>
-              </Dialog.Root>
-            </Dialog.Popup>
-          </Dialog.Portal>
-        </Dialog.Root>
-      );
-    }
-
-    it('closes only the topmost dialog on Escape', async () => {
-      const handleParentOpenChange = vi.fn();
-      render(() => <NestedDialogs onParentOpenChange={handleParentOpenChange} />);
-
-      await click(screen.getByRole('button', { name: 'Open parent' }));
-      await click(screen.getByRole('button', { name: 'Open child' }));
-      expect(screen.getByTestId('child')).not.toBe(null);
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Close child' })).toHaveFocus());
-
-      await keyboard('[Escape]');
-      await waitFor(() => expect(screen.queryByTestId('child')).toBe(null));
-      expect(screen.getByTestId('parent')).not.toBe(null);
-      expect(handleParentOpenChange).toHaveBeenCalledTimes(1);
-
-      await keyboard('[Escape]');
-      await waitFor(() => expect(screen.queryByTestId('parent')).toBe(null));
-      expect(handleParentOpenChange).toHaveBeenLastCalledWith(false);
-    });
-
-    it('returns focus to the nested trigger, then to the parent trigger', async () => {
-      render(() => <NestedDialogs />);
-
-      const parentTrigger = screen.getByRole('button', { name: 'Open parent' });
-      await click(parentTrigger);
-      const childTrigger = screen.getByRole('button', { name: 'Open child' });
-      await click(childTrigger);
-
-      await click(screen.getByRole('button', { name: 'Close child' }));
-      await waitFor(() => expect(childTrigger).toHaveFocus());
-
-      await keyboard('[Escape]');
-      await waitFor(() => expect(parentTrigger).toHaveFocus());
-    });
-
-    it('does not close the parent on an outside press of the nested dialog', async () => {
-      render(() => <NestedDialogs />);
-
-      await click(screen.getByRole('button', { name: 'Open parent' }));
-      await click(screen.getByRole('button', { name: 'Open child' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open base' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open nested 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open nested 2' }));
 
       const backdrops = Array.from(document.querySelectorAll('[role="presentation"]'));
-      fireEvent.mouseDown(backdrops[backdrops.length - 1]);
       fireEvent.click(backdrops[backdrops.length - 1]);
 
-      await waitFor(() => expect(screen.queryByTestId('child')).toBe(null));
-      expect(screen.getByTestId('parent')).not.toBe(null);
+      await waitFor(() => {
+        expect(screen.queryByTestId('level-3')).toBe(null);
+      });
+
+      expect(screen.getByTestId('level-2')).toBeInTheDocument();
+      expect(screen.getByTestId('level-1')).toBeInTheDocument();
+
+      fireEvent.click(backdrops[backdrops.length - 2]);
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('level-2')).toBe(null);
+      });
+
+      expect(screen.getByTestId('level-1')).toBeInTheDocument();
+
+      fireEvent.click(backdrops[backdrops.length - 3]);
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('level-1')).toBe(null);
+      });
+    });
+
+    describe.skipIf(isJSDOM)('nested popups', () => {
+      it('should not dismiss the dialog when dismissing outside a nested modal menu', async () => {
+        render(() => (
+          <TestDialog
+            popupChildren={() => (
+              <Menu.Root>
+                <Menu.Trigger>Open menu</Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Positioner data-testid="menu-positioner">
+                    <Menu.Popup>
+                      <Menu.Item>Item</Menu.Item>
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+            )}
+          />
+        ));
+
+        const dialogTrigger = screen.getByRole('button', { name: 'Open' });
+        await click(dialogTrigger);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).not.toBe(null);
+        });
+
+        const menuTrigger = screen.getByRole('button', { name: 'Open menu' });
+
+        await click(menuTrigger);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('menu')).not.toBe(null);
+        });
+
+        const menuPositioner = screen.getByTestId('menu-positioner');
+        const menuInternalBackdrop = menuPositioner.previousElementSibling as HTMLElement;
+
+        await click(menuInternalBackdrop);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('menu')).toBe(null);
+        });
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).not.toBe(null);
+        });
+
+        const dialogPopup = screen.getByTestId('dialog-popup');
+        const dialogInternalBackdrop = dialogPopup.previousElementSibling
+          ?.previousElementSibling as HTMLElement;
+
+        await click(dialogInternalBackdrop);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).toBe(null);
+        });
+      });
+
+      it('should not dismiss the dialog when dismissing outside a nested select popup', async () => {
+        render(() => (
+          <TestDialog
+            popupChildren={() => (
+              <Select.Root>
+                <Select.Trigger data-testid="select-trigger">Open select</Select.Trigger>
+                <Select.Portal>
+                  <Select.Positioner data-testid="select-positioner">
+                    <Select.Popup>
+                      <Select.Item>Item</Select.Item>
+                    </Select.Popup>
+                  </Select.Positioner>
+                </Select.Portal>
+              </Select.Root>
+            )}
+          />
+        ));
+
+        const dialogTrigger = screen.getByRole('button', { name: 'Open' });
+        await click(dialogTrigger);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).not.toBe(null);
+        });
+
+        const selectTrigger = screen.getByTestId('select-trigger');
+
+        await click(selectTrigger);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('listbox')).not.toBe(null);
+        });
+
+        const selectPositioner = screen.getByTestId('select-positioner');
+        const selectInternalBackdrop = selectPositioner.previousElementSibling as HTMLElement;
+
+        await click(selectInternalBackdrop);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('listbox')).toBe(null);
+        });
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).not.toBe(null);
+        });
+
+        const dialogPopup = screen.getByTestId('dialog-popup');
+        const dialogInternalBackdrop = dialogPopup.previousElementSibling
+          ?.previousElementSibling as HTMLElement;
+
+        await click(dialogInternalBackdrop);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).toBe(null);
+        });
+      });
+
+      it('should not close the parent menu when Escape is pressed in a nested dialog', async () => {
+        render(() => (
+          <Menu.Root>
+            <Menu.Trigger>Open menu</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <TestDialog
+                    triggerChildren="Open dialog"
+                    triggerWrapper={(trigger) => (
+                      <Menu.Item closeOnClick={false} render={trigger} nativeButton />
+                    )}
+                  />
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        ));
+
+        const menuTrigger = screen.getByRole('button', { name: 'Open menu' });
+        await click(menuTrigger);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('menu')).not.toBe(null);
+        });
+
+        const dialogTrigger = screen.getByRole('menuitem', { name: 'Open dialog' });
+        await click(dialogTrigger);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).not.toBe(null);
+        });
+
+        await keyboard('[Escape]');
+
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).toBe(null);
+        });
+        await waitFor(() => {
+          expect(screen.queryByRole('menu')).not.toBe(null);
+        });
+      });
+    });
+
+    describe.skipIf(isJSDOM)('pointerdown removal', () => {
+      it('moves focus to the popup when a focused child is removed on pointerdown and outside press still dismisses', async () => {
+        function Test() {
+          const [showButton, setShowButton] = signal(true);
+          return (
+            <TestDialog
+              rootProps={{ defaultOpen: true, modal: 'trap-focus' }}
+              popupChildren={() => (
+                <Show when={showButton()}>
+                  <button data-testid="remove" onPointerDown={() => setShowButton(false)}>
+                    Remove on pointer down
+                  </button>
+                </Show>
+              )}
+            />
+          );
+        }
+
+        render(() => <Test />);
+
+        const removeButton = screen.getByTestId('remove');
+        await waitFor(() => {
+          expect(removeButton).toHaveFocus();
+        });
+        fireEvent.pointerDown(removeButton);
+
+        const popup = screen.getByTestId('dialog-popup');
+        await waitFor(() => {
+          expect(popup).toHaveFocus();
+        });
+
+        await click(document.body);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).toBe(null);
+        });
+      });
+
+      it('dismisses on first outside click after NumberField scrub interaction (pointer lock path)', async () => {
+        const originalRequestPointerLock = Element.prototype.requestPointerLock;
+        const requestPointerLockSpy = vi.fn(() => Promise.resolve());
+
+        try {
+          Element.prototype.requestPointerLock =
+            requestPointerLockSpy as typeof originalRequestPointerLock;
+
+          render(() => (
+            <ContainedTriggerDialog
+              rootProps={{ defaultOpen: true, modal: false }}
+              popupChildren={() => (
+                <NumberField.Root defaultValue={100}>
+                  <NumberField.ScrubArea data-testid="scrub-area">
+                    <span>Amount</span>
+                  </NumberField.ScrubArea>
+                  <NumberField.Input aria-label="Amount" />
+                </NumberField.Root>
+              )}
+            />
+          ));
+
+          const scrubArea = screen.getByTestId('scrub-area');
+
+          fireEvent.pointerDown(scrubArea, { pointerType: 'mouse', button: 0 });
+          fireEvent.mouseDown(scrubArea, { button: 0 });
+          fireEvent.pointerUp(document.body, { pointerType: 'mouse', button: 0 });
+          fireEvent.mouseUp(document.body, { button: 0 });
+          await flushMicrotasks();
+
+          fireEvent.click(document.body);
+
+          await waitFor(() => {
+            expect(screen.queryByRole('dialog')).toBe(null);
+          });
+          expect(requestPointerLockSpy.mock.calls.length).toBe(1);
+        } finally {
+          Element.prototype.requestPointerLock = originalRequestPointerLock;
+        }
+      });
+    });
+
+    describe.skipIf(isJSDOM)('prop: onOpenChangeComplete', () => {
+      it('waits for a restarted enter animation to finish', async () => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        const onOpenChangeComplete = vi.fn();
+
+        function Test() {
+          const style = `
+            @keyframes test-enter-a {
+              from {
+                opacity: 0;
+              }
+            }
+
+            @keyframes test-enter-b {
+              from {
+                opacity: 0;
+              }
+            }
+
+            .animation-test-indicator.animation-a[data-open] {
+              animation: test-enter-a 50ms linear;
+            }
+
+            .animation-test-indicator.animation-b[data-open] {
+              animation: test-enter-b 50ms linear;
+            }
+          `;
+
+          const [open, setOpen] = signal(false);
+          const [variant, setVariant] = signal<'a' | 'b'>('a');
+
+          return (
+            <div>
+              <style>{style}</style>
+              <button onClick={() => setOpen(true)}>Open externally</button>
+              <button onClick={() => setVariant((v) => (v === 'a' ? 'b' : 'a'))}>
+                Swap animation
+              </button>
+              <TestDialog
+                rootProps={{
+                  get open() {
+                    return open();
+                  },
+                  onOpenChange: setOpen,
+                  onOpenChangeComplete,
+                }}
+                popupProps={{
+                  get class() {
+                    return `animation-test-indicator animation-${variant()}`;
+                  },
+                }}
+              />
+            </div>
+          );
+        }
+
+        render(() => <Test />);
+
+        const openButton = screen.getByText('Open externally');
+        await click(openButton);
+
+        const popup = screen.getByTestId('dialog-popup');
+        await waitFor(() => {
+          expect(popup.getAnimations().length).not.toBe(0);
+        });
+
+        const swapButton = screen.getByText('Swap animation');
+        await click(swapButton);
+
+        await flushMicrotasks();
+        expect(onOpenChangeComplete.mock.calls.length).toBe(0);
+
+        await waitFor(() => {
+          expect(onOpenChangeComplete.mock.calls.length).toBe(1);
+        });
+        expect(onOpenChangeComplete.mock.calls[0][0]).toBe(true);
+      });
+
+      it('does not get called on open when dismissed during the enter animation', async () => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        const onOpenChangeComplete = vi.fn();
+
+        function Test() {
+          const style = `
+            .animation-test-indicator {
+              opacity: 0;
+              transition: opacity 200ms linear;
+            }
+
+            .animation-test-indicator[data-open] {
+              opacity: 1;
+            }
+
+            .animation-test-indicator[data-open][data-starting-style] {
+              opacity: 0;
+            }
+
+            .animation-test-indicator[data-ending-style] {
+              opacity: 0;
+            }
+          `;
+
+          const [open, setOpen] = signal(false);
+
+          return (
+            <div>
+              <style>{style}</style>
+              <button onClick={() => setOpen(true)}>Open externally</button>
+              <TestDialog
+                rootProps={{
+                  get open() {
+                    return open();
+                  },
+                  onOpenChange: setOpen,
+                  onOpenChangeComplete,
+                }}
+                popupProps={{
+                  class: 'animation-test-indicator',
+                }}
+              />
+            </div>
+          );
+        }
+
+        render(() => <Test />);
+
+        const openButton = screen.getByText('Open externally');
+        await click(openButton);
+
+        await waitFor(() => {
+          expect(screen.queryByTestId('dialog-popup')).not.toBe(null);
+        });
+
+        const popup = screen.getByTestId('dialog-popup');
+        await waitFor(() => {
+          // A running animation implies at least one animation exists.
+          expect(popup.getAnimations().some((anim) => anim.playState !== 'finished')).toBe(true);
+        });
+
+        await click(document.body);
+
+        await waitFor(() => {
+          expect(screen.queryByTestId('dialog-popup')).toBe(null);
+        });
+
+        expect(onOpenChangeComplete.mock.calls.length).toBe(1);
+        expect(onOpenChangeComplete.mock.calls[0][0]).toBe(false);
+      });
     });
   });
 
@@ -1226,15 +1736,13 @@ describe('<Dialog.Root />', () => {
     });
   });
 
-  // Upstream skips these in jsdom. jsdom has no `Touch` constructor; plain touch-point objects
-  // stand in for it.
-  describe('touch outside press', () => {
+  describe.skipIf(isJSDOM)('touch outside press', () => {
     function createTouch(
       target: EventTarget,
       point: { clientX: number; clientY: number },
       identifier = 1,
     ) {
-      return { identifier, target, ...point } as unknown as Touch;
+      return new Touch({ identifier, target, ...point });
     }
 
     // Simulates a finger tapping outside the dialog: a `touchstart`, a small
@@ -1262,10 +1770,9 @@ describe('<Dialog.Root />', () => {
       });
     }
 
-    function renderTouchDialog(
-      modal: boolean | 'trap-focus',
-      handleOpenChange: (open: boolean, eventDetails: Dialog.Root.ChangeEventDetails) => void,
-    ) {
+    async function expectClosesOnTouchTapOutside(modal: false | 'trap-focus') {
+      const handleOpenChange = vi.fn();
+
       render(() => (
         <div>
           <button data-testid="outside">Outside</button>
@@ -1276,12 +1783,6 @@ describe('<Dialog.Root />', () => {
           </Dialog.Root>
         </div>
       ));
-    }
-
-    async function expectClosesOnTouchTapOutside(modal: false | 'trap-focus') {
-      const handleOpenChange = vi.fn();
-
-      renderTouchDialog(modal, handleOpenChange);
 
       expect(screen.queryByRole('dialog')).not.toBe(null);
 
@@ -1304,7 +1805,16 @@ describe('<Dialog.Root />', () => {
     it('does not close when another touch is still active on touchend', async () => {
       const handleOpenChange = vi.fn();
 
-      renderTouchDialog(false, handleOpenChange);
+      render(() => (
+        <div>
+          <button data-testid="outside">Outside</button>
+          <Dialog.Root defaultOpen modal={false} onOpenChange={handleOpenChange}>
+            <Dialog.Portal>
+              <Dialog.Popup>Dialog</Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </div>
+      ));
 
       const outside = screen.getByTestId('outside');
       const touch1Start = createTouch(outside, { clientX: 50, clientY: 50 });
@@ -1336,7 +1846,16 @@ describe('<Dialog.Root />', () => {
     it('does not close when two touches are lifted simultaneously on touchend', async () => {
       const handleOpenChange = vi.fn();
 
-      renderTouchDialog(false, handleOpenChange);
+      render(() => (
+        <div>
+          <button data-testid="outside">Outside</button>
+          <Dialog.Root defaultOpen modal={false} onOpenChange={handleOpenChange}>
+            <Dialog.Portal>
+              <Dialog.Popup>Dialog</Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </div>
+      ));
 
       const outside = screen.getByTestId('outside');
       const touch1Start = createTouch(outside, { clientX: 50, clientY: 50 });
@@ -1369,7 +1888,16 @@ describe('<Dialog.Root />', () => {
     it('does not close when multiple touches move past the drag dismissal threshold', async () => {
       const handleOpenChange = vi.fn();
 
-      renderTouchDialog(false, handleOpenChange);
+      render(() => (
+        <div>
+          <button data-testid="outside">Outside</button>
+          <Dialog.Root defaultOpen modal={false} onOpenChange={handleOpenChange}>
+            <Dialog.Portal>
+              <Dialog.Popup>Dialog</Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </div>
+      ));
 
       const outside = screen.getByTestId('outside');
       const touch1Start = createTouch(outside, { clientX: 50, clientY: 50 });
@@ -1396,7 +1924,16 @@ describe('<Dialog.Root />', () => {
     it('closes as soon as a single touch moves past the drag dismissal threshold', async () => {
       const handleOpenChange = vi.fn();
 
-      renderTouchDialog(false, handleOpenChange);
+      render(() => (
+        <div>
+          <button data-testid="outside">Outside</button>
+          <Dialog.Root defaultOpen modal={false} onOpenChange={handleOpenChange}>
+            <Dialog.Portal>
+              <Dialog.Popup>Dialog</Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </div>
+      ));
 
       const outside = screen.getByTestId('outside');
       const touchStart = createTouch(outside, { clientX: 50, clientY: 50 });
@@ -1425,6 +1962,98 @@ describe('<Dialog.Root />', () => {
       document.documentElement.removeAttribute('style');
       document.body.removeAttribute('style');
       document.body.removeAttribute('data-scroll-locked');
+    });
+
+    // Each entry reproduces a real third-party locker's exact DOM mechanism. Their cleanup is
+    // deferred past our own deferred lock, which is what an exit animation does in practice.
+    describe.skipIf(isJSDOM)('when a third-party overlay is still unlocking', () => {
+      describe.for([
+        {
+          name: 'react-remove-scroll, via an attribute and a stylesheet',
+          lock: () => {
+            const style = document.createElement('style');
+            style.textContent = 'body[data-scroll-locked]{overflow:hidden!important;}';
+            document.head.appendChild(style);
+            document.body.setAttribute('data-scroll-locked', '1');
+            return () => {
+              style.remove();
+              document.body.removeAttribute('data-scroll-locked');
+            };
+          },
+        },
+        {
+          name: 'silk-hq, via the <body> overflow shorthand',
+          lock: () => {
+            document.body.style.setProperty('overflow', 'hidden');
+            return () => document.body.style.removeProperty('overflow');
+          },
+        },
+        {
+          name: 'Ariakit, via <html> overflow longhands',
+          lock: () => {
+            const { style } = document.documentElement;
+            style.setProperty('scrollbar-gutter', 'stable');
+            style.setProperty('overflow-x', 'hidden');
+            style.setProperty('overflow-y', 'hidden');
+            return () => {
+              style.removeProperty('scrollbar-gutter');
+              style.removeProperty('overflow-x');
+              style.removeProperty('overflow-y');
+            };
+          },
+        },
+      ])('$name', ({ lock }) => {
+        it('keeps the page locked until it takes over, and unlocks on close', async () => {
+          function App() {
+            const [open, setOpen] = signal(false);
+            const timeout = useTimeout();
+
+            return (
+              <>
+                <button
+                  onClick={() => {
+                    timeout.start(200, lock());
+                    setOpen(true);
+                  }}
+                >
+                  Open dialog
+                </button>
+                <Dialog.Root open={open()} onOpenChange={setOpen}>
+                  <Dialog.Portal>
+                    <Dialog.Popup>
+                      <Dialog.Close>Close dialog</Dialog.Close>
+                    </Dialog.Popup>
+                  </Dialog.Portal>
+                </Dialog.Root>
+              </>
+            );
+          }
+
+          render(() => <App />);
+          expect(`initial: ${isPageLocked()}`).toBe('initial: false');
+
+          fireEvent.click(screen.getByRole('button', { name: 'Open dialog' }));
+          await waitFor(() => {
+            expect(screen.queryByRole('dialog')).not.toBe(null);
+          });
+
+          // Spans the external unlock at 200ms: there must be no gap where the page scrolls.
+          for (const at of [0, 120, 260, 400]) {
+            // eslint-disable-next-line no-await-in-loop
+            await wait(at === 0 ? 0 : 140);
+            flush();
+            expect(`t${at}: ${isPageLocked()}`).toBe(`t${at}: true`);
+          }
+
+          fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+          await waitFor(() => {
+            expect(screen.queryByRole('dialog')).toBe(null);
+          });
+          await waitFor(() => {
+            expect(`after close: ${isPageLocked()}`).toBe('after close: false');
+          });
+        });
+      });
     });
 
     it('locks immediately when an external <body> lock cannot affect the page', async () => {
@@ -1458,109 +2087,580 @@ describe('<Dialog.Root />', () => {
     });
   });
 
-  describe('scroll lock', () => {
-    afterEach(() => {
-      document.documentElement.removeAttribute('style');
-      document.body.removeAttribute('style');
-    });
+  it.skipIf(isJSDOM)(
+    'returns focus to the menu trigger when a detached dialog trigger unmounts',
+    async () => {
+      function MenuDialog() {
+        const dialogHandle = Dialog.createHandle();
 
-    function isLocked() {
+        return (
+          <>
+            <Menu.Root>
+              <Menu.Trigger>Open menu</Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner>
+                  <Menu.Popup>
+                    <Menu.Item
+                      render={(props: Record<string, any>) => (
+                        <Dialog.Trigger handle={dialogHandle} {...props} />
+                      )}
+                      nativeButton
+                    >
+                      Open dialog
+                    </Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+
+            <Dialog.Root handle={dialogHandle}>
+              <Dialog.Portal>
+                <Dialog.Popup>Dialog content</Dialog.Popup>
+              </Dialog.Portal>
+            </Dialog.Root>
+          </>
+        );
+      }
+
+      render(() => <MenuDialog />);
+
+      const menuTrigger = screen.getByRole('button', { name: 'Open menu' });
+      await click(menuTrigger);
+
+      const menu = await screen.findByRole('menu');
+      await waitFor(() => {
+        expect(menu).toHaveFocus();
+      });
+
+      const dialogTrigger = await screen.findByRole('menuitem', { name: 'Open dialog' });
+      await click(dialogTrigger);
+
+      await screen.findByRole('dialog');
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBe(null);
+      });
+
+      await keyboard('[Escape]');
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBe(null);
+      });
+      await waitFor(() => {
+        expect(menuTrigger).toHaveFocus();
+      });
+    },
+  );
+
+  it.skipIf(isJSDOM).each([
+    { name: 'an autofocused element', autoFocus: true },
+    { name: 'an element that does not take focus', autoFocus: false },
+  ])(
+    'does not return focus when unmounting the popup also replaces a focused outside element with $name',
+    async ({ autoFocus }) => {
+      function App() {
+        const [editing, setEditing] = signal(false);
+
+        return (
+          <>
+            <div>
+              <Dialog.Root
+                modal={false}
+                onOpenChange={(nextOpen, eventDetails) => {
+                  // Keeps the dialog open while focus is outside.
+                  if (!nextOpen) {
+                    eventDetails.cancel();
+                  }
+                }}
+              >
+                <Dialog.Trigger>Open dialog</Dialog.Trigger>
+                <Show when={!editing()}>
+                  <Dialog.Portal>
+                    <Dialog.Popup>Dialog content</Dialog.Popup>
+                  </Dialog.Portal>
+                </Show>
+              </Dialog.Root>
+            </div>
+            <div>
+              <Show
+                when={editing()}
+                fallback={<button onKeyDown={() => setEditing(true)}>Edit</button>}
+              >
+                <AutoFocusInput autofocus={autoFocus} aria-label="Editor" />
+              </Show>
+            </div>
+          </>
+        );
+      }
+
+      render(() => <App />);
+
+      await click(screen.getByRole('button', { name: 'Open dialog' }));
+      const dialog = await screen.findByRole('dialog');
+      await waitFor(() => {
+        expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      });
+
+      const edit = screen.getByRole('button', { name: 'Edit' });
+      edit.focus();
+      flush();
+      expect(edit).toHaveFocus();
+      expect(screen.queryByRole('dialog')).not.toBe(null);
+
+      await keyboard('[Enter]');
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBe(null);
+      });
+      await flushMicrotasks();
+      expect(
+        autoFocus ? screen.getByRole('textbox', { name: 'Editor' }) : document.body,
+      ).toHaveFocus();
+    },
+  );
+
+  it.skipIf(isJSDOM).each([
+    { name: 'an autofocused element', autoFocus: true },
+    { name: 'an element that does not take focus', autoFocus: false },
+  ])(
+    'does not return focus when the popup unmounts together with an unrelated popover that has focus, mounting $name',
+    async ({ autoFocus }) => {
+      function App() {
+        const [editing, setEditing] = signal(false);
+        const [actionsOpen, setActionsOpen] = signal(false);
+
+        return (
+          <>
+            <div>
+              <Dialog.Root modal={false} disablePointerDismissal>
+                <Dialog.Trigger>Open dialog</Dialog.Trigger>
+                <Show when={!editing()}>
+                  <Dialog.Portal>
+                    <Dialog.Popup>Dialog content</Dialog.Popup>
+                  </Dialog.Portal>
+                </Show>
+              </Dialog.Root>
+            </div>
+            <div>
+              <Popover.Root open={actionsOpen() && !editing()} onOpenChange={setActionsOpen}>
+                <Popover.Trigger>Actions</Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Positioner>
+                    <Popover.Popup initialFocus={false} finalFocus={false}>
+                      <button onClick={() => setEditing(true)}>Edit</button>
+                    </Popover.Popup>
+                  </Popover.Positioner>
+                </Popover.Portal>
+              </Popover.Root>
+            </div>
+            <Show when={editing()}>
+              <AutoFocusInput autofocus={autoFocus} aria-label="Editor" />
+            </Show>
+          </>
+        );
+      }
+
+      render(() => <App />);
+
+      await click(screen.getByRole('button', { name: 'Open dialog' }));
+      const dialog = await screen.findByRole('dialog');
+      await waitFor(() => {
+        expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      });
+
+      await click(screen.getByRole('button', { name: 'Actions' }));
+      const edit = await screen.findByRole('button', { name: 'Edit' });
+      edit.focus();
+      flush();
+      expect(edit).toHaveFocus();
+      expect(dialog).toBeInTheDocument();
+
+      await keyboard('[Enter]');
+
+      const editor = await screen.findByRole('textbox', { name: 'Editor' });
+      await waitFor(() => {
+        expect(edit.isConnected).toBe(false);
+      });
+      await flushMicrotasks();
+      expect(autoFocus ? editor : document.body).toHaveFocus();
+    },
+  );
+
+  describe.skipIf(isJSDOM).each([
+    { name: 'a controlled dialog opened from a menu item', detached: false },
+    { name: 'a dialog opened by a detached trigger in a menu', detached: true },
+  ])('focus return to the menu trigger from $name', ({ detached }) => {
+    function MenuDialog(props: { popup: () => JSX.Element }) {
+      const dialogHandle = Dialog.createHandle();
+      const [open, setOpen] = signal(false);
+
       return (
-        document.documentElement.style.overflow === 'hidden' ||
-        document.documentElement.style.overflowY === 'hidden' ||
-        document.body.style.overflow === 'hidden' ||
-        document.documentElement.hasAttribute('data-base-ui-scroll-locked')
+        <>
+          <Menu.Root>
+            <Menu.Trigger>Open menu</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  {detached ? (
+                    <Menu.Item
+                      render={(itemProps: Record<string, any>) => (
+                        <Dialog.Trigger handle={dialogHandle} {...itemProps} />
+                      )}
+                      nativeButton
+                    >
+                      Open dialog
+                    </Menu.Item>
+                  ) : (
+                    <Menu.Item onClick={() => setOpen(true)}>Open dialog</Menu.Item>
+                  )}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+
+          <Dialog.Root
+            {...(detached
+              ? { handle: dialogHandle }
+              : {
+                  get open() {
+                    return open();
+                  },
+                  onOpenChange: setOpen,
+                })}
+          >
+            <Dialog.Portal>
+              <Dialog.Popup>{props.popup()}</Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </>
       );
     }
 
-    it('locks the page scroll while a modal dialog is open', async () => {
-      render(() => <TestDialog />);
-      expect(isLocked()).toBe(false);
+    async function openDialog(ui: () => JSX.Element) {
+      render(ui);
 
-      await click(screen.getByTestId('trigger'));
-      expect(isLocked()).toBe(true);
+      const menuTrigger = screen.getByRole('button', { name: 'Open menu' });
+      await click(menuTrigger);
+      await click(await screen.findByRole('menuitem', { name: 'Open dialog' }));
 
-      await click(screen.getByRole('button', { name: 'Close' }));
-      await waitFor(() => expect(isLocked()).toBe(false));
-    });
+      await screen.findByRole('dialog');
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBe(null);
+      });
 
-    it.each([{ modal: false as const }, { modal: 'trap-focus' as const }])(
-      'does not lock the page scroll when modal=$modal',
-      async ({ modal }) => {
-        render(() => <TestDialog rootProps={{ modal }} />);
-        await click(screen.getByTestId('trigger'));
-        expect(screen.getByRole('dialog')).not.toBe(null);
-        expect(isLocked()).toBe(false);
-      },
-    );
-  });
+      return { menuTrigger };
+    }
 
-  describe('prop: modal="trap-focus"', () => {
-    it('traps focus but does not render an internal backdrop', async () => {
-      render(() => (
-        <>
-          <TestDialog rootProps={{ modal: 'trap-focus' }} />
-          <button>After</button>
-        </>
+    async function expectFocusReturn(menuTrigger: HTMLElement) {
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBe(null);
+      });
+      await waitFor(() => {
+        expect(menuTrigger).toHaveFocus();
+      });
+    }
+
+    function NestedPopover(props: { keepMounted?: boolean; openOnHover?: boolean }) {
+      return (
+        <Popover.Root>
+          <Popover.Trigger openOnHover={props.openOnHover} delay={0}>
+            Open popover
+          </Popover.Trigger>
+          <Popover.Portal keepMounted={props.keepMounted}>
+            <Popover.Positioner>
+              <Popover.Popup data-testid="popover">
+                <Dialog.Close>Close all</Dialog.Close>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      );
+    }
+
+    it('returns focus when an autofocused input has focus', async () => {
+      const { menuTrigger } = await openDialog(() => (
+        <MenuDialog popup={() => <input autofocus />} />
       ));
 
-      await click(screen.getByTestId('trigger'));
-      const close = screen.getByRole('button', { name: 'Close' });
-      await waitFor(() => expect(close).toHaveFocus());
-      expect(screen.queryByRole('presentation')).toBe(null);
+      // Closing the menu moves focus to its trigger after the input is autofocused.
+      const input = screen.getByRole('textbox');
+      await click(input);
+      expect(input).toHaveFocus();
 
-      // The page outside the popup is hidden from assistive technology while focus is trapped.
-      expect(screen.getByRole('button', { name: 'After', hidden: true })).not.toBe(null);
-      await user.tab();
-      flush();
-      expect(screen.getByRole('button', { name: 'After', hidden: true })).not.toHaveFocus();
-      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+      await keyboard('[Escape]');
+
+      await expectFocusReturn(menuTrigger);
     });
-  });
 
-  describe('transitions', () => {
-    it('keeps the popup mounted while its exit animation runs, then unmounts it', async () => {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      let finishAnimation: () => void = () => {};
-      const animation = {
-        finished: new Promise<void>((resolve) => {
-          finishAnimation = resolve;
-        }),
-      };
-      const handleOpenChangeComplete = vi.fn();
-      const [open, setOpen] = signal(true);
-
-      render(() => (
-        <Dialog.Root
-          open={open()}
-          modal={false}
-          onOpenChangeComplete={handleOpenChangeComplete}
-        >
-          <Dialog.Portal>
-            <Dialog.Popup
-              data-testid="popup"
-              ref={(node: HTMLElement) => {
-                (node as any).getAnimations = () =>
-                  node.hasAttribute('data-ending-style') ? [animation] : [];
-              }}
-            />
-          </Dialog.Portal>
-        </Dialog.Root>
+    it.each([
+      { name: 'a nested popover', keepMounted: false },
+      { name: 'a nested popover that stays mounted', keepMounted: true },
+    ])('returns focus when the dialog closes together with $name', async ({ keepMounted }) => {
+      const { menuTrigger } = await openDialog(() => (
+        <MenuDialog popup={() => <NestedPopover keepMounted={keepMounted} />} />
       ));
 
-      setOpen(false);
-      flush();
-      const popup = screen.getByTestId('popup');
-      await waitFor(() => expect(popup).toHaveAttribute('data-ending-style'));
-      expect(popup).toHaveAttribute('data-closed');
-      expect(handleOpenChangeComplete).not.toHaveBeenCalledWith(false);
+      await click(screen.getByRole('button', { name: 'Open popover' }));
+      const closeAll = await screen.findByRole('button', { name: 'Close all' });
+      await waitFor(() => {
+        expect(screen.getByTestId('popover')).toContainElement(
+          document.activeElement as HTMLElement,
+        );
+      });
 
-      finishAnimation();
-      await waitFor(() => expect(screen.queryByTestId('popup')).toBe(null));
-      expect(handleOpenChangeComplete).toHaveBeenCalledWith(false);
+      await click(closeAll);
+
+      await expectFocusReturn(menuTrigger);
+    });
+
+    it('returns focus after a nested popover that stays mounted closed first', async () => {
+      const { menuTrigger } = await openDialog(() => (
+        <MenuDialog popup={() => <NestedPopover keepMounted />} />
+      ));
+
+      const popoverTrigger = screen.getByRole('button', { name: 'Open popover' });
+      await click(popoverTrigger);
+      await waitFor(() => {
+        expect(screen.getByTestId('popover')).toContainElement(
+          document.activeElement as HTMLElement,
+        );
+      });
+
+      await keyboard('[Escape]');
+      await waitFor(() => {
+        expect(popoverTrigger).toHaveFocus();
+      });
+      expect(screen.queryByRole('dialog')).not.toBe(null);
+
+      await keyboard('[Escape]');
+
+      await expectFocusReturn(menuTrigger);
+    });
+
+    it('returns focus when the dialog closes from a nested popover opened by hover', async () => {
+      const { menuTrigger } = await openDialog(() => (
+        <MenuDialog popup={() => <NestedPopover openOnHover />} />
+      ));
+
+      await user.hover(screen.getByRole('button', { name: 'Open popover' }));
+      flush();
+      // A popover opened by hover does not manage focus, so nothing else returns it.
+      const closeAll = await screen.findByRole('button', { name: 'Close all' });
+      closeAll.focus();
+      flush();
+      expect(closeAll).toHaveFocus();
+
+      await keyboard('[Enter]');
+
+      await expectFocusReturn(menuTrigger);
     });
   });
+
+  it.skipIf(isJSDOM)(
+    'keeps focus trapped when dialog content contains a non-scrollable scroll area',
+    async () => {
+      render(() => (
+        <div>
+          <button data-testid="outside-before">Outside before</button>
+          <ContainedTriggerDialog
+            rootProps={{ defaultOpen: true, modal: 'trap-focus' }}
+            popupChildren={() => (
+              <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+                <ScrollArea.Viewport
+                  data-testid="viewport"
+                  style={{ width: '100%', height: '100%' }}
+                >
+                  <div style={{ width: '100px', height: '100px' }}>Non-scrollable content</div>
+                </ScrollArea.Viewport>
+              </ScrollArea.Root>
+            )}
+            omitTrigger
+          />
+          <button data-testid="outside-after">Outside after</button>
+        </div>
+      ));
+
+      const popup = screen.getByRole('dialog');
+      const outsideBefore = screen.getByTestId('outside-before');
+      const outsideAfter = screen.getByTestId('outside-after');
+
+      await waitFor(() => {
+        expect(popup.contains(document.activeElement)).toBe(true);
+      });
+
+      await keyboard('[Tab]');
+      expect(popup.contains(document.activeElement)).toBe(true);
+
+      await keyboard('[Tab]');
+      expect(popup.contains(document.activeElement)).toBe(true);
+
+      await keyboard('[ShiftLeft>][Tab][/ShiftLeft]');
+      expect(popup.contains(document.activeElement)).toBe(true);
+
+      expect(outsideBefore).not.toHaveFocus();
+      expect(outsideAfter).not.toHaveFocus();
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'returns focus into the dialog when a close confirmation opened by an outside press closes',
+    async () => {
+      function App() {
+        const [open, setOpen] = signal(false);
+        const [confirmationOpen, setConfirmationOpen] = signal(false);
+        const [value, setValue] = signal('');
+
+        return (
+          <Dialog.Root
+            open={open()}
+            onOpenChange={(nextOpen, eventDetails) => {
+              if (!nextOpen && value()) {
+                eventDetails.cancel();
+                setConfirmationOpen(true);
+                return;
+              }
+              setOpen(nextOpen);
+            }}
+          >
+            <Dialog.Trigger data-testid="trigger">Tweet</Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Backdrop data-testid="backdrop" />
+              <Dialog.Popup>
+                <textarea
+                  data-testid="textarea"
+                  value={value()}
+                  onInput={(event) => setValue(event.currentTarget.value)}
+                />
+              </Dialog.Popup>
+            </Dialog.Portal>
+            <AlertDialog.Root open={confirmationOpen()} onOpenChange={setConfirmationOpen}>
+              <AlertDialog.Portal>
+                <AlertDialog.Popup>
+                  <AlertDialog.Close data-testid="go-back">Go back</AlertDialog.Close>
+                </AlertDialog.Popup>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
+          </Dialog.Root>
+        );
+      }
+
+      render(() => <App />);
+
+      await click(screen.getByTestId('trigger'));
+      await screen.findByRole('dialog');
+
+      const textarea = screen.getByTestId('textarea');
+      await click(textarea);
+      await keyboard('x');
+      expect(textarea).toHaveFocus();
+
+      // Pressing the backdrop moves focus to the body before the close is
+      // canceled and the confirmation dialog opens.
+      await click(screen.getByTestId('backdrop'));
+
+      const goBack = await screen.findByTestId('go-back');
+      await waitFor(() => {
+        expect(goBack).toHaveFocus();
+      });
+
+      await keyboard('[Enter]');
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('go-back')).toBe(null);
+      });
+      await waitFor(() => {
+        expect(textarea).toHaveFocus();
+      });
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'does not leak a non-modal popup field into an unrelated dialog return focus',
+    async () => {
+      function App() {
+        const [confirmationOpen, setConfirmationOpen] = signal(false);
+
+        return (
+          <>
+            {/* Clicking this non-focusable surface blurs the field to the body and
+                opens the confirmation while the body is focused. */}
+            <div
+              data-testid="surface"
+              onClick={() => setConfirmationOpen(true)}
+              style={{ width: '100px', height: '100px' }}
+            >
+              surface
+            </div>
+
+            {/* A non-modal dialog held open (controlled, no `onOpenChange`). Its field
+                blurs to the body on the outside press, but because it is non-modal it
+                must not feed the shared focus stack. */}
+            <Dialog.Root open modal={false}>
+              <Dialog.Portal>
+                <Dialog.Popup>
+                  <textarea data-testid="nonmodal-field" />
+                </Dialog.Popup>
+              </Dialog.Portal>
+            </Dialog.Root>
+
+            <AlertDialog.Root open={confirmationOpen()} onOpenChange={setConfirmationOpen}>
+              <AlertDialog.Portal>
+                <AlertDialog.Popup>
+                  <AlertDialog.Close data-testid="go-back">Go back</AlertDialog.Close>
+                </AlertDialog.Popup>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
+          </>
+        );
+      }
+
+      render(() => <App />);
+
+      const field = screen.getByTestId('nonmodal-field');
+      await click(field);
+      expect(field).toHaveFocus();
+
+      // Blur the field to the body and open the confirmation while it is focused.
+      await click(screen.getByTestId('surface'));
+
+      const goBack = await screen.findByTestId('go-back');
+      await waitFor(() => {
+        expect(goBack).toHaveFocus();
+      });
+
+      await keyboard('[Enter]');
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('go-back')).toBe(null);
+      });
+
+      // The modal gate keeps the non-modal field out of the shared stack, so the
+      // confirmation must not restore focus into the unrelated dialog.
+      await flushMicrotasks();
+      expect(field).not.toHaveFocus();
+    },
+  );
 });
+
+// The viewport takes its overflow from <html>, falling back to <body> when <html> doesn't
+// establish its own scroll container. Whichever one propagates decides if the user can scroll.
+function isPageLocked() {
+  const html = document.documentElement;
+  const { overflow, overflowX, overflowY } = getComputedStyle(html);
+  const htmlScrolls = /auto|scroll|overlay|hidden|clip/.test(overflow + overflowY + overflowX);
+  return /hidden|clip/.test(getComputedStyle(htmlScrolls ? html : document.body).overflowY);
+}
+
+// React focuses an `autoFocus` element when it mounts; Solid only sets the attribute, which
+// browsers ignore on inserted elements, so this input focuses itself once mounted.
+function AutoFocusInput(props: { autofocus: boolean; 'aria-label': string }) {
+  let element!: HTMLInputElement;
+  onSettled(() => {
+    if (props.autofocus) {
+      element.focus();
+    }
+  });
+  return <input ref={element} autofocus={props.autofocus} aria-label={props['aria-label']} />;
+}
 
 // When <html> is the viewport scroller, Base UI hides its overflow to lock the page. An external
 // <body> lock never touches <html>, so this distinguishes a lock Base UI applied itself from one
@@ -1600,13 +2700,26 @@ type TestDialogProps = {
   popupChildren?: () => JSX.Element;
   omitTrigger?: boolean;
   includeBackdrop?: boolean;
+  // Solid: `render` takes a function, so the wrapper gets a render function for the trigger.
+  triggerWrapper?: (trigger: (props: Record<string, any>) => JSX.Element) => JSX.Element;
 };
+
+function wrapTrigger(
+  props: Pick<TestDialogProps, 'triggerWrapper'>,
+  trigger: (triggerProps: Record<string, any>) => JSX.Element,
+) {
+  return props.triggerWrapper ? props.triggerWrapper(trigger) : trigger({});
+}
 
 function ContainedTriggerDialog(props: TestDialogProps) {
   return (
     <Dialog.Root {...props.rootProps}>
       <Show when={!props.omitTrigger}>
-        <Dialog.Trigger data-testid="trigger">{props.triggerChildren ?? 'Open'}</Dialog.Trigger>
+        {wrapTrigger(props, (triggerProps) => (
+          <Dialog.Trigger data-testid="trigger" {...triggerProps}>
+            {props.triggerChildren ?? 'Open'}
+          </Dialog.Trigger>
+        ))}
       </Show>
       <Dialog.Portal {...props.portalProps}>
         <Show when={props.includeBackdrop}>
@@ -1634,16 +2747,17 @@ function ContainedTriggerDialog(props: TestDialogProps) {
   );
 }
 
-const TestDialog = ContainedTriggerDialog;
 
 function DetachedTriggerDialog(props: Omit<TestDialogProps, 'omitTrigger'>) {
   const dialogHandle = Dialog.createHandle();
 
   return (
     <>
-      <Dialog.Trigger data-testid="trigger" handle={dialogHandle}>
-        {props.triggerChildren ?? 'Open'}
-      </Dialog.Trigger>
+      {wrapTrigger(props, (triggerProps) => (
+        <Dialog.Trigger data-testid="trigger" {...triggerProps} handle={dialogHandle}>
+          {props.triggerChildren ?? 'Open'}
+        </Dialog.Trigger>
+      ))}
       <ContainedTriggerDialog
         {...props}
         rootProps={{ ...props.rootProps, handle: dialogHandle }}
@@ -1658,9 +2772,11 @@ function MultipleDetachedTriggersDialog(props: Omit<TestDialogProps, 'omitTrigge
 
   return (
     <>
-      <Dialog.Trigger data-testid="trigger" handle={dialogHandle}>
-        {props.triggerChildren ?? 'Open'}
-      </Dialog.Trigger>
+      {wrapTrigger(props, (triggerProps) => (
+        <Dialog.Trigger data-testid="trigger" {...triggerProps} handle={dialogHandle}>
+          {props.triggerChildren ?? 'Open'}
+        </Dialog.Trigger>
+      ))}
       <Dialog.Trigger data-testid="trigger-2" handle={dialogHandle}>
         Open another
       </Dialog.Trigger>
