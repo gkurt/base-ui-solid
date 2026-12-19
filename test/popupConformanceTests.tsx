@@ -14,11 +14,6 @@
 // - The `{ strict: false }` render option (`NON_STRICT`) is dropped: there is no StrictMode.
 // - 'prop: onOpenChangeComplete without animations' counts React commits with a Profiler; here it
 //   checks that the open completes once the popup is mounted.
-// - 'prop: onOpenChangeComplete' and 'animations' are `skipIf(isJSDOM)` upstream. Their cases run
-//   here: the CSS animations they declare are simulated with `test/simulateCssTransitions.ts`
-//   (an `[data-starting-style]` → open change stands for the enter animation, and
-//   `[data-ending-style]` for the exit one). Simulated animations don't end by themselves, so the
-//   cases that wait for an animation to end call `finish()` on it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createComponent, createSignal } from 'solid-js';
 import type { Component } from 'solid-js';
@@ -28,7 +23,7 @@ import { isInaccessible } from '@testing-library/dom';
 import { fireEvent, flush, screen, waitFor } from 'test-utils';
 import type { render as testRender } from 'test-utils';
 import { enterWithMouse, tapWithTouch } from './pointer';
-import { simulateCssTransitions } from './simulateCssTransitions';
+import { isJSDOM } from '../src/base-utils/testUtils';
 import { randomStringValue } from './conformanceTests/utils';
 import { REASONS } from '../src/internals/reasons';
 
@@ -734,8 +729,7 @@ export function popupConformanceTests(config: PopupTestConfig) {
       });
     });
 
-    // Upstream: `describe.skipIf(isJSDOM)`; see the header for how the animations are simulated.
-    describe('prop: onOpenChangeComplete', () => {
+    describe.skipIf(isJSDOM)('prop: onOpenChangeComplete', () => {
       afterEach(() => {
         globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
       });
@@ -775,69 +769,73 @@ export function popupConformanceTests(config: PopupTestConfig) {
       if (exitAnimation) {
         const animationName = `anim-${randomStringValue()}`;
         const className = `open-change-complete-${animationName}`;
-        let restoreAnimations: (() => void) | null = null;
+        // Enter and exit use different keyframes: swapping the selector while keeping the
+        // same animation name doesn't restart the animation.
+        const animatedStyle = `
+          @keyframes ${animationName}-enter {
+            from {
+              opacity: 0;
+            }
+          }
 
-        // Solid: stands in for the stylesheet upstream renders, `[data-open]` playing the enter
-        // keyframes and `[data-ending-style]` the exit ones (see the header).
-        function simulateAnimations() {
-          restoreAnimations = simulateCssTransitions({
-            selector: `.${className}`,
-            computeStyle: (element) => {
-              if (element.hasAttribute('data-ending-style')) {
-                return 'exit';
-              }
-              return element.hasAttribute('data-starting-style') ? 'enter' : 'open';
-            },
-          });
-        }
+          @keyframes ${animationName}-exit {
+            to {
+              opacity: 0;
+            }
+          }
 
-        afterEach(() => {
-          restoreAnimations?.();
-          restoreAnimations = null;
-        });
+          .${className}[data-open] {
+            animation: ${animationName}-enter 200ms;
+          }
+
+          .${className}[data-ending-style] {
+            animation: ${animationName}-exit 200ms;
+          }
+        `;
+
+        // Solid: upstream's `AnimatedPopup` component; `rerender` swaps the props.
+        const withStyle = (style: string) => (node: () => JSX.Element) => (
+          <div>
+            <style>{style}</style>
+            {node()}
+          </div>
+        );
 
         const isAnimating = () =>
           getPopup()!
             .getAnimations()
             .some((animation) => animation.playState === 'running');
 
-        const finishAnimations = () => {
-          getPopup()
-            ?.getAnimations()
-            .forEach((animation) => animation.finish());
-        };
-
         itConformance(
           'is not called on close when onOpenChange prevents unmounting after an await',
           async () => {
             globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-            simulateAnimations();
             const onOpenChangeComplete = vi.fn();
-            const { user } = renderPopup({
-              root: {
-                defaultOpen: true,
-                onOpenChangeComplete,
-                onOpenChange: async (nextOpen, eventDetails) => {
-                  if (!nextOpen) {
-                    await Promise.resolve();
-                    eventDetails.preventUnmountOnClose();
-                  }
+            const { user } = renderPopup(
+              {
+                root: {
+                  defaultOpen: true,
+                  onOpenChangeComplete,
+                  onOpenChange: async (nextOpen, eventDetails) => {
+                    if (!nextOpen) {
+                      await Promise.resolve();
+                      eventDetails.preventUnmountOnClose();
+                    }
+                  },
                 },
+                popup: { class: className },
               },
-              popup: { class: className },
-            });
+              withStyle(
+                `@keyframes ${animationName}-exit { to { opacity: 0; } }
+                  .${className}[data-ending-style] { animation: ${animationName}-exit 200ms; }`,
+              ),
+            );
             await expectPopupVisible();
-            finishAnimations();
-            await flushMicrotasks();
 
             await user.keyboard('[Escape]');
             await waitFor(() => {
               expect(getPopup()).toHaveAttribute('data-ending-style');
             });
-            await waitFor(() => {
-              expect(isAnimating()).toBe(true);
-            });
-            finishAnimations();
             await wait(400);
 
             expect(onOpenChangeComplete).not.toHaveBeenCalledWith(false);
@@ -847,12 +845,11 @@ export function popupConformanceTests(config: PopupTestConfig) {
 
         itConformance('is called on open once the enter animation finishes', async () => {
           globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-          simulateAnimations();
           const onOpenChangeComplete = vi.fn();
-          const { rerender } = renderPopup({
-            root: { open: false, onOpenChangeComplete },
-            popup: { class: className },
-          });
+          const { rerender } = renderPopup(
+            { root: { open: false, onOpenChangeComplete }, popup: { class: className } },
+            withStyle(animatedStyle),
+          );
 
           await rerender({ root: { open: true, onOpenChangeComplete }, popup: { class: className } });
           await waitFor(() => {
@@ -861,7 +858,6 @@ export function popupConformanceTests(config: PopupTestConfig) {
           // Read synchronously after the check above: the animation is still running.
           expect(onOpenChangeComplete).not.toHaveBeenCalled();
 
-          finishAnimations();
           await waitFor(() => {
             expect(onOpenChangeComplete).toHaveBeenCalled();
           });
@@ -870,14 +866,12 @@ export function popupConformanceTests(config: PopupTestConfig) {
 
         itConformance('is called on close once the exit animation finishes', async () => {
           globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-          simulateAnimations();
           const onOpenChangeComplete = vi.fn();
-          const { rerender } = renderPopup({
-            root: { open: true, onOpenChangeComplete },
-            popup: { class: className },
-          });
+          const { rerender } = renderPopup(
+            { root: { open: true, onOpenChangeComplete }, popup: { class: className } },
+            withStyle(animatedStyle),
+          );
           await waitFor(() => {
-            finishAnimations();
             expect(onOpenChangeComplete).toHaveBeenCalled();
           });
           onOpenChangeComplete.mockClear();
@@ -891,7 +885,6 @@ export function popupConformanceTests(config: PopupTestConfig) {
           });
           expect(onOpenChangeComplete).not.toHaveBeenCalled();
 
-          finishAnimations();
           await waitFor(expectPopupClosed);
           expect(onOpenChangeComplete.mock.calls).toEqual([[false]]);
         });
@@ -899,20 +892,17 @@ export function popupConformanceTests(config: PopupTestConfig) {
     });
 
     describe('animations', () => {
-      let restoreAnimations: (() => void) | null = null;
-
       beforeEach(() => {
         globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
       });
 
       afterEach(() => {
-        restoreAnimations?.();
-        restoreAnimations = null;
         globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
       });
 
-      // Upstream: `skipIf(isJSDOM)`. jsdom has no `getAnimations()`, so there is no animation.
-      itConformance('removes the popup when there is no exit animation defined', async () => {
+      (skip.includes('removes the popup when there is no exit animation defined')
+        ? it.skip
+        : it.skipIf(isJSDOM))('removes the popup when there is no exit animation defined', async () => {
         const { rerender } = renderPopup({ root: { open: true } });
 
         await waitFor(() => {
@@ -923,26 +913,40 @@ export function popupConformanceTests(config: PopupTestConfig) {
         await waitFor(expectPopupClosed);
       });
 
-      // Upstream: `skipIf(isJSDOM || !exitAnimation)`; the exit animation is simulated.
-      if (exitAnimation) {
-        itConformance('hides the kept-mounted popup once the exit animation finishes', async () => {
+      (skip.includes('hides the kept-mounted popup once the exit animation finishes')
+        ? it.skip
+        : it.skipIf(isJSDOM || !exitAnimation))(
+        'hides the kept-mounted popup once the exit animation finishes',
+        async () => {
           const animationName = `anim-${randomStringValue()}`;
-          const className = `animation-test-popup-${animationName}`;
-          restoreAnimations = simulateCssTransitions({
-            selector: `.${className}`,
-            computeStyle: (element) => (element.hasAttribute('data-ending-style') ? 'exit' : 'idle'),
-          });
+          const style = `
+            @keyframes ${animationName} {
+              to {
+                opacity: 0;
+              }
+            }
+
+            .animation-test-popup-${animationName}[data-open] {
+              opacity: 1;
+            }
+
+            .animation-test-popup-${animationName}[data-ending-style] {
+              animation: ${animationName} 150ms;
+            }
+          `;
 
           const props = (open: boolean): TestedComponentProps => ({
             root: { open },
             // Popups that stay mounted after opening don't accept `keepMounted`.
             portal: alwaysMounted ? {} : { keepMounted: true },
-            popup: { class: className },
+            popup: { class: `animation-test-popup-${animationName}` },
           });
-          const { rerender } = renderPopup(props(true));
-          // Solid: upstream's `render` is async; let the open popup settle (and its style be
-          // computed) before closing it.
-          await expectPopupVisible();
+          const { rerender } = renderPopup(props(true), (node) => (
+            <div>
+              <style>{style}</style>
+              {node()}
+            </div>
+          ));
           await rerender(props(false));
 
           // The popup stays visible while the exit animation runs...
@@ -953,16 +957,11 @@ export function popupConformanceTests(config: PopupTestConfig) {
           expect(isInaccessible(getPopup()!)).toBe(false);
 
           // ...and is hidden once it finishes.
-          getPopup()!
-            .getAnimations()
-            .forEach((animation) => animation.finish());
           await waitFor(() => {
             expect(isInaccessible(getPopup()!)).toBe(true);
           });
-        });
-      } else {
-        it.skip('hides the kept-mounted popup once the exit animation finishes', () => {});
-      }
+        },
+      );
     });
   });
 }
