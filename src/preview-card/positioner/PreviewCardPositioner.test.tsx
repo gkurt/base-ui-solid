@@ -5,11 +5,10 @@
 // the viewport size, the trigger's `getBoundingClientRect` / `getClientRects` (as upstream's own
 // `mockClientRects` helper does), while jsdom measures the positioner as 0x0. Positions are read
 // from the positioner's `transform` / `top` / `left` styles, since jsdom has no layout to measure.
-// `describeConformance` is ported as the 'conformance' block (element, ref, class, style, render
-// function); `positionerConformanceTests` as 'Positioner conformance' for the cases that don't need
-// a measured popup.
+// The 'conformance' block (element, ref, class, style, render function) stays alongside
+// `describeConformance`; `positionerConformanceTests` is ported as 'Positioner conformance' for the
+// cases that don't need a measured popup.
 // Dropped:
-// - `describeConformance` cases for React element `render` props.
 // - `positionerConformanceTests`: collision padding, flip callback data (`side`/`align` after a
 //   flip), RTL, scroll-clipped anchor, stable state, Viewport top/left switching: they need the
 //   popup's real size or scrolling ancestors.
@@ -24,6 +23,7 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, Errored } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 type RectLike = {
   left: number;
@@ -108,6 +108,17 @@ async function waitForPosition(positioner: HTMLElement, expected: { x?: number; 
 }
 
 describe('<PreviewCard.Positioner />', () => {
+  describeConformance((props) => <PreviewCard.Positioner {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <PreviewCard.Root open>
+          <PreviewCard.Portal>{node()}</PreviewCard.Portal>
+        </PreviewCard.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
     Object.defineProperty(document.documentElement, 'clientWidth', {

@@ -1,7 +1,7 @@
 // Port of packages/react/src/select/item/SelectItem.test.tsx
-// Dropped: `describeConformance` (React conformance suite); 'should allow pointer click after a
-// typeahead sequence that ends with Space' (`skipIf(isJSDOM)`: browser-only). `ignoreActWarnings`
-// has no counterpart. `act` becomes `flush`/`flushMicrotasks`, the `clockOptions` fake clock becomes
+// Dropped: 'should allow pointer click after a typeahead sequence that ends with Space'
+// (`skipIf(isJSDOM)`: browser-only). `ignoreActWarnings` has no counterpart. `act` becomes
+// `flush`/`flushMicrotasks`, the `clockOptions` fake clock becomes
 // `vi.useFakeTimers({ shouldAdvanceTime: true })`, and React state in the reorder case becomes
 // signals with `<For>`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,8 +10,17 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Select } from '..';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Select.Item />', () => {
+  describeConformance((props) => <Select.Item value="" {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    button: true,
+    render(node) {
+      return render(() => <Select.Root open>{node()}</Select.Root>);
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

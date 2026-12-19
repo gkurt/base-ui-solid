@@ -1,13 +1,30 @@
 // Port of packages/react/src/select/item-indicator/SelectItemIndicator.test.tsx
-// Dropped: `describeConformance` (React conformance suite); 'marks its exit transition while the
-// item is deselected' (`skipIf(isJSDOM)`: needs real CSS animations). `setProps` becomes a signal.
+// Dropped: 'marks its exit transition while the item is deselected' (`skipIf(isJSDOM)`: needs real
+// CSS animations). `setProps` becomes a signal.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Select } from '..';
 import { setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Select.ItemIndicator />', () => {
+  describeConformance((props) => <Select.ItemIndicator {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => (
+        <Select.Root open>
+          <Select.Trigger>
+            <Select.Value />
+          </Select.Trigger>
+          <Select.Positioner>
+            <Select.Item>{node()}</Select.Item>
+          </Select.Positioner>
+        </Select.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

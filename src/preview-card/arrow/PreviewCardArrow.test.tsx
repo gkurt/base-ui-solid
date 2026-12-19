@@ -1,12 +1,28 @@
 // Port of packages/react/src/preview-card/arrow/PreviewCardArrow.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from 'test-utils';
 import { PreviewCard } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<PreviewCard.Arrow />', () => {
+  describeConformance((props) => <PreviewCard.Arrow {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <PreviewCard.Root open>
+          <PreviewCard.Portal>
+            <PreviewCard.Positioner>
+              <PreviewCard.Popup>{node()}</PreviewCard.Popup>
+            </PreviewCard.Positioner>
+          </PreviewCard.Portal>
+        </PreviewCard.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderArrow(props: PreviewCard.Arrow.Props) {
       return render(() => (

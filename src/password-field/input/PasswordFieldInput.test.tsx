@@ -2,9 +2,9 @@
 // Solid: `act` becomes a direct call followed by `flush()`, `setProps`/`React.useState` become
 // signals, `fireEvent.change` on the text input becomes `fireEvent.input`, React element render
 // props (`render={<Input />}`) become render functions, and the attribute props use Solid's names
-// (`autocomplete`, `autocapitalize`, `autocorrect`, `spellcheck`, `for`, `class`).
+// (`autocomplete`, `autocapitalize`, `autocorrect`, `spellcheck`, `for`, `class`). A few direct
+// checks stay alongside `describeConformance`.
 // Dropped:
-// - describeConformance (no shared harness yet); a few direct checks replace it.
 // - "renders type="password" on the server ..." and "preserves a value populated before
 //   hydration ..." (no SSR/hydration in this port).
 // - "does not switch the type again when a changing ref reattaches to the same input" and "makes a
@@ -26,6 +26,7 @@ import { Field } from '../../field';
 import { Input } from '../../input';
 import { Form } from '../../form';
 import { fieldControlConformanceTests } from '../../../test/fieldControlConformanceTests';
+import { describeConformance } from '../../../test/describeConformance';
 
 function queryHideNativeRevealStyle() {
   return (
@@ -36,6 +37,13 @@ function queryHideNativeRevealStyle() {
 }
 
 describe('<PasswordField.Input />', () => {
+  describeConformance((props) => <PasswordField.Input {...props} />, () => ({
+    refInstanceof: window.HTMLInputElement,
+    render(node) {
+      return render(() => <PasswordField.Root>{node()}</PasswordField.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders an input and forwards the ref', () => {
       let element: HTMLElement | undefined;

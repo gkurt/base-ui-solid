@@ -1,13 +1,14 @@
 // Port of packages/react/src/password-field/toggle-indicator/PasswordFieldToggleIndicator.test.tsx
-// Solid: `user.click` becomes `element.click()` followed by `flush()`.
+// Solid: `user.click` becomes `element.click()` followed by `flush()`. A few direct checks stay
+// alongside `describeConformance`.
 // Dropped:
-// - describeConformance (no shared harness yet); a few direct checks replace it.
 // - "does not suspend the field on a pending render element" (React lazy/Suspense render
 //   elements have no Solid counterpart).
 // - "animations" (`skipIf(isJSDOM)` upstream: needs real CSS animations).
 import { describe, expect, it, vi } from 'vitest';
 import { flush, render, screen } from 'test-utils';
 import { PasswordFieldPreview as PasswordField } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 function clickToggle() {
   screen.getByRole('button').click();
@@ -15,6 +16,13 @@ function clickToggle() {
 }
 
 describe('<PasswordField.ToggleIndicator />', () => {
+  describeConformance((props) => <PasswordField.ToggleIndicator {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => <PasswordField.Root>{node()}</PasswordField.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a span and forwards the ref', () => {
       let element: HTMLElement | undefined;

@@ -1,13 +1,27 @@
 // Port of packages/react/src/preview-card/popup/PreviewCardPopup.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`.
 import { Errored } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from 'test-utils';
 import { PreviewCard } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<PreviewCard.Popup />', () => {
+  describeConformance((props) => <PreviewCard.Popup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <PreviewCard.Root open>
+          <PreviewCard.Portal>
+            <PreviewCard.Positioner>{node()}</PreviewCard.Positioner>
+          </PreviewCard.Portal>
+        </PreviewCard.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderPopup(props: PreviewCard.Popup.Props) {
       return render(() => (

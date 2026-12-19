@@ -1,9 +1,8 @@
-// Port of packages/react/src/scroll-area/root/ScrollAreaRoot.test.tsx
-// Dropped: `describeConformance` (React conformance harness). The browser-only blocks (sizing,
-// overflow data attributes, context stability) run against the emulated layout in
-// `../test-layout`; `ResizeObserver` deliveries that a browser makes on its own are delivered
-// with `notifyResize()`. "context stability" counts re-runs of an effect that reads the root
-// context (Solid has no re-renders) instead of React commits.
+// Port of packages/react/src/scroll-area/root/ScrollAreaRoot.test.tsx The browser-only blocks
+// (sizing, overflow data attributes, context stability) run against the emulated layout in
+// `../test-layout`; `ResizeObserver` deliveries that a browser makes on its own are delivered with
+// `notifyResize()`. "context stability" counts re-runs of an effect that reads the root context
+// (Solid has no re-renders) instead of React commits.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, Show } from 'solid-js';
 import { fireEvent, flush, render, screen } from 'test-utils';
@@ -18,6 +17,7 @@ import {
   skipInitialResizeObservation,
   useScrollAreaLayout,
 } from '../test-layout';
+import { describeConformance } from '../../../test/describeConformance';
 
 const VIEWPORT_SIZE = 200;
 const SCROLLABLE_CONTENT_SIZE = 1000;
@@ -39,6 +39,11 @@ function thumbSizeVar(thumb: HTMLElement, name: string) {
 }
 
 describe('<ScrollArea.Root />', () => {
+  describeConformance((props) => <ScrollArea.Root {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render,
+  }));
+
   useScrollAreaLayout();
 
   describe('data-scrolling attribute', () => {

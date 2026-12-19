@@ -1,10 +1,9 @@
 // Port of packages/react/src/popover/trigger/PopoverTrigger.test.tsx
 //
 // Solid: rewritten against `test-utils`. `act(...)` + `clock.tick` become `vi.advanceTimersByTime`
-// + `flush()`, and `user-event` drives the `user` cases. `describeConformance` is ported as the
-// 'conformance' block (element, ref, class, style, render function); its React element `render`
-// cases are dropped. `render={<span />}` becomes `render="span"`. `enterWithMouse`
-// (test/pointer.ts) is inlined.
+// + `flush()`, and `user-event` drives the `user` cases. The 'conformance' block (element, ref,
+// class, style, render function) stays alongside `describeConformance`. `render={<span />}` becomes
+// `render="span"`. `enterWithMouse` (test/pointer.ts) is inlined.
 // Dropped:
 // - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
 // - 'opened by hover' (`describe.skipIf(isJSDOM)`, 4 cases): needs vitest browser `userEvent` tab
@@ -17,6 +16,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { Popover } from '..';
 import { PATIENT_CLICK_THRESHOLD } from '../../internals/constants';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -31,6 +31,15 @@ function enterWithMouse(element: HTMLElement, init?: MouseEventInit) {
 }
 
 describe('<Popover.Trigger />', () => {
+  describeConformance((props) => <Popover.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render(node) {
+      return render(() => <Popover.Root open>{node()}</Popover.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     function renderTrigger(props: Popover.Trigger.Props) {
       return render(() => (

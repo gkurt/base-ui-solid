@@ -1,13 +1,37 @@
 // Port of packages/react/src/scroll-area/corner/ScrollAreaCorner.test.tsx
-// Dropped: `describeConformance` (React conformance harness). The browser-only corner-size case
-// runs against the emulated layout in `../test-layout`.
+// The browser-only corner-size case runs against the emulated layout in `../test-layout`.
 import { describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { ScrollArea } from '..';
 import { settle, useScrollAreaLayout } from '../test-layout';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<ScrollArea.Corner />', () => {
   useScrollAreaLayout();
+
+  describeConformance((props) => <ScrollArea.Corner {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    // Solid: the viewport metrics come from the emulated layout (`useScrollAreaLayout`) instead of
+    // upstream's `mockViewportMetrics` ref, and the corner appears once the layout settles.
+    async render(node) {
+      const result = render(() => (
+        <ScrollArea.Root>
+          <ScrollArea.Viewport style={{ width: '100px', height: '100px' }}>
+            <div style={{ width: '1000px', height: '1000px' }} />
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar orientation="vertical" keepMounted style={{ width: '10px' }}>
+            <ScrollArea.Thumb />
+          </ScrollArea.Scrollbar>
+          <ScrollArea.Scrollbar orientation="horizontal" keepMounted style={{ height: '10px' }}>
+            <ScrollArea.Thumb />
+          </ScrollArea.Scrollbar>
+          {node()}
+        </ScrollArea.Root>
+      ));
+      await settle();
+      return result;
+    },
+  }));
 
   async function renderCorner(cornerProps: Record<string, unknown> = {}) {
     render(() => (

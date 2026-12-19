@@ -1,11 +1,12 @@
 // Port of packages/react/src/progress/root/ProgressRoot.test.tsx
-// Dropped: describeConformance (no shared harness yet) and the server-side rendering case
-// (React hydration; `useFormatLocale` has no hydration phase here). `setProps` becomes signals.
+// Dropped: the server-side rendering case (React hydration; `useFormatLocale` has no hydration
+// phase here). `setProps` becomes signals.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, flush } from 'test-utils';
 import { Progress } from '..';
 import type { ProgressRoot } from './ProgressRoot';
+import { describeConformance } from '../../../test/describeConformance';
 
 function formatPercent(value: number) {
   return value.toLocaleString(undefined, { style: 'percent' });
@@ -24,6 +25,11 @@ function TestProgress(props: ProgressRoot.Props) {
 }
 
 describe('<Progress.Root />', () => {
+  describeConformance((props) => <Progress.Root value={50} {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('renders a div with the ref, class and render tag', () => {
     let ref: HTMLElement | undefined;
     render(() => (

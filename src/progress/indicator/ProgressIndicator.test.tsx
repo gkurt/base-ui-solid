@@ -1,11 +1,19 @@
 // Port of packages/react/src/progress/indicator/ProgressIndicator.test.tsx
-// Dropped: describeConformance. Upstream's computed-style cases are browser-only (skipped in
-// JSDOM); they are kept as inline-style checks.
+// Upstream's computed-style cases are browser-only (skipped in JSDOM); they are kept as
+// inline-style checks.
 import { expect, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Progress } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Progress.Indicator />', () => {
+  describeConformance((props) => <Progress.Indicator {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Progress.Root value={40}>{node()}</Progress.Root>);
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   describe('internal styles', () => {
     it('determinate', () => {
       render(() => (

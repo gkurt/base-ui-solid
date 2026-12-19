@@ -1,6 +1,6 @@
 // Port of packages/react/src/select/popup/SelectPopup.test.tsx
 // Dropped:
-// - `describeConformance` and `popupFocusConformanceTests` (React conformance suites, not ported).
+// - `popupFocusConformanceTests` (React conformance suite, not ported).
 // - The `skipIf(isJSDOM)` cases that need real layout: browser zoom, ltr/rtl inline alignment,
 //   reopen alignment, the `rtl alignment` describe, anchor-width seeding, and the controlled
 //   `open` exit-animation and `tabbing during the exit animation` describes (CSS animations).
@@ -16,6 +16,7 @@ import { signal } from '../../base-utils/signal';
 import { Select } from '..';
 import { Toolbar } from '../../toolbar';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => {
@@ -24,6 +25,19 @@ function wait(ms: number) {
 }
 
 describe('<Select.Popup />', () => {
+  describeConformance((props) => <Select.Popup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Select.Root open>
+          <Select.Portal>
+            <Select.Positioner>{node()}</Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

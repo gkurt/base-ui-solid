@@ -1,12 +1,29 @@
 // Port of packages/react/src/popover/arrow/PopoverArrow.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Popover } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Popover.Arrow />', () => {
+  describeConformance((props) => <Popover.Arrow {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Popover.Root open>
+          <Popover.Trigger>Trigger</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup>{node()}</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderArrow(props: Popover.Arrow.Props) {
       return render(() => (

@@ -1,11 +1,24 @@
 // Port of packages/react/src/select/item-text/SelectItemText.test.tsx
-// Dropped: `describeConformance` (React conformance suite).
 import { describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
 import { render, screen } from 'test-utils';
 import { Select } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Select.ItemText />', () => {
+  describeConformance((props) => <Select.ItemText {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Select.Root open>
+          <Select.Positioner>
+            <Select.Item value="">{node()}</Select.Item>
+          </Select.Positioner>
+        </Select.Root>
+      ));
+    },
+  }));
+
   it('throws a descriptive error when rendered outside <Select.Item>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

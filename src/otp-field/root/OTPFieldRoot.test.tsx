@@ -2,9 +2,9 @@
 // Solid: `rerender`/`setProps` become signals (or `renderWithProps`), `React.useState` becomes
 // `createSignal`, `fireEvent.change` on a text input becomes `fireEvent.input`, and
 // `ReactDOM.createPortal` becomes `<Portal mount>`. `warn` dedupes its messages, so the warning
-// tests reset it first (upstream's mocha setup clears it between tests).
+// tests reset it first (upstream's mocha setup clears it between tests). A few direct checks stay
+// alongside `describeConformance`.
 // Dropped:
-// - describeConformance (no shared harness): a few direct checks replace it.
 // - `hiddenInputSizeTests` (needs layout; dropped by NumberField too).
 // - 'renders the hidden validation input with an alphanumeric pattern during SSR' and the
 //   'server-side rendering' group: no SSR in this port. The same assertions run on a client
@@ -28,12 +28,18 @@ import { Form } from '../../form';
 import { Input } from '../../input';
 import { reset as resetWarnings } from '../../base-utils/warn';
 import { REASONS } from '../../internals/reasons';
+import { describeConformance } from '../../../test/describeConformance';
 
 function change(element: HTMLElement, value: string) {
   fireEvent.input(element, { target: { value } });
 }
 
 describe('<OTPField.Root />', () => {
+  describeConformance((props) => <OTPFieldBase.Root length={1} {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render,
+  }));
+
   const OTP_LENGTH = 6;
 
   type OTPFieldProps = Omit<OTPFieldBase.Root.Props, 'children' | 'length'>;

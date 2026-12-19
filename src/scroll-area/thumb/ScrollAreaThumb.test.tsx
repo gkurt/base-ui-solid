@@ -1,6 +1,5 @@
-// Port of packages/react/src/scroll-area/thumb/ScrollAreaThumb.test.tsx
-// Dropped: `describeConformance` (React conformance harness). `ReactDOM.flushSync` in user
-// callbacks becomes a signal write plus `flush()`. The browser-only cases run against the
+// Port of packages/react/src/scroll-area/thumb/ScrollAreaThumb.test.tsx `ReactDOM.flushSync` in
+// user callbacks becomes a signal write plus `flush()`. The browser-only cases run against the
 // emulated layout in `../test-layout`; "horizontal dragging" drives the thumb with `fireEvent`
 // pointer events instead of `user.pointer`, which needs real hit testing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +10,7 @@ import { DirectionProvider } from '../../direction-provider';
 import { ScrollArea } from '..';
 import { SCROLL_TIMEOUT } from '../constants';
 import { settle, useScrollAreaLayout } from '../test-layout';
+import { describeConformance } from '../../../test/describeConformance';
 
 function stubPointerCapture(thumb: HTMLElement) {
   Object.defineProperties(thumb, {
@@ -20,6 +20,17 @@ function stubPointerCapture(thumb: HTMLElement) {
 }
 
 describe('<ScrollArea.Thumb />', () => {
+  describeConformance((props) => <ScrollArea.Thumb {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <ScrollArea.Root>
+          <ScrollArea.Scrollbar keepMounted>{node()}</ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
+    },
+  }));
+
   useScrollAreaLayout();
 
   // Solid: the error is caught by an `Errored` boundary instead of rejecting the render call.

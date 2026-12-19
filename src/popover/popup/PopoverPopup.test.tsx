@@ -7,10 +7,9 @@
 // state become signals, `clock.tick` becomes `vi.advanceTimersByTime` + `flush()`. Children passed
 // to the conformance `Test` component are thunks, so they are created inside the popup. The
 // `toBeVisible()` checks wait for positioning (Floating UI settles over more microtasks than
-// `flushMicrotasks` drains here). `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function).
+// `flushMicrotasks` drains here). The 'conformance' block (element, ref, class, style, render
+// function) stays alongside `describeConformance`.
 // Dropped:
-// - the React element `render` prop cases of `describeConformance`;
 // - 'focuses the popup when the active element becomes display:none' (`skipIf(isJSDOM)`);
 // - focus conformance: 'moves focus into the popup right away when a screen reader press opens it'
 //   (`skipIf(isJSDOM || !immediateScreenReaderFocus)`) and the three `skipIf(isJSDOM)` cases of
@@ -24,6 +23,7 @@ import type { InteractionType } from '../../base-utils/useEnhancedClickHandler';
 import { signal } from '../../base-utils/signal';
 import { Toolbar } from '../../toolbar';
 import { Popover } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -68,6 +68,20 @@ function tapWithTouch(element: Element) {
 }
 
 describe('<Popover.Popup />', () => {
+  describeConformance((props) => <Popover.Popup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Popover.Root open>
+          <Popover.Trigger>Trigger</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>{node()}</Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

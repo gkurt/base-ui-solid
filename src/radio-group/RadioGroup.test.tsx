@@ -2,9 +2,8 @@
 // Solid: rendered with `test-utils`; `setProps` and `React.useState` become signals, `act` becomes
 // `flush`, `React.createRef()` becomes `{ current: null }`, `render={<button />}` becomes a render
 // function, `htmlFor` is `for`, `tabIndex` is `tabindex`. `user-event` interactions are followed by
-// a microtask flush (composite roots move focus in a microtask).
-// Dropped:
-// - `describeConformance` (React conformance suite); a ref and render-function check replace it.
+// a microtask flush (composite roots move focus in a microtask). A ref and render-function check
+// stay alongside `describeConformance`.
 // Adapted: `fireEvent.blur` on the group becomes `fireEvent.focusOut` (the group listens to
 // `focusout`); upstream's `skipIf(isJSDOM)` cases (form data, `rtl` navigation, fieldsets) run here;
 // fake timers are not needed.
@@ -20,6 +19,7 @@ import { Fieldset } from '../fieldset';
 import { Form } from '../form';
 import { DirectionProvider } from '../direction-provider';
 import type { TextDirection } from '../direction-provider';
+import { describeConformance } from '../../test/describeConformance';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -53,6 +53,11 @@ function act(fn: () => void) {
 }
 
 describe('<RadioGroup />', () => {
+  describeConformance((props) => <RadioGroup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render,
+  }));
+
   describe('conformance', () => {
     it('renders a div and forwards the ref', () => {
       let element: HTMLDivElement | undefined;

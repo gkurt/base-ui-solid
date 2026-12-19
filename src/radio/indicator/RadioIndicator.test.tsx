@@ -1,7 +1,6 @@
 // Port of packages/react/src/radio/indicator/RadioIndicator.test.tsx
 // Solid: rendered with `test-utils`; state changes go through signals.
-// Dropped: `describeConformance` (React conformance suite); a ref and render-function check
-// replace it.
+// A ref and render-function check stay alongside `describeConformance`.
 // Adapted (`skipIf(isJSDOM)` upstream): the animation cases run in jsdom with a stubbed
 // `getAnimations` (as `checkbox/indicator/CheckboxIndicator.test.tsx` does) instead of real CSS
 // animations and `onAnimationEnd` / `onTransitionEnd`.
@@ -10,6 +9,7 @@ import { createSignal } from 'solid-js';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Radio } from '..';
 import { RadioGroup } from '../../radio-group';
+import { describeConformance } from '../../../test/describeConformance';
 
 function createAnimation() {
   let finish!: () => void;
@@ -24,6 +24,13 @@ function createAnimation() {
 }
 
 describe('<Radio.Indicator />', () => {
+  describeConformance((props) => <Radio.Indicator {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => <Radio.Root value="">{node()}</Radio.Root>);
+    },
+  }));
+
   let animationsDisabled: boolean;
   beforeEach(() => {
     animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;

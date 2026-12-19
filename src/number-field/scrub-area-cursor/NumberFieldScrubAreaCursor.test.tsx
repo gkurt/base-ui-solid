@@ -1,5 +1,4 @@
 // Port of packages/react/src/number-field/scrub-area-cursor/NumberFieldScrubAreaCursor.test.tsx
-// Dropped: describeConformance (no shared harness yet).
 import { Errored } from 'solid-js';
 import { screen } from 'test-utils';
 import { render, act } from '../test-utils';
@@ -7,6 +6,7 @@ import { NumberField } from '../index';
 import { expect, vi, it, describe } from 'vitest';
 import { platform } from '../../base-utils/platform';
 import { NumberFieldScrubAreaContext } from '../scrub-area/NumberFieldScrubAreaContext';
+import { describeConformance } from '../../../test/describeConformance';
 
 const isWebKit = platform.engine.webkit;
 
@@ -19,6 +19,21 @@ const defaultScrubAreaContext: NumberFieldScrubAreaContext = {
 
 // This component doesn't render on WebKit.
 describe.skipIf(isWebKit)('<NumberField.ScrubAreaCursor />', () => {
+  describeConformance((props) => <NumberField.ScrubAreaCursor {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => (
+        <NumberField.Root>
+          <NumberField.ScrubArea>
+            <NumberFieldScrubAreaContext value={defaultScrubAreaContext}>
+              {node()}
+            </NumberFieldScrubAreaContext>
+          </NumberField.ScrubArea>
+        </NumberField.Root>
+      ));
+    },
+  }));
+
   
 
   it('has presentation role', async () => {

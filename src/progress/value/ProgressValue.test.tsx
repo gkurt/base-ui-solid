@@ -1,10 +1,18 @@
 // Port of packages/react/src/progress/value/ProgressValue.test.tsx
-// Dropped: describeConformance and the server-side rendering cases (React hydration/Suspense).
+// Dropped: the server-side rendering cases (React hydration/Suspense).
 import { expect, vi, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Progress } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Progress.Value />', () => {
+  describeConformance((props) => <Progress.Value {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Progress.Root value={40}>{node()}</Progress.Root>);
+    },
+    refInstanceof: window.HTMLSpanElement,
+  }));
+
   describe('prop: children', () => {
     it('renders the value when children is not provided', () => {
       render(() => (

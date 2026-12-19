@@ -1,15 +1,32 @@
 // Port of packages/react/src/popover/viewport/PopoverViewport.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, render function); `viewportConformanceTests` (openOn: 'click') as
-// 'Viewport conformance' for the cases that run in jsdom.
-// Dropped: the React element `render` prop cases, the StrictMode variants, and the
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, render
+// function) stays alongside `describeConformance`; `viewportConformanceTests` (openOn: 'click') is
+// ported as 'Viewport conformance' for the cases that run in jsdom.
+// Dropped: the StrictMode variants and the
 // `skipIf(isJSDOM)` morphing / transition cases (CSS transitions).
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Popover } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Popover.Viewport />', () => {
+  describeConformance((props) => <Popover.Viewport {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Popover.Root open>
+          <Popover.Trigger>Trigger</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup>{node()}</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderViewport(props: Popover.Viewport.Props) {
       return render(() => (

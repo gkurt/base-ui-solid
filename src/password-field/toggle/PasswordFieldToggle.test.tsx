@@ -1,12 +1,13 @@
 // Port of packages/react/src/password-field/toggle/PasswordFieldToggle.test.tsx
 // Solid: `act` becomes a direct call followed by `flush()`; `render={<span />}` becomes a tag name.
+// A few direct checks stay alongside `describeConformance`.
 // Dropped:
-// - describeConformance (no shared harness yet); a few direct checks replace it.
 // - "focus management" (`skipIf(isJSDOM)` upstream): needs real browser pointer and keyboard
 //   input (vitest/browser), since Testing Library's `user.click` moves focus itself.
 import { describe, expect, it, vi } from 'vitest';
 import { flush, render, screen } from 'test-utils';
 import { PasswordFieldPreview as PasswordField } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 function click(element: HTMLElement) {
   element.click();
@@ -14,6 +15,14 @@ function click(element: HTMLElement) {
 }
 
 describe('<PasswordField.Toggle />', () => {
+  describeConformance((props) => <PasswordField.Toggle {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+    render(node) {
+      return render(() => <PasswordField.Root>{node()}</PasswordField.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a button and forwards the ref', () => {
       let element: HTMLElement | undefined;

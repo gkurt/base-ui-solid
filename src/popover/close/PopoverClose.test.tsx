@@ -1,16 +1,16 @@
 // Port of packages/react/src/popover/close/PopoverClose.test.tsx
 //
-// Solid: rewritten against `test-utils`; the `App` state becomes a signal. `describeConformance`
-// is ported as the 'conformance' block (element, ref, class, style, render function, button).
+// Solid: rewritten against `test-utils`; the `App` state becomes a signal. The 'conformance' block
+// (element, ref, class, style, render function, button) stays alongside `describeConformance`.
 // The tooltip-trigger close button spreads the close props onto `<Tooltip.Trigger>` through a
 // `render` function, as upstream does.
-// Dropped: the React element `render` prop cases of `describeConformance`.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Popover } from '..';
 import { Tooltip } from '../../tooltip';
 import { REASONS } from '../../internals/reasons';
+import { describeConformance } from '../../../test/describeConformance';
 
 function isElementOrAncestorInert(element: HTMLElement) {
   let current: HTMLElement | null = element;
@@ -24,6 +24,25 @@ function isElementOrAncestorInert(element: HTMLElement) {
 }
 
 describe('<Popover.Close />', () => {
+  describeConformance((props) => <Popover.Close {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+
+    render(node) {
+      return render(() => (
+        <Popover.Root open>
+          <Popover.Trigger>Trigger</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup>{node()}</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderClose(props: Popover.Close.Props) {
       return render(() => (
