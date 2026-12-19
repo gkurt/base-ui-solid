@@ -22,7 +22,7 @@
 //   tap variants beyond the disabled-control and label-redirect guards, pinch-zoom variants other
 //   than 'does not add keyboard scroll slack while pinch-zoomed', and the first-tap activation case
 //   that hit-tests a real fixed-position layout.
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, fireEvent, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Drawer } from '..';
@@ -230,6 +230,21 @@ function TapDrawer(props: { children?: any }) {
 }
 
 describe('<Drawer.VirtualKeyboardProvider />', () => {
+  // jsdom rejects the provider's `view: window` (vitest's global `window` is not jsdom's own
+  // Window object), so every replacement tap click in this file is built without it.
+  const OriginalPointerEvent = window.PointerEvent;
+  beforeEach(() => {
+    window.PointerEvent = class extends OriginalPointerEvent {
+      constructor(type: string, init?: PointerEventInit) {
+        const { view: _view, ...rest } = init ?? {};
+        super(type, rest);
+      }
+    } as typeof PointerEvent;
+  });
+  afterEach(() => {
+    window.PointerEvent = OriginalPointerEvent;
+  });
+
   const offsetHeightDescriptor = Object.getOwnPropertyDescriptor(
     HTMLElement.prototype,
     'offsetHeight',
@@ -551,18 +566,6 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
 
   describe('tap to focus', () => {
     it('focuses a keyboard input on touchend and suppresses the native tap', () => {
-      // jsdom rejects the provider's `view: window` (vitest's global `window` is not jsdom's own
-      // Window object), so the replacement click is built without it here.
-      const OriginalPointerEvent = window.PointerEvent;
-      window.PointerEvent = class extends OriginalPointerEvent {
-        constructor(type: string, init?: PointerEventInit) {
-          const { view: _view, ...rest } = init ?? {};
-          super(type, rest);
-        }
-      } as typeof PointerEvent;
-      onTestFinished(() => {
-        window.PointerEvent = OriginalPointerEvent;
-      });
       render(() => <TapDrawer />);
 
       const input = screen.getByTestId('input');

@@ -10,7 +10,7 @@
 //   registration itself is covered by DrawerProvider.test.tsx.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createEffect, onCleanup, Show } from 'solid-js';
+import { createEffect, Errored, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
@@ -714,7 +714,20 @@ describe('<Drawer.Root />', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
-      expect(() => render(() => <MissingRootContextConsumer />)).toThrow(
+      // Solid: caught by an `Errored` boundary; without one the error also escapes the inner
+      // component's computation as an uncaught exception.
+      render(() => (
+        <Errored
+          fallback={(error) => (
+            <span data-testid="error">
+              {String(typeof error === 'function' ? error() : error)}
+            </span>
+          )}
+        >
+          <MissingRootContextConsumer />
+        </Errored>
+      ));
+      expect(screen.getByTestId('error')).toHaveTextContent(
         'DrawerRootContext is missing. Drawer parts must be placed within <Drawer.Root>.',
       );
     } finally {
