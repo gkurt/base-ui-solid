@@ -12,6 +12,7 @@ import { Combobox } from '..';
 import { useComboboxRootContext } from '../root/ComboboxRootContext';
 import { flushMicrotasks, setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 function TwoItems(props: { rootProps?: Record<string, any>; secondDisabled?: boolean }) {
   return (
@@ -245,7 +246,8 @@ describe('<Combobox.Item />', () => {
     );
   });
 
-  describe('link handling', () => {
+  // Upstream: jsdom-only (a real browser follows the link and leaves the test page).
+  describe.skipIf(!isJSDOM)('link handling', () => {
     function LinkCombobox(props: { href?: string }) {
       return (
         <Combobox.Root defaultOpen>

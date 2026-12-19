@@ -9,7 +9,12 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "pnpm test:chromium",
+    "test:_unit": "cross-env TZ=UTC vitest",
+    "test:jsdom": "cross-env VITEST_ENV=jsdom pnpm test:_unit",
+    "test:chromium": "cross-env VITEST_ENV=chromium pnpm test:_unit",
+    "test:firefox": "cross-env VITEST_ENV=firefox pnpm test:_unit",
+    "test:webkit": "cross-env VITEST_ENV=webkit pnpm test:_unit"
   },
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
@@ -28,9 +33,12 @@
     "@testing-library/jest-dom": "^6.10.0",
     "@testing-library/user-event": "^14.6.15",
     "@types/luxon": "3.7.6",
+    "@vitest/browser-playwright": "5.1.2",
+    "cross-env": "^10.1.0",
     "date-fns": "4.4.0",
     "jsdom": "^31.3.0",
     "luxon": "3.7.2",
+    "playwright": "1.65.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"

@@ -1,6 +1,29 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import solid from '@solidjs/vite-plugin';
+import { playwright } from '@vitest/browser-playwright';
+
+// Port of vitest.shared.mts `getBrowserConfig`: `VITEST_ENV=chromium|firefox|webkit|all-browsers`
+// runs the unit suite in a real browser (upstream's default `pnpm test`); unset runs jsdom.
+const supportedBrowsers = ['chromium', 'webkit', 'firefox'] as const;
+function getBrowserConfig() {
+  const environment = process.env.VITEST_ENV;
+  let instances;
+  if (environment === 'all-browsers') {
+    instances = supportedBrowsers.map((browser) => ({ browser }));
+  } else if (environment && (supportedBrowsers as readonly string[]).includes(environment)) {
+    instances = [{ browser: environment as (typeof supportedBrowsers)[number] }];
+  } else {
+    return undefined;
+  }
+  return {
+    enabled: true,
+    provider: playwright({ contextOptions: { timezoneId: 'UTC' } }),
+    screenshotFailures: false,
+    headless: true,
+    instances,
+  };
+}
 
 export default defineConfig(({ mode }) => ({
   root: 'playground',
@@ -15,6 +38,8 @@ export default defineConfig(({ mode }) => ({
   test: {
     root: '.',
     environment: 'jsdom',
+    environmentOptions: { jsdom: { pretendToBeVisual: true, url: 'http://localhost' } },
+    browser: getBrowserConfig(),
     // Upstream runs unit tests with `TZ=UTC` (root package.json `test:_unit`).
     env: { TZ: 'UTC' },
     include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,tsx}'],
