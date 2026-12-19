@@ -1,0 +1,143 @@
+// Port of packages/react/src/menu/item/useMenuItemCommonProps.ts
+//
+// Solid: `params` is read lazily (pass getters for `closeOnClick`, `highlighted` and `id`); the
+// returned props have getters for the values upstream recomputes on every render. Events are
+// native, and `tabIndex` is the `tabindex` attribute.
+import { platform } from '../../base-utils/platform';
+import type { HTMLProps } from '../../internals/types';
+import { REASONS } from '../../internals/reasons';
+import { useContextMenuRootContext } from '../../context-menu/root/ContextMenuRootContext';
+import { useMenuRootContext } from '../root/MenuRootContext';
+import { dispatchClickWithModifiers } from '../../utils/dispatchClickWithModifiers';
+import { getMenuTreeEvents } from '../utils/menuTreeEvents';
+
+function preventMouseDownDefault(event: MouseEvent) {
+  event.preventDefault();
+}
+
+export interface UseMenuItemCommonPropsParameters {
+  /**
+   * Whether to close the menu when the item is clicked.
+   */
+  closeOnClick: boolean;
+  /**
+   * Determines if the menu item is highlighted.
+   */
+  highlighted: boolean;
+  /**
+   * The id of the menu item.
+   */
+  id: string | undefined;
+  /**
+   * Ref to the item element.
+   */
+  itemRef: { current: HTMLElement | null };
+  /**
+   * Whether the item opens a submenu.
+   */
+  isSubmenuTrigger?: boolean | undefined;
+}
+
+/**
+ * Returns common props shared by all menu item types.
+ * This hook extracts the shared logic for id, role, tabIndex, and interaction handlers.
+ */
+export function useMenuItemCommonProps(params: UseMenuItemCommonPropsParameters): HTMLProps {
+  const { itemRef, isSubmenuTrigger } = params;
+
+  const rootContext = useMenuRootContext();
+  const contextMenuContext = useContextMenuRootContext(true);
+  const { store } = rootContext;
+
+  // A submenu trigger is an item of the parent list, so it follows that list's focus model.
+  const virtualFocus = isSubmenuTrigger ? rootContext.parentVirtualFocus : rootContext.virtualFocus;
+  const listStore =
+    isSubmenuTrigger && rootContext.parent.type === 'menu' ? rootContext.parent.store : store;
+  const ariaSelected = () => listStore.select('webkitAriaSelected', params.highlighted);
+  const nodeId = listStore.useState('popupNodeId');
+  const typingRef = listStore.context.typingRef;
+
+  const menuEvents = () => getMenuTreeEvents(store.select('popupTree'));
+  const highlightedWhileOpen = () => store.select('highlightedWhileOpen', params.highlighted);
+
+  return {
+    get id() {
+      return params.id;
+    },
+    role: 'menuitem',
+    // `-1` rather than omitting it, which leaves links and buttons in the tab order.
+    get tabindex() {
+      return !virtualFocus && highlightedWhileOpen() ? 0 : -1;
+    },
+    get 'aria-selected'() {
+      return ariaSelected();
+    },
+    // Real focus stays on the input or list that owns virtual navigation.
+    onMouseDown: virtualFocus ? preventMouseDownDefault : undefined,
+    onKeyDown(event: KeyboardEvent) {
+      if (event.key === ' ' && typingRef.current) {
+        event.preventDefault();
+      }
+    },
+    onMouseMove(event: MouseEvent) {
+      const currentNodeId = nodeId();
+      if (!currentNodeId) {
+        return;
+      }
+
+      // Inform the floating tree that a menu item within this menu was hovered/moved over
+      // so unrelated descendant submenus can be closed.
+      menuEvents().emit('nodeItemHover', {
+        nodeId: currentNodeId,
+        target: event.currentTarget as Element | null,
+      });
+    },
+    onClick(event: MouseEvent) {
+      if (params.closeOnClick) {
+        menuEvents().emit('treeClose', { domEvent: event, reason: REASONS.itemPress });
+      }
+    },
+    onMouseUp(event: MouseEvent) {
+      if (contextMenuContext) {
+        const initialCursorPoint = contextMenuContext.initialCursorPointRef.current;
+        contextMenuContext.initialCursorPointRef.current = null;
+        if (
+          initialCursorPoint &&
+          Math.abs(event.clientX - initialCursorPoint.x) <= 1 &&
+          Math.abs(event.clientY - initialCursorPoint.y) <= 1
+        ) {
+          return;
+        }
+
+        // On non-macOS platforms, this mouseup belongs to the right-click gesture
+        // that opened the context menu, so it must not activate an item.
+        if (!platform.os.mac && event.button === 2) {
+          return;
+        }
+      }
+
+      if (
+        itemRef.current &&
+        !isSubmenuTrigger &&
+        store.context.allowMouseUpTriggerRef.current &&
+        (!contextMenuContext || event.button === 2)
+      ) {
+        // Drag release has no mousedown on this item. Focus it before activation so
+        // arrow navigation continues from it when the menu stays open.
+        if (!virtualFocus) {
+          itemRef.current.focus({ preventScroll: true });
+        }
+        // The press started on the trigger and was released over the item, so the item
+        // needs a synthetic click. Its `closeOnClick` preference still applies.
+        // `detail: 1` and `pointerType: 'mouse'` mark this as a mouse-gesture click so
+        // MenuRoot and FloatingFocusManager don't treat it as a keyboard activation.
+        dispatchClickWithModifiers(itemRef.current, event, {
+          detail: 1,
+          pointerType: 'mouse',
+        });
+      }
+    },
+  } as HTMLProps;
+}
+
+export interface UseMenuItemCommonPropsState {}

@@ -1,0 +1,18 @@
+// Port of packages/react/src/menu/utils/stateAttributesMapping.ts (verbatim)
+import type { StateAttributesMapping } from '../../internals/getStateAttributesProps';
+import { transitionStatusMapping } from '../../internals/stateAttributesMapping';
+import * as MenuCheckboxItemDataAttributes from '../checkbox-item/MenuCheckboxItemDataAttributes';
+
+export const itemMapping: StateAttributesMapping<{ checked: boolean }> = {
+  checked(value): Record<string, string> {
+    if (value) {
+      return {
+        [MenuCheckboxItemDataAttributes.checked]: '',
+      };
+    }
+    return {
+      [MenuCheckboxItemDataAttributes.unchecked]: '',
+    };
+  },
+  ...transitionStatusMapping,
+};
