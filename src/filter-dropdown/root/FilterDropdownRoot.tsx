@@ -107,6 +107,8 @@ export function FilterDropdownRoot(props: FilterDropdownRoot.Props): JSX.Element
 
   const fallbackFocusOwnerRef = { current: null as HTMLElement | null };
   const lastFilterQueryRef = { current: null as string | null };
+  // Solid-only: whether the previous run of the filtering effect saw the popup open (see below).
+  const lastOpenRef = { current: false };
 
   const defaultMatchItem = createMemo(() => getFilter({ locale: props.locale }).contains);
 
@@ -179,6 +181,8 @@ export function FilterDropdownRoot(props: FilterDropdownRoot.Props): JSX.Element
       const queryChanged =
         lastFilterQueryRef.current !== null && lastFilterQueryRef.current !== currentQuery;
       lastFilterQueryRef.current = currentQuery;
+      const openedThisRun = isOpen && !lastOpenRef.current;
+      lastOpenRef.current = isOpen;
 
       // With no query or external filtering, every registered item is visible. External filtering
       // still follows `autoHighlight`; otherwise the item set invalidates the highlight.
@@ -218,7 +222,13 @@ export function FilterDropdownRoot(props: FilterDropdownRoot.Props): JSX.Element
         // has no prior result identity to invalidate, unless the controlled query itself changed.
         if (auto && nextIds.size > 0) {
           setActiveIndex(0);
-        } else if (currentIds !== null || queryChanged) {
+        } else if ((currentIds !== null || queryChanged) && !openedThisRun) {
+          // Solid deviation: upstream resets here on the run that opens the popup too. React runs
+          // this child layout effect before the host's `useListNavigation` places the keyboard
+          // open's initial highlight, so that reset only clears a highlight left from before the
+          // open. Solid runs the host's effect first, so the reset would clear the highlight the
+          // open just placed (a filterable select opened by keyboard with a kept query, whose items
+          // stay registered while closed). The open's own highlight is kept instead.
           setActiveIndex(null);
         }
         store.set('visibleItemIds', nextIds);
