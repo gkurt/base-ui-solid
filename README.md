@@ -16,7 +16,7 @@ pnpm typecheck
 
 ## Upstream
 
-Ported from Base UI at `37df60d` (2026-12-18). Each file starts with `// Port of packages/...` naming its upstream source (`(verbatim)` when copied unchanged by `scripts/port-verbatim.py`).
+Ported from Base UI at `37df60d` (2026-12-18); checked against `ba82e89` (2026-12-19), whose later commits only bump tooling and CI dependencies. Each file starts with `// Port of packages/...` naming its upstream source (`(verbatim)` when copied unchanged by `scripts/port-verbatim.py`).
 
 - `AGENTS.md`: the porting rules (mirror upstream structure, shared modules before components, no inventions).
 - `PORTING.md`: how each React pattern is translated, the Solid 2.0 pitfalls met so far, and testing conventions.
