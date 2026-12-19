@@ -1,0 +1,53 @@
+// Port of packages/react/src/combobox/collection/ComboboxCollection.test.tsx
+import { expect, describe, it } from 'vitest';
+import { render, screen } from '../../../test/utils';
+import { Combobox } from '..';
+
+describe('<Combobox.Collection />', () => {
+  it('renders filtered items', () => {
+    render(() => (
+      <Combobox.Root items={['alpha', 'beta', 'alpine']} defaultOpen>
+        <Combobox.Input />
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup>
+              <Combobox.List>
+                <Combobox.Collection>
+                  {(item) => (
+                    <Combobox.Item value={item} data-testid={`item-${item}`}>
+                      {item}
+                    </Combobox.Item>
+                  )}
+                </Combobox.Collection>
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+    ));
+
+    expect(screen.getByTestId('item-alpha')).not.toBe(null);
+    expect(screen.getByTestId('item-beta')).not.toBe(null);
+    expect(screen.getByTestId('item-alpine')).not.toBe(null);
+  });
+
+  it('renders nothing when a nested group does not provide items', () => {
+    render(() => (
+      <Combobox.Root defaultOpen>
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup>
+              <Combobox.List>
+                <Combobox.Group data-testid="group">
+                  <Combobox.Collection>{(item) => <span>{item}</span>}</Combobox.Collection>
+                </Combobox.Group>
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+    ));
+
+    expect(screen.getByTestId('group')).toBeEmptyDOMElement();
+  });
+});

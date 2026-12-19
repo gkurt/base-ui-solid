@@ -422,9 +422,18 @@ export function useListNavigation(
 
   // Sync `selectedIndex` to be the `activeIndex` upon opening the floating
   // element. Also, reset `activeIndex` upon closing the floating element.
+  // Solid: effects re-run on every notification, while upstream's re-runs only when a dependency
+  // changes. A re-run with unchanged values would re-highlight the selected item (e.g. when an
+  // inline Combobox reopens after its highlight was cleared), so such a run is skipped.
+  let openSyncDeps: readonly unknown[] | undefined;
   createEffect(
     () => [enabled(), open(), positionerElement(), selectedIndex()] as const,
-    ([isEnabled, isOpen, positioner, currentSelectedIndex]) => {
+    (deps) => {
+      const [isEnabled, isOpen, positioner, currentSelectedIndex] = deps;
+      if (openSyncDeps && deps.every((value, index) => value === openSyncDeps![index])) {
+        return;
+      }
+      openSyncDeps = deps;
       if (!isEnabled) {
         return;
       }
