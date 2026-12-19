@@ -3,9 +3,8 @@
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`, `setProps` and component
 // state become signals, `clock.tick` becomes `vi.advanceTimersByTime` + `flush()`. The
 // `toBeVisible()` checks wait for positioning (Floating UI settles over more microtasks than
-// `flushMicrotasks` drains here). The 'conformance' block (element, ref, class, style, render
-// function) stays alongside `describeConformance`. `popupFocusConformanceTests` (shared suite in
-// `test/`) runs under 'non-modal' / 'modal' at the end of the top-level describe.
+// `flushMicrotasks` drains here). `popupFocusConformanceTests` (shared suite in `test/`) runs under
+// 'non-modal' / 'modal' at the end of the top-level describe.
 // Dropped:
 // - 'focuses the popup when the active element becomes display:none' (`skipIf(isJSDOM)`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,47 +62,6 @@ describe('<Popover.Popup />', () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
 
-  describe('conformance', () => {
-    function renderPopup(props: Popover.Popup.Props) {
-      return render(() => (
-        <Popover.Root open>
-          <Popover.Trigger>Trigger</Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Positioner>
-              <Popover.Popup data-testid="popup" {...props} />
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
-      ));
-    }
-
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderPopup({ ref });
-      const popup = screen.getByTestId('popup');
-      expect(popup).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(popup);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderPopup({
-        class: (state) => (state.open ? `is-open-${state.side}` : 'is-closed'),
-        style: { color: 'red' },
-      });
-      const popup = screen.getByTestId('popup');
-      expect(popup).toHaveClass('is-open-bottom');
-      expect(popup.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderPopup({
-        render: (props, state) => <section {...props} data-state-open={String(state.open)} />,
-      });
-      const popup = screen.getByTestId('popup');
-      expect(popup.tagName).toBe('SECTION');
-      expect(popup).toHaveAttribute('data-state-open', 'true');
-    });
-  });
 
   it('throws a descriptive error when rendered outside <Popover.Root>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

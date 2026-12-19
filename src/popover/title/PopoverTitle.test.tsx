@@ -1,7 +1,6 @@
 // Port of packages/react/src/popover/title/PopoverTitle.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes signals. The 'conformance' block
-// (element, ref, class, style, render function) stays alongside `describeConformance`.
+// Solid: rewritten against `test-utils`; `setProps` becomes signals.
 // Dropped:
 // - 'does not reference a missing id when the render element removes it' and 'does not let an older
 //   title without an id clear the newer title': both remove the id through a React element `render`
@@ -9,7 +8,7 @@
 //   resolvers that read `render.props` reduce to the component's own props).
 // 'labels the popup with the id of the render element' passes the id on the part and renders it
 // through a `render` function.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Show } from 'solid-js';
 import { flush, render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
@@ -46,31 +45,6 @@ describe('<Popover.Title />', () => {
     },
   }));
 
-  describe('conformance', () => {
-    it('renders an h2 and forwards the ref', () => {
-      const ref = vi.fn();
-      renderInPopup(() => <Popover.Title data-testid="part" ref={ref} />);
-      const part = screen.getByTestId('part');
-      expect(part).toBeInstanceOf(window.HTMLHeadingElement);
-      expect(ref).toHaveBeenCalledWith(part);
-    });
-
-    it('applies `class` and `style`', () => {
-      renderInPopup(() => (
-        <Popover.Title data-testid="part" class={() => 'from-state'} style={{ color: 'red' }} />
-      ));
-      const part = screen.getByTestId('part');
-      expect(part).toHaveClass('from-state');
-      expect(part.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props', () => {
-      renderInPopup(() => (
-        <Popover.Title data-testid="part" render={(props) => <h3 {...props} />} />
-      ));
-      expect(screen.getByTestId('part').tagName).toBe('H3');
-    });
-  });
 
   it('labels the popup element with its id', () => {
     renderInPopup(() => <Popover.Title>Title</Popover.Title>);
