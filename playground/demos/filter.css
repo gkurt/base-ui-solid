@@ -1,0 +1,30 @@
+/* Demo styles for the filterable Menu and Select — driven by Base UI data attributes. */
+.fx-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.fx-button {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px;
+  border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: #111827;
+  font: inherit; font-size: 14px; cursor: default; user-select: none; min-width: 160px;
+}
+.fx-button:hover, .fx-button[data-popup-open] { background: #f3f4f6; }
+.fx-popup {
+  box-sizing: border-box; width: 240px; padding: 4px; border-radius: 10px; background: #fff;
+  color: #111827; outline: 0; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 10px 24px -6px rgb(0 0 0 / 0.18);
+  transform-origin: var(--transform-origin); transition: transform 150ms, opacity 150ms;
+}
+.fx-popup[data-starting-style], .fx-popup[data-ending-style] { opacity: 0; transform: scale(0.92); }
+.fx-search { display: flex; align-items: center; gap: 4px; padding: 4px; border-bottom: 1px solid #f3f4f6; }
+.fx-input {
+  flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid #e5e7eb; border-radius: 6px;
+  font: inherit; font-size: 14px; outline: 0;
+}
+.fx-input[data-highlighted] { border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
+.fx-clear { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: #f3f4f6; font: inherit; font-size: 12px; }
+.fx-list { max-height: 220px; overflow-y: auto; padding-top: 4px; outline: 0; }
+.fx-item {
+  display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-radius: 6px;
+  font-size: 14px; outline: 0; cursor: default; user-select: none;
+}
+.fx-item[data-highlighted] { background: #111827; color: #fff; }
+.fx-group-label { padding: 6px 10px 2px; font-size: 12px; color: #6b7280; }
+.fx-empty { padding: 8px 10px; font-size: 13px; color: #6b7280; }
+.fx-indicator { width: 12px; }
