@@ -38,6 +38,9 @@ interface UseCompositeListItemReturnValue {
   index: Accessor<number>;
 }
 
+// Solid-only: the items attached to each node, in attachment order (see the re-registration effect).
+const attachmentOrder = new WeakMap<Element, Array<(node: HTMLElement | null) => void>>();
+
 interface CompositeListItemHandle {
   element: Element | null;
   /** The index the item renders with: the initial guess, then the last one the list delivered. */
@@ -69,7 +72,7 @@ export function useCompositeListItem<Metadata>(
   // Deliberately identity-sensitive: nested items sharing one DOM node rely on ref attachment
   // order to decide which registration wins, and republishing from an effect instead would let
   // an inner item's later update silently take ownership from the outer one.
-  const ref = (node: HTMLElement | null) => {
+  const attach = (node: HTMLElement | null) => {
     if (handle.element) {
       unregister(handle.element);
     }
@@ -89,13 +92,34 @@ export function useCompositeListItem<Metadata>(
     }
   };
 
+  const ref = (node: HTMLElement | null) => {
+    const previous = handle.element;
+    if (previous && previous !== node) {
+      const order = attachmentOrder.get(previous);
+      order?.splice(order.indexOf(attach), 1);
+    }
+    attach(node);
+    if (node && previous !== node) {
+      let order = attachmentOrder.get(node);
+      if (!order) {
+        order = [];
+        attachmentOrder.set(node, order);
+      }
+      order.push(attach);
+    }
+  };
+
   // Solid: upstream's ref callback changes identity with these values, which detaches and
   // reattaches the node. Re-register the attached node instead; the first run is the ref's own.
+  // React reattaches the whole merged ref, so items that attached to the same node after this
+  // one (an outer item rendering this one) register again after it and keep their precedence.
   createEffect(
     () => [params.index, params.metadata, params.label, params.textRef],
     () => {
-      if (handle.element) {
-        ref(handle.element as HTMLElement);
+      const node = handle.element as HTMLElement | null;
+      if (node) {
+        const order = attachmentOrder.get(node) ?? [attach];
+        order.slice(Math.max(order.indexOf(attach), 0)).forEach((fn) => fn(node));
       }
     },
     { defer: true },
