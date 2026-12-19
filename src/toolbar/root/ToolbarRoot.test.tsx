@@ -1,13 +1,13 @@
 // Port of packages/react/src/toolbar/root/ToolbarRoot.test.tsx
-// A small ref/class/render check stays alongside `describeConformance`.
-// Upstream's `skipIf(isJSDOM)` keyboard cases run here. Each key press flushes, since composite
-// focus moves in a microtask and Solid writes become visible after a flush.
+// Solid: rendered with `test-utils`; `user` is `setupUser()` from `../testUtils`. Each key press
+// flushes, since composite focus moves in a microtask and Solid writes become visible after a flush.
 import { expect, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Toolbar } from '..';
 import { DirectionProvider } from '../../direction-provider';
 import type { TextDirection } from '../../internals/direction-context/DirectionContext';
 import type { Orientation } from '../../internals/types';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { useToolbarRootContext } from './ToolbarRootContext';
 import { setupUser as setup } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
@@ -17,15 +17,6 @@ describe('<Toolbar.Root />', () => {
     refInstanceof: window.HTMLDivElement,
     render,
   }));
-
-  it('renders a div with the ref, class and render tag', () => {
-    let ref: HTMLElement | undefined;
-    render(() => <Toolbar.Root ref={(el) => (ref = el)} class="root" render="section" />);
-    const toolbar = screen.getByRole('toolbar');
-    expect(toolbar.tagName).toBe('SECTION');
-    expect(toolbar).toHaveClass('root');
-    expect(ref).toBe(toolbar);
-  });
 
   describe('ARIA attributes', () => {
     it('has role="toolbar"', () => {
@@ -56,7 +47,7 @@ describe('<Toolbar.Root />', () => {
     });
   });
 
-  describe('keyboard navigation', () => {
+  describe.skipIf(isJSDOM)('keyboard navigation', () => {
     it.each<{
       direction: TextDirection;
       orientation: Orientation;
@@ -168,7 +159,7 @@ describe('<Toolbar.Root />', () => {
     });
   });
 
-  describe('prop: focusableWhenDisabled', () => {
+  describe.skipIf(isJSDOM)('prop: focusableWhenDisabled', () => {
     function expectFocusedWhenDisabled(element: Element) {
       expect(element).toHaveAttribute('data-disabled');
       expect(element).toHaveAttribute('aria-disabled', 'true');

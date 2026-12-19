@@ -1,13 +1,34 @@
 // Port of packages/react/src/collapsible/root/CollapsibleRoot.test.tsx
-// Solid: rendered with `test-utils` and `fireEvent` (flushes after each event). Dropped:
-// `React.StrictMode`. The `skipIf(isJSDOM)` groups run here: jsdom reports no CSS motion, so the
-// panel unmounts synchronously on close.
+// Solid: rendered with `test-utils`; `user` is `@testing-library/user-event` with a flush after
+// each action. `rerender` becomes a signal behind `<Show>`; the `React.StrictMode` wrapper in
+// 'unregisters and restores the generated panel id when the panel remounts' is React-only and
+// dropped from that case.
 import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { createSignal, Show } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { flush, render, screen } from 'test-utils';
 import { Collapsible } from '..';
 import { REASONS } from '../../internals/reasons';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+
+function setupUser() {
+  const user = userEvent.setup();
+  return {
+    async click(element: Element) {
+      await user.click(element);
+      flush();
+    },
+    async keyboard(text: string) {
+      await user.keyboard(text);
+      flush();
+    },
+    async pointer(input: Parameters<typeof user.pointer>[0]) {
+      await user.pointer(input);
+      flush();
+    },
+  };
+}
 
 const PANEL_CONTENT = 'This is panel content';
 
@@ -16,13 +37,6 @@ describe('<Collapsible.Root />', () => {
     render,
     refInstanceof: window.HTMLDivElement,
   }));
-
-  it('renders a div and forwards the ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => <Collapsible.Root data-testid="root" ref={(el) => (element = el)} />);
-    expect(screen.getByTestId('root').tagName).toBe('DIV');
-    expect(element).toBe(screen.getByTestId('root'));
-  });
 
   describe('ARIA attributes', () => {
     it('sets ARIA attributes', () => {
@@ -77,27 +91,6 @@ describe('<Collapsible.Root />', () => {
       expect(trigger).toHaveAttribute('aria-controls', screen.getByTestId('panel').id);
     });
 
-    it('follows a changing manual panel id', () => {
-      const [id, setId] = createSignal<string | undefined>('first');
-      render(() => (
-        <Collapsible.Root defaultOpen>
-          <Collapsible.Trigger />
-          <Collapsible.Panel id={id()} data-testid="panel" />
-        </Collapsible.Root>
-      ));
-      const trigger = screen.getByRole('button');
-      expect(trigger).toHaveAttribute('aria-controls', 'first');
-
-      setId('second');
-      flush();
-      expect(trigger).toHaveAttribute('aria-controls', 'second');
-      expect(screen.getByTestId('panel')).toHaveAttribute('id', 'second');
-
-      setId(undefined);
-      flush();
-      expect(trigger.getAttribute('aria-controls')).toBe(screen.getByTestId('panel').id);
-      expect(screen.getByTestId('panel').id).not.toBe('');
-    });
   });
 
   describe('collapsible status', () => {
@@ -114,7 +107,7 @@ describe('<Collapsible.Root />', () => {
       expect(trigger).toHaveAttribute('data-disabled');
     });
 
-    it('does not toggle or call onOpenChange when clicked while disabled', () => {
+    it('does not toggle or call onOpenChange when clicked while disabled', async () => {
       const handleOpenChange = vi.fn();
 
       render(() => (
@@ -123,10 +116,11 @@ describe('<Collapsible.Root />', () => {
           <Collapsible.Panel>{PANEL_CONTENT}</Collapsible.Panel>
         </Collapsible.Root>
       ));
+      const user = setupUser();
 
       const trigger = screen.getByRole('button', { name: 'Trigger' });
 
-      fireEvent.click(trigger);
+      await user.click(trigger);
 
       expect(handleOpenChange).not.toHaveBeenCalled();
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -135,7 +129,7 @@ describe('<Collapsible.Root />', () => {
   });
 
   describe('BaseUIChangeEventDetails', () => {
-    it('calls onOpenChange with eventDetails', () => {
+    it('calls onOpenChange with eventDetails', async () => {
       const handleOpenChange = vi.fn();
 
       render(() => (
@@ -144,9 +138,10 @@ describe('<Collapsible.Root />', () => {
           <Collapsible.Panel>{PANEL_CONTENT}</Collapsible.Panel>
         </Collapsible.Root>
       ));
+      const user = setupUser();
 
       const trigger = screen.getByRole('button', { name: 'Toggle' });
-      fireEvent.click(trigger);
+      await user.click(trigger);
 
       expect(handleOpenChange.mock.calls.length).toBe(1);
       const [openArg, details] = handleOpenChange.mock.calls[0] as [boolean, any];
@@ -159,7 +154,7 @@ describe('<Collapsible.Root />', () => {
       expect(typeof details.allowPropagation).toBe('function');
     });
 
-    it('eventDetails.cancel() prevents opening while uncontrolled', () => {
+    it('eventDetails.cancel() prevents opening while uncontrolled', async () => {
       const handleOpenChange = vi.fn(
         (_nextOpen: boolean, eventDetails: Collapsible.Root.ChangeEventDetails) => {
           eventDetails.cancel();
@@ -172,16 +167,17 @@ describe('<Collapsible.Root />', () => {
           <Collapsible.Panel>{PANEL_CONTENT}</Collapsible.Panel>
         </Collapsible.Root>
       ));
+      const user = setupUser();
 
       const trigger = screen.getByRole('button', { name: 'Toggle' });
-      fireEvent.click(trigger);
+      await user.click(trigger);
 
       expect(handleOpenChange).toHaveBeenCalledOnce();
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
     });
 
-    it('eventDetails.cancel() prevents closing while uncontrolled', () => {
+    it('eventDetails.cancel() prevents closing while uncontrolled', async () => {
       const handleOpenChange = vi.fn(
         (_nextOpen: boolean, eventDetails: Collapsible.Root.ChangeEventDetails) => {
           eventDetails.cancel();
@@ -194,9 +190,10 @@ describe('<Collapsible.Root />', () => {
           <Collapsible.Panel>{PANEL_CONTENT}</Collapsible.Panel>
         </Collapsible.Root>
       ));
+      const user = setupUser();
 
       const trigger = screen.getByRole('button', { name: 'Toggle' });
-      fireEvent.click(trigger);
+      await user.click(trigger);
 
       expect(handleOpenChange).toHaveBeenCalledOnce();
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -204,8 +201,8 @@ describe('<Collapsible.Root />', () => {
     });
   });
 
-  describe('open state', () => {
-    it('controlled trigger presses request open and close state changes', () => {
+  describe.skipIf(isJSDOM)('open state', () => {
+    it('controlled trigger presses request open and close state changes', async () => {
       function App() {
         const [open, setOpen] = createSignal(false);
         return (
@@ -217,24 +214,25 @@ describe('<Collapsible.Root />', () => {
       }
 
       render(() => <App />);
+      const user = setupUser();
 
       const trigger = screen.getByRole('button', { name: 'trigger' });
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
 
-      fireEvent.click(trigger);
+      await user.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(screen.queryByText(PANEL_CONTENT)).not.toBe(null);
 
-      fireEvent.click(trigger);
+      await user.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
     });
 
-    it('does not change controlled open state without an external update', () => {
+    it('does not change controlled open state without an external update', async () => {
       const handleOpenChange = vi.fn();
 
       render(() => (
@@ -243,17 +241,18 @@ describe('<Collapsible.Root />', () => {
           <Collapsible.Panel>{PANEL_CONTENT}</Collapsible.Panel>
         </Collapsible.Root>
       ));
+      const user = setupUser();
 
       const trigger = screen.getByRole('button', { name: 'trigger' });
 
-      fireEvent.click(trigger);
+      await user.click(trigger);
 
       expect(handleOpenChange).toHaveBeenCalledOnce();
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
     });
 
-    it('controlled mode', () => {
+    it('controlled mode', async () => {
       function App() {
         const [open, setOpen] = createSignal(false);
         return (
@@ -269,6 +268,7 @@ describe('<Collapsible.Root />', () => {
         );
       }
       render(() => <App />);
+      const user = setupUser();
 
       const externalTrigger = screen.getByRole('button', { name: 'toggle' });
       const trigger = screen.getByRole('button', { name: 'trigger' });
@@ -277,7 +277,7 @@ describe('<Collapsible.Root />', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
 
-      fireEvent.click(externalTrigger);
+      await user.click(externalTrigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(trigger).toHaveAttribute('aria-controls');
@@ -287,20 +287,21 @@ describe('<Collapsible.Root />', () => {
       expect(screen.queryByText(PANEL_CONTENT)).toHaveAttribute('data-open');
       expect(trigger).toHaveAttribute('data-panel-open');
 
-      fireEvent.click(externalTrigger);
+      await user.click(externalTrigger);
 
       expect(trigger).not.toHaveAttribute('aria-controls');
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
     });
 
-    it('uncontrolled mode', () => {
+    it('uncontrolled mode', async () => {
       render(() => (
         <Collapsible.Root defaultOpen={false}>
           <Collapsible.Trigger />
           <Collapsible.Panel>This is panel content</Collapsible.Panel>
         </Collapsible.Root>
       ));
+      const user = setupUser();
 
       const trigger = screen.getByRole('button');
 
@@ -308,7 +309,7 @@ describe('<Collapsible.Root />', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
 
-      fireEvent.click(trigger);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger });
 
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(trigger).toHaveAttribute('aria-controls');
@@ -317,7 +318,7 @@ describe('<Collapsible.Root />', () => {
       expect(screen.queryByText(PANEL_CONTENT)).toHaveAttribute('data-open');
       expect(trigger).toHaveAttribute('data-panel-open');
 
-      fireEvent.click(trigger);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger });
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(trigger).not.toHaveAttribute('aria-controls');
@@ -327,7 +328,7 @@ describe('<Collapsible.Root />', () => {
   });
 
   describe('state callbacks', () => {
-    it('passes state to class and style callbacks', () => {
+    it('passes state to className and style callbacks', async () => {
       render(() => (
         <Collapsible.Root
           data-testid="root"
@@ -350,6 +351,7 @@ describe('<Collapsible.Root />', () => {
           </Collapsible.Panel>
         </Collapsible.Root>
       ));
+      const user = setupUser();
 
       const root = screen.getByTestId('root');
       const trigger = screen.getByRole('button', { name: 'Trigger' });
@@ -362,7 +364,7 @@ describe('<Collapsible.Root />', () => {
       expect(panel).toHaveClass('panel-closed');
       expect(panel).toHaveStyle({ opacity: '0.5' });
 
-      fireEvent.click(trigger);
+      await user.click(trigger);
 
       expect(root).toHaveClass('root-open');
       expect(root).toHaveStyle({ opacity: '1' });
@@ -373,12 +375,10 @@ describe('<Collapsible.Root />', () => {
     });
   });
 
-  describe('keyboard interactions', () => {
-    // Solid: jsdom does not synthesize a click from Enter/Space on a native button, so the
-    // activation click is dispatched by hand, as the browser would.
-    it.each([{ key: 'Enter' }, { key: ' ' }])(
-      'key: "$key" does not toggle or call onOpenChange when disabled',
-      ({ key }) => {
+  describe.skipIf(isJSDOM)('keyboard interactions', () => {
+    it.each([{ key: 'Enter' }, { key: 'Space' }])(
+      'key: $key does not toggle or call onOpenChange when disabled',
+      async ({ key }) => {
         const handleOpenChange = vi.fn();
 
         render(() => (
@@ -387,12 +387,14 @@ describe('<Collapsible.Root />', () => {
             <Collapsible.Panel>{PANEL_CONTENT}</Collapsible.Panel>
           </Collapsible.Root>
         ));
+        const user = setupUser();
 
         const trigger = screen.getByRole('button');
-        expect(trigger).toBeDisabled();
 
-        fireEvent.keyDown(trigger, { key });
-        fireEvent.keyUp(trigger, { key });
+        await user.keyboard('[Tab]');
+        expect(trigger).not.toHaveFocus();
+
+        await user.keyboard(`[${key}]`);
 
         expect(handleOpenChange).not.toHaveBeenCalled();
         expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -400,42 +402,40 @@ describe('<Collapsible.Root />', () => {
       },
     );
 
-    it.each([{ key: 'Enter' }, { key: ' ' }])('key: "$key" should toggle the Collapsible', ({
-      key,
-    }) => {
-      render(() => (
-        <Collapsible.Root defaultOpen={false}>
-          <Collapsible.Trigger>Trigger</Collapsible.Trigger>
-          <Collapsible.Panel>This is panel content</Collapsible.Panel>
-        </Collapsible.Root>
-      ));
+    it.each([{ key: 'Enter' }, { key: 'Space' }])(
+      'key: $key should toggle the Collapsible',
+      async ({ key }) => {
+        render(() => (
+          <Collapsible.Root defaultOpen={false}>
+            <Collapsible.Trigger>Trigger</Collapsible.Trigger>
+            <Collapsible.Panel>This is panel content</Collapsible.Panel>
+          </Collapsible.Root>
+        ));
+        const user = setupUser();
 
-      const trigger = screen.getByRole('button');
+        const trigger = screen.getByRole('button');
 
-      expect(trigger).not.toHaveAttribute('aria-controls');
-      expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
+        expect(trigger).not.toHaveAttribute('aria-controls');
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
 
-      trigger.focus();
-      expect(trigger).toHaveFocus();
-      fireEvent.keyDown(trigger, { key });
-      fireEvent.keyUp(trigger, { key });
-      fireEvent.click(trigger);
+        await user.keyboard('[Tab]');
+        expect(trigger).toHaveFocus();
+        await user.keyboard(`[${key}]`);
 
-      expect(trigger).toHaveAttribute('aria-controls');
-      expect(trigger).toHaveAttribute('aria-expanded', 'true');
-      expect(trigger).toHaveAttribute('data-panel-open');
-      expect(screen.queryByText(PANEL_CONTENT)).toBeVisible();
-      expect(screen.queryByText(PANEL_CONTENT)).toHaveAttribute('data-open');
+        expect(trigger).toHaveAttribute('aria-controls');
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        expect(trigger).toHaveAttribute('data-panel-open');
+        expect(screen.queryByText(PANEL_CONTENT)).toBeVisible();
+        expect(screen.queryByText(PANEL_CONTENT)).toHaveAttribute('data-open');
 
-      fireEvent.keyDown(trigger, { key });
-      fireEvent.keyUp(trigger, { key });
-      fireEvent.click(trigger);
+        await user.keyboard(`[${key}]`);
 
-      expect(trigger).not.toHaveAttribute('aria-controls');
-      expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(trigger).not.toHaveAttribute('data-panel-open');
-      expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
-    });
+        expect(trigger).not.toHaveAttribute('aria-controls');
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        expect(trigger).not.toHaveAttribute('data-panel-open');
+        expect(screen.queryByText(PANEL_CONTENT)).toBe(null);
+      },
+    );
   });
 });

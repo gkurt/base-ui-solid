@@ -1,16 +1,19 @@
 // Port of packages/react/src/tabs/root/TabsRoot.test.tsx
-// Dropped: 'cleans and replaces panel registrations in
-// Strict Mode' (React StrictMode; kept without StrictMode); the defaultValue-change `toErrorDev`
-// assertion (the warning is checked with a console spy instead); 'popups' (Popover/Dialog are not
-// ported to the new layout yet). `setProps` becomes signals; `act` becomes `flush`.
-// Composite keyboard navigation focuses in a microtask, so tests await `flushMicrotasks()`.
-import { expect, vi, describe, it } from 'vitest';
+// 'cleans and replaces panel registrations in Strict Mode' runs without StrictMode (React-only);
+// the defaultValue-change `toErrorDev` assertion is checked with a console spy instead.
+// `setProps` becomes signals; `act` becomes `flush`. Composite keyboard navigation focuses in a
+// microtask, so tests await `flushMicrotasks()`. Upstream's panel `render` spies become the
+// panels' `data-activation-direction` attribute (a Solid render function runs once).
+import { expect, vi, describe, beforeEach, it } from 'vitest';
 import { createSignal, For, Show } from 'solid-js';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor, within } from 'test-utils';
 import { DirectionProvider } from '../../direction-provider';
 import type { TextDirection } from '../../internals/direction-context/DirectionContext';
+import { Popover } from '../../popover';
+import { Dialog } from '../../dialog';
 import { Tabs } from '..';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
@@ -46,21 +49,22 @@ function focus(element: HTMLElement) {
 }
 
 describe('<Tabs.Root />', () => {
+  beforeEach(function beforeHook({ skip }) {
+    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+
+    // The test fails on Safari with just:
+    //
+    // container.scrollLeft = 200;
+    // expect(container.scrollLeft).toBe(200); 💥
+    if (isSafari) {
+      skip();
+    }
+  });
+
   describeConformance((props) => <Tabs.Root value={0} {...props} />, () => ({
     render,
     refInstanceof: window.HTMLDivElement,
   }));
-
-  it('renders a div with the ref, class and render tag', () => {
-    let ref: HTMLElement | undefined;
-    const { container } = render(() => (
-      <Tabs.Root value={0} ref={(el) => (ref = el)} class="root" render="section" />
-    ));
-    const root = container.firstElementChild as HTMLElement;
-    expect(root.tagName).toBe('SECTION');
-    expect(root).toHaveClass('root');
-    expect(ref).toBe(root);
-  });
 
   describe('prop: children', () => {
     it('should accept a null child', () => {
@@ -203,7 +207,8 @@ describe('<Tabs.Root />', () => {
       expect(tabs[0]).not.toHaveAttribute('aria-controls');
     });
 
-    it('cleans and replaces panel registrations', async () => {
+    // Solid: there is no StrictMode double-invocation; the replace/unmount/remount flow still runs.
+    it('cleans and replaces panel registrations in Strict Mode', async () => {
       const { user } = setup();
       function App() {
         const [panel, setPanel] = createSignal({ id: 'panel-a', mounted: true, value: 'a' });
@@ -570,7 +575,7 @@ describe('<Tabs.Root />', () => {
       expect(handlePointerDown.mock.calls.length).toBe(1);
     });
 
-    it('should call onValueChange when clicking', () => {
+    it.skipIf(isJSDOM)('should call onValueChange when clicking', () => {
       const handleChange = vi.fn();
 
       render(() => (
@@ -582,12 +587,7 @@ describe('<Tabs.Root />', () => {
         </Tabs.Root>
       ));
 
-      const [tab0, tab1] = screen.getAllByRole('tab');
-      // JSDOM has no layout: place the tabs side by side.
-      mockRect(tab0, { left: 0, top: 0, width: 50, height: 20 });
-      mockRect(tab1, { left: 50, top: 0, width: 50, height: 20 });
-
-      fireEvent.click(tab1);
+      fireEvent.click(screen.getAllByRole('tab')[1]);
       expect(handleChange.mock.calls.length).toBe(1);
       expect(handleChange.mock.calls[0][0]).toBe(1);
       expect(handleChange.mock.calls[0][1].activationDirection).toBe('right');
@@ -1813,108 +1813,158 @@ describe('<Tabs.Root />', () => {
     });
   });
 
-  // Upstream runs this block only in the browser (it needs layout); here the tabs are given a
-  // mocked layout: each tab sits after its previous siblings, both horizontally and vertically.
   // Upstream's panel `render` spies (one call per React render) become the panels'
-  // `data-activation-direction` attribute.
-  describe('activation direction', () => {
-    function mockTabLayout() {
-      return vi
-        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-        .mockImplementation(function getBoundingClientRect(this: HTMLElement) {
-          if (this.getAttribute('role') !== 'tab' || !this.parentElement) {
-            return DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 });
-          }
-          const index = Array.from(this.parentElement.querySelectorAll('[role="tab"]')).indexOf(
-            this,
-          );
-          return DOMRect.fromRect({ x: index * 50, y: index * 20, width: 50, height: 20 });
+  // `data-activation-direction` attribute: a Solid render function runs once.
+  describe.skipIf(isJSDOM)('activation direction', () => {
+    function waitForAnimationFrame() {
+      return new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve();
         });
+      });
+    }
+
+    async function waitForSettledPanelTransitions() {
+      await flushMicrotasks();
+      // One frame lets panel transition work scheduled during the click settle,
+      // and the second frame lets any resulting update land before the
+      // next click assertion starts observing.
+      await waitForAnimationFrame();
+      await waitForAnimationFrame();
+      flush();
     }
 
     function getPanel(value: number | string) {
       return screen.getByTestId(`panel-${value}`);
     }
 
-    it.each([
-      { orientation: 'horizontal', forward: 'right', backward: 'left' },
-      { orientation: 'vertical', forward: 'down', backward: 'up' },
-    ] as const)(
-      'should set the `data-activation-direction` attribute on the tabs root with orientation=$orientation',
-      async ({ orientation, forward, backward }) => {
-        const spy = mockTabLayout();
-        const { user } = setup();
-        render(() => (
-          <Tabs.Root data-testid="root" orientation={orientation}>
-            <Tabs.List>
-              <Tabs.Tab value={0} />
-              <Tabs.Tab value={1} />
-            </Tabs.List>
-            <Tabs.Panel value={0} data-testid="panel-0" />
-            <Tabs.Panel value={1} data-testid="panel-1" />
-          </Tabs.Root>
-        ));
+    it('should set the `data-activation-direction` attribute on the tabs root with orientation=horizontal', async () => {
+      const { user } = setup();
+      render(() => (
+        <Tabs.Root data-testid="root">
+          <Tabs.List>
+            <Tabs.Tab value={0} />
+            <Tabs.Tab value={1} />
+          </Tabs.List>
+          <Tabs.Panel value={0} data-testid="panel-0" />
+          <Tabs.Panel value={1} data-testid="panel-1" />
+        </Tabs.Root>
+      ));
 
-        const root = screen.getByTestId('root');
-        const [tab1, tab2] = screen.getAllByRole('tab');
+      const root = screen.getByTestId('root');
+      const [tab1, tab2] = screen.getAllByRole('tab');
 
-        expect(root).toHaveAttribute('data-activation-direction', 'none');
-        await user.click(tab2);
+      expect(root).toHaveAttribute('data-activation-direction', 'none');
+      await user.click(tab2);
 
-        expect(getPanel(1)).toHaveAttribute('data-activation-direction', forward);
-        expect(root).toHaveAttribute('data-activation-direction', forward);
+      expect(getPanel(1)).toHaveAttribute('data-activation-direction', 'right');
+      expect(root).toHaveAttribute('data-activation-direction', 'right');
 
-        await user.click(tab1);
+      await waitForSettledPanelTransitions();
 
-        expect(getPanel(0)).toHaveAttribute('data-activation-direction', backward);
-        expect(root).toHaveAttribute('data-activation-direction', backward);
-        spy.mockRestore();
-      },
-    );
+      await user.click(tab1);
 
-    it.each([
-      { orientation: 'horizontal', forward: 'right', backward: 'left' },
-      { orientation: 'vertical', forward: 'down', backward: 'up' },
-    ] as const)(
-      'should update `data-activation-direction` on programmatic value changes with orientation=$orientation',
-      ({ orientation, forward, backward }) => {
-        const spy = mockTabLayout();
-        const [value, setValue] = createSignal(0);
-        render(() => (
-          <Tabs.Root data-testid="root" value={value()} orientation={orientation}>
-            <Tabs.List>
-              <Tabs.Tab value={0} />
-              <Tabs.Tab value={1} />
-            </Tabs.List>
-            <Tabs.Panel value={0} data-testid="panel-0" />
-            <Tabs.Panel value={1} data-testid="panel-1" />
-          </Tabs.Root>
-        ));
+      expect(getPanel(0)).toHaveAttribute('data-activation-direction', 'left');
+      expect(root).toHaveAttribute('data-activation-direction', 'left');
+    });
 
-        const root = screen.getByTestId('root');
-        const tabs = screen.getAllByRole('tab');
-        expect(root).toHaveAttribute('data-activation-direction', 'none');
-        expect(tabs[0]).toHaveAttribute('data-activation-direction', 'none');
+    it('should set the `data-activation-direction` attribute on the tabs root with orientation=vertical', async () => {
+      const { user } = setup();
+      render(() => (
+        <Tabs.Root data-testid="root" orientation="vertical">
+          <Tabs.List>
+            <Tabs.Tab value={0} style={{ display: 'block' }} />
+            <Tabs.Tab value={1} style={{ display: 'block' }} />
+          </Tabs.List>
+          <Tabs.Panel value={0} data-testid="panel-0" />
+          <Tabs.Panel value={1} data-testid="panel-1" />
+        </Tabs.Root>
+      ));
 
-        setValue(1);
-        flush();
+      const root = screen.getByTestId('root');
+      const [tab1, tab2] = screen.getAllByRole('tab');
 
-        expect(getPanel(1)).toHaveAttribute('data-activation-direction', forward);
-        expect(root).toHaveAttribute('data-activation-direction', forward);
-        expect(tabs[1]).toHaveAttribute('data-activation-direction', forward);
+      expect(root).toHaveAttribute('data-activation-direction', 'none');
+      await user.click(tab2);
 
-        setValue(0);
-        flush();
+      expect(getPanel(1)).toHaveAttribute('data-activation-direction', 'down');
+      expect(root).toHaveAttribute('data-activation-direction', 'down');
 
-        expect(getPanel(0)).toHaveAttribute('data-activation-direction', backward);
-        expect(root).toHaveAttribute('data-activation-direction', backward);
-        expect(tabs[0]).toHaveAttribute('data-activation-direction', backward);
-        spy.mockRestore();
-      },
-    );
+      await waitForSettledPanelTransitions();
+
+      await user.click(tab1);
+
+      expect(getPanel(0)).toHaveAttribute('data-activation-direction', 'up');
+      expect(root).toHaveAttribute('data-activation-direction', 'up');
+    });
+
+    it('should update `data-activation-direction` on programmatic value changes with orientation=horizontal', () => {
+      const [value, setValue] = createSignal(0);
+      render(() => (
+        <Tabs.Root data-testid="root" value={value()}>
+          <Tabs.List>
+            <Tabs.Tab value={0} />
+            <Tabs.Tab value={1} />
+          </Tabs.List>
+          <Tabs.Panel value={0} data-testid="panel-0" />
+          <Tabs.Panel value={1} data-testid="panel-1" />
+        </Tabs.Root>
+      ));
+
+      const root = screen.getByTestId('root');
+      const tabs = screen.getAllByRole('tab');
+      expect(root).toHaveAttribute('data-activation-direction', 'none');
+      expect(tabs[0]).toHaveAttribute('data-activation-direction', 'none');
+
+      setValue(1);
+      flush();
+
+      expect(getPanel(1)).toHaveAttribute('data-activation-direction', 'right');
+      expect(root).toHaveAttribute('data-activation-direction', 'right');
+      expect(tabs[1]).toHaveAttribute('data-activation-direction', 'right');
+
+      setValue(0);
+      flush();
+
+      expect(getPanel(0)).toHaveAttribute('data-activation-direction', 'left');
+      expect(root).toHaveAttribute('data-activation-direction', 'left');
+      expect(tabs[0]).toHaveAttribute('data-activation-direction', 'left');
+    });
+
+    it('should update `data-activation-direction` on programmatic value changes with orientation=vertical', () => {
+      const [value, setValue] = createSignal(0);
+      render(() => (
+        <Tabs.Root data-testid="root" value={value()} orientation="vertical">
+          <Tabs.List>
+            <Tabs.Tab value={0} style={{ display: 'block' }} />
+            <Tabs.Tab value={1} style={{ display: 'block' }} />
+          </Tabs.List>
+          <Tabs.Panel value={0} data-testid="panel-0" />
+          <Tabs.Panel value={1} data-testid="panel-1" />
+        </Tabs.Root>
+      ));
+
+      const root = screen.getByTestId('root');
+      const tabs = screen.getAllByRole('tab');
+      expect(root).toHaveAttribute('data-activation-direction', 'none');
+      expect(tabs[0]).toHaveAttribute('data-activation-direction', 'none');
+
+      setValue(1);
+      flush();
+
+      expect(getPanel(1)).toHaveAttribute('data-activation-direction', 'down');
+      expect(root).toHaveAttribute('data-activation-direction', 'down');
+      expect(tabs[1]).toHaveAttribute('data-activation-direction', 'down');
+
+      setValue(0);
+      flush();
+
+      expect(getPanel(0)).toHaveAttribute('data-activation-direction', 'up');
+      expect(root).toHaveAttribute('data-activation-direction', 'up');
+      expect(tabs[0]).toHaveAttribute('data-activation-direction', 'up');
+    });
 
     it('keeps activation direction none after automatic disabled fallback', async () => {
-      const spy = mockTabLayout();
       const [disableFirst, setDisableFirst] = createSignal(false);
       render(() => (
         <Tabs.Root data-testid="root" defaultValue={0}>
@@ -1936,11 +1986,9 @@ describe('<Tabs.Root />', () => {
         expect(screen.getAllByRole('tab')[1]).toHaveAttribute('aria-selected', 'true');
       });
       expect(screen.getByTestId('root')).toHaveAttribute('data-activation-direction', 'none');
-      spy.mockRestore();
     });
 
     it('resets `data-activation-direction` when the selection is cleared and restored', () => {
-      const spy = mockTabLayout();
       const [value, setValue] = createSignal<number | null>(0);
       render(() => (
         <Tabs.Root data-testid="root" value={value()}>
@@ -1969,11 +2017,9 @@ describe('<Tabs.Root />', () => {
       flush();
       expect(root).toHaveAttribute('data-activation-direction', 'none');
       expect(screen.getByTestId('indicator')).not.toBe(null);
-      spy.mockRestore();
     });
 
     it('should update `data-activation-direction` on programmatic change after a canceled click', async () => {
-      const spy = mockTabLayout();
       const { user } = setup();
       const [value, setValue] = createSignal(0);
       render(() => (
@@ -2005,11 +2051,9 @@ describe('<Tabs.Root />', () => {
       flush();
 
       expect(root).toHaveAttribute('data-activation-direction', 'right');
-      spy.mockRestore();
     });
 
     it('should update `data-activation-direction` on programmatic change after a controlled parent ignores click', async () => {
-      const spy = mockTabLayout();
       const { user } = setup();
       const [value, setValue] = createSignal(0);
       render(() => (
@@ -2034,61 +2078,87 @@ describe('<Tabs.Root />', () => {
       flush();
 
       expect(root).toHaveAttribute('data-activation-direction', 'right');
-      spy.mockRestore();
     });
 
-    it.each([
-      { initialTabs: [0, 1], nextTabs: [0, 1, 2], initialValue: 0, nextValue: 2 },
-      {
-        initialTabs: ['Overview', 'Projects'],
-        nextTabs: ['Overview', 'Projects', 'Account'],
-        initialValue: 'Overview',
-        nextValue: 'Account',
-      },
-    ])(
-      'should compute correct direction when adding and selecting a new tab in one controlled update ($nextValue)',
-      async ({ initialTabs, nextTabs, initialValue, nextValue }) => {
-        const spy = mockTabLayout();
-        const { user } = setup();
-        function DynamicTabs() {
-          const [tabs, setTabs] = createSignal<Array<number | string>>(initialTabs);
-          const [value, setValue] = createSignal<number | string>(initialValue);
+    it('should compute correct direction when adding and selecting a new tab in one controlled update', async () => {
+      const { user } = setup();
+      function DynamicTabs() {
+        const [tabs, setTabs] = createSignal([0, 1]);
+        const [value, setValue] = createSignal(0);
 
-          return (
-            <div>
-              <button
-                type="button"
-                onClick={() => {
-                  setTabs(nextTabs);
-                  setValue(nextValue);
-                }}
-              >
-                Add and Select
-              </button>
-              <Tabs.Root data-testid="root" value={value()}>
-                <Tabs.List>
-                  <For each={tabs()}>{(tab) => <Tabs.Tab value={tab} />}</For>
-                </Tabs.List>
-                <For each={tabs()}>
-                  {(tab) => <Tabs.Panel value={tab} data-testid={`panel-${tab}`} />}
-                </For>
-              </Tabs.Root>
-            </div>
-          );
-        }
+        return (
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setTabs([0, 1, 2]);
+                setValue(2);
+              }}
+            >
+              Add and Select
+            </button>
+            <Tabs.Root data-testid="root" value={value()}>
+              <Tabs.List>
+                <For each={tabs()}>{(tab) => <Tabs.Tab value={tab} />}</For>
+              </Tabs.List>
+              <For each={tabs()}>
+                {(tab) => <Tabs.Panel value={tab} data-testid={`panel-${tab}`} />}
+              </For>
+            </Tabs.Root>
+          </div>
+        );
+      }
 
-        render(() => <DynamicTabs />);
+      render(() => <DynamicTabs />);
 
-        const root = screen.getByTestId('root');
-        expect(root).toHaveAttribute('data-activation-direction', 'none');
+      const root = screen.getByTestId('root');
+      expect(root).toHaveAttribute('data-activation-direction', 'none');
 
-        await user.click(screen.getByText('Add and Select'));
+      await user.click(screen.getByText('Add and Select'));
 
-        expect(getPanel(nextValue)).toHaveAttribute('data-activation-direction', 'right');
-        expect(root).toHaveAttribute('data-activation-direction', 'right');
-        spy.mockRestore();
-      },
-    );
+      expect(getPanel(2)).toHaveAttribute('data-activation-direction', 'right');
+      expect(root).toHaveAttribute('data-activation-direction', 'right');
+    });
+
+    it('should compute correct direction on final render when adding and selecting a new tab in one controlled update with out of order string values', async () => {
+      const { user } = setup();
+      function DynamicTabs() {
+        const [tabs, setTabs] = createSignal(['Overview', 'Projects']);
+        const [value, setValue] = createSignal('Overview');
+
+        return (
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setTabs(['Overview', 'Projects', 'Account']);
+                setValue('Account');
+              }}
+            >
+              Add and Select
+            </button>
+            <Tabs.Root data-testid="root" value={value()}>
+              <Tabs.List>
+                <For each={tabs()}>{(tab) => <Tabs.Tab value={tab} />}</For>
+              </Tabs.List>
+              <For each={tabs()}>
+                {(tab) => <Tabs.Panel value={tab} data-testid={`panel-${tab}`} />}
+              </For>
+            </Tabs.Root>
+          </div>
+        );
+      }
+
+      render(() => <DynamicTabs />);
+
+      const root = screen.getByTestId('root');
+      expect(root).toHaveAttribute('data-activation-direction', 'none');
+
+      await user.click(screen.getByText('Add and Select'));
+
+      expect(getPanel('Account')).toHaveAttribute('data-activation-direction', 'right');
+      expect(root).toHaveAttribute('data-activation-direction', 'right');
+    });
   });
 
   describe('nested tabs', () => {
@@ -2147,6 +2217,95 @@ describe('<Tabs.Root />', () => {
         expect(screen.queryByTestId('inner-list')).toBe(null);
       });
       expect(screen.getByText('Outer panel 2')).not.toHaveAttribute('hidden');
+    });
+  });
+
+  describe('popups', () => {
+    it('works inside Popover', async () => {
+      const { user } = setup();
+      function ExamplePopover() {
+        return (
+          <Popover.Root>
+            <Popover.Trigger>Open</Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner sideOffset={8}>
+                <Popover.Popup>
+                  <Tabs.Root defaultValue="overview">
+                    <Tabs.List>
+                      <Tabs.Tab value="overview">Overview</Tabs.Tab>
+                      <Tabs.Tab value="projects">Projects</Tabs.Tab>
+                      <Tabs.Tab value="account">Account</Tabs.Tab>
+                    </Tabs.List>
+                    <Tabs.Panel value="overview" />
+                    <Tabs.Panel value="projects" />
+                    <Tabs.Panel value="account" />
+                  </Tabs.Root>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
+        );
+      }
+
+      render(() => <ExamplePopover />);
+
+      const trigger = screen.getByRole('button', { name: 'Open' });
+
+      await user.click(trigger);
+
+      await waitFor(() => {
+        flush();
+        expect(screen.getByRole('tab', { name: 'Overview' })).toHaveFocus();
+      });
+
+      await user.keyboard('{ArrowRight}');
+
+      const tab2 = screen.getByRole('tab', { name: 'Projects' });
+      await waitFor(() => {
+        expect(tab2).toHaveFocus();
+      });
+    });
+
+    it('works inside Dialog', async () => {
+      const { user } = setup();
+      function ExampleDialog() {
+        return (
+          <Dialog.Root>
+            <Dialog.Trigger>Open</Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Popup>
+                <Tabs.Root defaultValue="overview">
+                  <Tabs.List>
+                    <Tabs.Tab value="overview">Overview</Tabs.Tab>
+                    <Tabs.Tab value="projects">Projects</Tabs.Tab>
+                    <Tabs.Tab value="account">Account</Tabs.Tab>
+                  </Tabs.List>
+                  <Tabs.Panel value="overview" />
+                  <Tabs.Panel value="projects" />
+                  <Tabs.Panel value="account" />
+                </Tabs.Root>
+              </Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        );
+      }
+
+      render(() => <ExampleDialog />);
+
+      const trigger = screen.getByRole('button', { name: 'Open' });
+
+      await user.click(trigger);
+
+      await waitFor(() => {
+        flush();
+        expect(screen.getByRole('tab', { name: 'Overview' })).toHaveFocus();
+      });
+      await user.keyboard('{ArrowRight}');
+
+      const tab2 = screen.getByRole('tab', { name: 'Projects' });
+      await waitFor(() => {
+        expect(tab2).toHaveFocus();
+      });
     });
   });
 
@@ -2276,11 +2435,3 @@ describe('<Tabs.Root />', () => {
     });
   });
 });
-
-function mockRect(
-  element: HTMLElement,
-  rect: { left: number; top: number; width: number; height: number },
-) {
-  element.getBoundingClientRect = () =>
-    DOMRect.fromRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
-}

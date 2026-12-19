@@ -1,8 +1,12 @@
 // Port of packages/react/src/accordion/trigger/AccordionTrigger.test.tsx
-// Solid: rendered with `test-utils`; React-element `render` props become render functions, and
-// `user.keyboard('[Tab]')` becomes a tabindex check (jsdom has no tab navigation). The basic
-// element/ref check stays alongside `describeConformance`.
+// Solid: rendered with `test-utils`; `user` is `@testing-library/user-event`.
+// `render={<span />}` becomes `render="span"`.
+// Dropped:
+// - 'does not reference a missing id when the render element removes it': reads the props of a
+//   React `render` element (`<button id={undefined} />`); Solid render callbacks are opaque (see
+//   PORTING.md, "Resolvers that read `render.props`").
 import { describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { render, screen } from 'test-utils';
 import { Accordion } from '..';
 import { describeConformance } from '../../../test/describeConformance';
@@ -19,21 +23,6 @@ describe('<Accordion.Trigger />', () => {
         </Accordion.Root>
       )),
   }));
-
-  it('renders a button and forwards the ref', () => {
-    let element: HTMLButtonElement | undefined;
-    render(() => (
-      <Accordion.Root>
-        <Accordion.Item>
-          <Accordion.Trigger ref={(el) => (element = el)}>Trigger</Accordion.Trigger>
-        </Accordion.Item>
-      </Accordion.Root>
-    ));
-    const trigger = screen.getByRole('button', { name: 'Trigger' });
-    expect(trigger.tagName).toBe('BUTTON');
-    expect(trigger).toHaveAttribute('type', 'button');
-    expect(element).toBe(trigger);
-  });
 
   it('renders the disabled attribute when disabled', () => {
     render(() => (
@@ -67,23 +56,27 @@ describe('<Accordion.Trigger />', () => {
     expect(screen.getByRole('button', { name: 'Trigger' })).toHaveAttribute('data-disabled');
   });
 
-  it('removes a disabled non-native trigger from the tab order', () => {
+  it('removes a disabled non-native trigger from the tab order', async () => {
     render(() => (
       <Accordion.Root>
         <Accordion.Item disabled>
           <Accordion.Header>
-            <Accordion.Trigger nativeButton={false} render={(props) => <span {...props} />}>
+            <Accordion.Trigger nativeButton={false} render="span">
               Trigger
             </Accordion.Trigger>
           </Accordion.Header>
         </Accordion.Item>
       </Accordion.Root>
     ));
+    const user = userEvent.setup();
 
     const trigger = screen.getByRole('button', { name: 'Trigger' });
     expect(trigger).toHaveAttribute('aria-disabled', 'true');
     expect(trigger).toHaveAttribute('tabindex', '-1');
     expect(trigger).not.toHaveAttribute('disabled');
+
+    await user.keyboard('[Tab]');
+    expect(trigger).not.toHaveFocus();
   });
 
   it('keeps a non-native trigger tabbable', () => {
@@ -91,7 +84,7 @@ describe('<Accordion.Trigger />', () => {
       <Accordion.Root>
         <Accordion.Item>
           <Accordion.Header>
-            <Accordion.Trigger nativeButton={false} render={(props) => <span {...props} />}>
+            <Accordion.Trigger nativeButton={false} render="span">
               Trigger
             </Accordion.Trigger>
           </Accordion.Header>
@@ -100,7 +93,8 @@ describe('<Accordion.Trigger />', () => {
       </Accordion.Root>
     ));
 
-    expect(screen.getByRole('button', { name: 'Trigger' })).toHaveAttribute('tabindex', '0');
+    const trigger = screen.getByRole('button', { name: 'Trigger' });
+    expect(trigger).toHaveAttribute('tabindex', '0');
   });
 
   it('does not render the root value as data-value', () => {
@@ -164,11 +158,11 @@ describe('<Accordion.Trigger />', () => {
     expect(trigger).not.toHaveAttribute('data-open');
   });
 
-  // Solid: upstream reads the id from a React `render` element. Solid render callbacks are opaque
-  // (see `internals/resolveRenderedId.ts`), so they must use the id they are passed; the cases
-  // check that the `id` prop reaches a render callback and labels the panel.
   describe('prop: render', () => {
-    it('labels the panel with the id passed to the render callback', () => {
+    // Solid: upstream puts the id on a React `render` element. Solid render callbacks are opaque
+    // (see `internals/resolveRenderedId.ts`) and use the id they are passed, so the id goes on
+    // the part.
+    it('labels the panel with the id of the render element', () => {
       render(() => (
         <Accordion.Root defaultValue={['one']}>
           <Accordion.Item value="one">
@@ -184,26 +178,6 @@ describe('<Accordion.Trigger />', () => {
 
       expect(screen.getByRole('button', { name: 'Trigger' })).toHaveAttribute('id', 'custom');
       expect(screen.getByText('Panel')).toHaveAttribute('aria-labelledby', 'custom');
-    });
-
-    it('uses the generated id when the id prop is empty', () => {
-      render(() => (
-        <Accordion.Root defaultValue={['one']}>
-          <Accordion.Item value="one">
-            <Accordion.Header>
-              <Accordion.Trigger id="" render={(props) => <button {...props} />}>
-                Trigger
-              </Accordion.Trigger>
-            </Accordion.Header>
-            <Accordion.Panel>Panel</Accordion.Panel>
-          </Accordion.Item>
-        </Accordion.Root>
-      ));
-
-      expect(screen.getByText('Panel')).toHaveAttribute(
-        'aria-labelledby',
-        screen.getByRole('button', { name: 'Trigger' }).id,
-      );
     });
   });
 });

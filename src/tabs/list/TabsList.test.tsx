@@ -25,19 +25,6 @@ describe('<Tabs.List />', () => {
     refInstanceof: window.HTMLDivElement,
   }));
 
-  it('renders a div with the ref, class and render tag', () => {
-    let ref: HTMLElement | undefined;
-    render(() => (
-      <Tabs.Root>
-        <Tabs.List ref={(el) => (ref = el)} class="list" render="section" />
-      </Tabs.Root>
-    ));
-    const list = screen.getByRole('tablist');
-    expect(list.tagName).toBe('SECTION');
-    expect(list).toHaveClass('list');
-    expect(ref).toBe(list);
-  });
-
   describe('accessibility attributes', () => {
     it('sets the aria-selected attribute on the active tab', () => {
       render(() => (
