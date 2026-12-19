@@ -1,6 +1,5 @@
 // Port of packages/react/src/select/item/SelectItem.test.tsx
-// Dropped: 'should allow pointer click after a typeahead sequence that ends with Space'
-// (`skipIf(isJSDOM)`: browser-only). `ignoreActWarnings` has no counterpart. `act` becomes
+// `ignoreActWarnings` has no counterpart. `act` becomes
 // `flush`/`flushMicrotasks`, the `clockOptions` fake clock becomes
 // `vi.useFakeTimers({ shouldAdvanceTime: true })`, and React state in the reorder case becomes
 // signals with `<For>`.
@@ -8,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { For } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Select } from '..';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
@@ -159,7 +159,7 @@ describe('<Select.Item />', () => {
     expect(positioner).not.toBeVisible();
   });
 
-  it('navigating with keyboard should focus item', async () => {
+  it.skipIf(!isJSDOM)('navigating with keyboard should focus item', async () => {
     const user = setupUser();
     render(() => (
       <Select.Root>
@@ -199,7 +199,7 @@ describe('<Select.Item />', () => {
     });
   });
 
-  it('should select item when Enter key is pressed', async () => {
+  it.skipIf(!isJSDOM)('should select item when Enter key is pressed', async () => {
     const user = setupUser();
     render(() => (
       <Select.Root>
@@ -535,8 +535,45 @@ describe('<Select.Item />', () => {
       expect(screen.getByRole('option', { name: 'three' })).toHaveFocus();
     });
   });
+  it.skipIf(isJSDOM)(
+    'should allow pointer click after a typeahead sequence that ends with Space',
+    async () => {
+      render(() => (
+        <Select.Root defaultOpen>
+          <Select.Trigger data-testid="trigger">
+            <Select.Value data-testid="value" />
+          </Select.Trigger>
+          <Select.Portal>
+            <Select.Positioner>
+              <Select.Popup>
+                <Select.Item value="one">Item One</Select.Item>
+                <Select.Item value="two">Item Two</Select.Item>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      ));
+      const user = setupUser();
 
-  describe('quick selection', () => {
+      const [firstItem, secondItem] = screen.getAllByRole('option');
+
+      await focus(firstItem);
+
+      await user.keyboard('item t ');
+
+      await waitFor(() => {
+        expect(secondItem).toHaveFocus();
+      });
+
+      await user.click(secondItem);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('value').textContent).toBe('two');
+      });
+    },
+  );
+
+  describe.skipIf(!isJSDOM)('quick selection', () => {
     beforeEach(() => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
     });
@@ -1003,7 +1040,7 @@ describe('<Select.Item />', () => {
     });
   });
 
-  describe('style hooks', () => {
+  describe.skipIf(!isJSDOM)('style hooks', () => {
     it('should apply data-highlighted attribute when item is highlighted', async () => {
       const user = setupUser();
       render(() => (

@@ -1,14 +1,8 @@
 // Port of packages/react/src/select/popup/SelectPopup.test.tsx
-// `popupFocusConformanceTests` (shared suite in `test/`) runs at the end of the top-level describe.
-// Dropped:
-// - The `skipIf(isJSDOM)` cases that need real layout: browser zoom, ltr/rtl inline alignment,
-//   reopen alignment, the `rtl alignment` describe, anchor-width seeding, and the controlled
-//   `open` exit-animation and `tabbing during the exit animation` describes (CSS animations).
-// Kept in jsdom although upstream skips it there: the `aligned popup scroll resizing` describe.
-// Its viewport and element geometry is fully stubbed, so it runs unchanged here.
-// Solid-only tests (marked) cover the `alignItemWithTrigger` fallback near the viewport edges or
-// below the min height, and that opening the popup and focusing the selected item never scrolls
-// the page.
+// Same cases, order and gates as upstream; `popupFocusConformanceTests` (shared suite in `test/`)
+// runs where upstream calls it. Solid: `render(() => ...)`, signals for React state, `For` for
+// keyed lists, `focus()` for `act(() => el.focus())`, and `isInaccessible` for MUI's
+// `toBeInaccessible()`.
 import { expect, describe, it, afterEach, beforeEach, vi } from 'vitest';
 import { Errored, For } from 'solid-js';
 import type { JSX } from '@solidjs/web';
