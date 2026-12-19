@@ -2,7 +2,7 @@
 //
 // Solid: rewritten against `test-utils`. `render={<div />}` becomes `render="div"`.
 // `describeConformance` takes the minimal element as a component and `render` an accessor.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import type { JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
@@ -10,8 +10,11 @@ import { render, screen } from 'test-utils';
 import * as FilterDropdown from '../../../test/filterDropdown';
 import { describeConformance } from '../../../test/describeConformance';
 import type { FilterDropdownRoot } from '../root/FilterDropdownRoot';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
 
 describe('<FilterDropdown.Clear />', () => {
+  beforeEach(resetBrowserPointer);
+
   describeConformance((props) => <FilterDropdown.Clear {...props} />, () => ({
     refInstanceof: window.HTMLButtonElement,
     button: true,

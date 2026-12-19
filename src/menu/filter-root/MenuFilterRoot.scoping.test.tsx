@@ -3,17 +3,16 @@
 // Solid: rewritten against `test-utils`; `setProps` becomes signals, `act(...)` becomes `flush()`,
 // `className` is `class`, `useRefWithInit(() => Menu.createHandle())` is a plain
 // `Menu.createHandle()`, `{cond && <Item/>}` is `<Show>`, and a part that throws is caught by an
-// `<Errored>` boundary around it (see PORTING.md) instead of rejecting `render`. The `isJSDOM` branch of `pressTab`
-// is the only one kept. Positioning settles after the synchronous `render`, so the first
-// `toBeVisible()` checks are awaited.
+// `<Errored>` boundary around it (see PORTING.md) instead of rejecting `render`. Positioning
+// settles after the synchronous `render`, so the first `toBeVisible()` checks are awaited.
 //
-// Dropped: "leaving a plain submenu while it animates out" (4 cases, `describe.skipIf(isJSDOM)`):
-// they need a real CSS exit transition to observe `data-ending-style` mid-animation.
+// Nothing dropped.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Errored, Show, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Menu } from '..';
 
 describe('<Menu.FilterProvider><Menu.Root/></Menu.FilterProvider>', () => {
@@ -456,6 +455,109 @@ describe('<Menu.FilterProvider><Menu.Root/></Menu.FilterProvider>', () => {
     expect(input).toHaveAttribute('aria-activedescendant', trigger.id);
   });
 
+  describe.skipIf(isJSDOM)('leaving a plain submenu while it animates out', () => {
+    function PlainSubmenuMenu() {
+      return (
+        <>
+          <style>
+            {'.exiting { transition: opacity 300ms; } .exiting[data-ending-style] { opacity: 0; }'}
+          </style>
+          <Menu.FilterProvider>
+            <Menu.Root defaultOpen>
+              <Menu.Trigger>Actions</Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner>
+                  <Menu.Popup class="exiting">
+                    <Menu.Input aria-label="Filter actions" />
+                    <Menu.List>
+                      <Menu.Item>Rename</Menu.Item>
+                      <Menu.SubmenuRoot>
+                        <Menu.SubmenuTrigger>Share</Menu.SubmenuTrigger>
+                        <Menu.Portal>
+                          <Menu.Positioner>
+                            <Menu.Popup class="exiting" data-testid="submenu">
+                              <Menu.Item>Email</Menu.Item>
+                            </Menu.Popup>
+                          </Menu.Positioner>
+                        </Menu.Portal>
+                      </Menu.SubmenuRoot>
+                    </Menu.List>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </Menu.FilterProvider>
+        </>
+      );
+    }
+
+    it.each(['ArrowLeft', 'Escape'])(
+      'highlights the trigger as soon as %s closes the submenu',
+      async (key) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        const user = userEvent.setup();
+        render(() => <PlainSubmenuMenu />);
+
+        const input = screen.getByRole('searchbox', { name: 'Filter actions' });
+        await waitFor(() => {
+          expect(input).toHaveFocus();
+        });
+        await user.keyboard('[ArrowDown][ArrowDown][ArrowRight]');
+        await waitFor(() => {
+          expect(screen.getByRole('menuitem', { name: 'Email' })).toHaveFocus();
+        });
+
+        await user.keyboard(`[${key}]`);
+
+        expect(screen.getByTestId('submenu')).toHaveAttribute('data-ending-style');
+        expect(input).toHaveFocus();
+        expect(screen.getByRole('menuitem', { name: 'Share' })).toHaveAttribute('data-highlighted');
+        expect(input).not.toHaveAttribute('data-highlighted');
+      },
+    );
+
+    it('keeps focus off the input while an item press closes the whole menu', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+      const user = userEvent.setup();
+      render(() => <PlainSubmenuMenu />);
+
+      const input = screen.getByRole('searchbox', { name: 'Filter actions' });
+      await waitFor(() => {
+        expect(input).toHaveFocus();
+      });
+      await user.keyboard('[ArrowDown][ArrowDown][ArrowRight]');
+      await waitFor(() => {
+        expect(screen.getByRole('menuitem', { name: 'Email' })).toHaveFocus();
+      });
+
+      await user.keyboard('[Enter]');
+
+      expect(screen.getByTestId('submenu')).toHaveAttribute('data-ending-style');
+      expect(input).toBeInTheDocument();
+      expect(input).not.toHaveFocus();
+    });
+
+    it('returns focus to the input as soon as the pointer closes the submenu', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+      render(() => <PlainSubmenuMenu />);
+
+      // The bare instance skips user-event's pointer-events check, which a popup opened by hover
+      // fails while it transitions in.
+      await userEvent.hover(screen.getByRole('menuitem', { name: 'Share' }));
+      const email = await screen.findByRole('menuitem', { name: 'Email' });
+      await userEvent.hover(email);
+      await waitFor(() => {
+        expect(email).toHaveFocus();
+      });
+
+      await userEvent.hover(screen.getByRole('menuitem', { name: 'Rename' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('submenu')).toHaveAttribute('data-ending-style');
+      });
+      expect(screen.getByRole('searchbox', { name: 'Filter actions' })).toHaveFocus();
+    });
+  });
+
   describe('trigger key relay', () => {
     function HoverMenu() {
       return (
@@ -809,7 +911,7 @@ describe('<Menu.FilterProvider><Menu.Root/></Menu.FilterProvider>', () => {
 
     // The query a closed popup held resets after it unmounts, outside the act scope a browser
     // run can await, so the reopen flow is checked where that reset is synchronous.
-    it('keeps the highlight when an item is appended after reopening from a filtered session', async () => {
+    it.skipIf(!isJSDOM)('keeps the highlight when an item is appended after reopening from a filtered session', async () => {
         const [appended, setAppended] = createSignal(false);
         function ReopenMenu() {
           return (
@@ -919,7 +1021,13 @@ describe('independent menu focus inside a filterable menu', () => {
       user: { tab: (options?: { shift?: boolean }) => Promise<void> },
       shift: boolean,
     ) {
-      await user.tab({ shift });
+      if (isJSDOM) {
+        await user.tab({ shift });
+        return;
+      }
+      const { userEvent: browserUser } = await import('vitest/browser');
+      await browserUser.keyboard(shift ? '{Shift>}[Tab]{/Shift}' : '[Tab]');
+      flush();
     }
 
     // Modal focus management hides everything outside the popup from assistive technology, the
@@ -1106,7 +1214,7 @@ describe('independent menu focus inside a filterable menu', () => {
     });
 
     // jsdom drops the pointer type, so the open method can't be observed there.
-    it('does not trap a menu opened by touch', async () => {
+    it.skipIf(isJSDOM)('does not trap a menu opened by touch', async () => {
       render(() => (
         <Menu.FilterProvider>
           <Menu.Root>

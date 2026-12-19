@@ -1,11 +1,14 @@
 // Port of packages/react/src/menu/filter-root/useMenuFilterSubmenuTrigger.test.tsx
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`.
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
 
 describe('<Menu.SubmenuTrigger />', () => {
+  beforeEach(resetBrowserPointer);
+
   it('keeps real focus on the parent input until the submenu opens', async () => {
     const user = userEvent.setup();
     render(() => (

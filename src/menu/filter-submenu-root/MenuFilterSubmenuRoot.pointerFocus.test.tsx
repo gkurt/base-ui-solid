@@ -3,13 +3,14 @@
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()` and `waitSingleFrame` awaits
 // one animation frame. The conditional `Menu.FilterProvider` / `React.Fragment` wrapper becomes a
 // `<Show>`. Nothing dropped.
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
 import { Menu } from '..';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
 
 function waitSingleFrame() {
   return new Promise<void>((resolve) => {
@@ -76,6 +77,8 @@ async function press(trigger: HTMLElement, pointerType: string) {
 }
 
 describe.each([false, true])('submenu pointer focus with filteredParent=%s', (filteredParent) => {
+  beforeEach(resetBrowserPointer);
+
   it.each(['mouse', 'touch', 'pen'])(
     'handles a %s press without hover opening',
     async (pointerType) => {
