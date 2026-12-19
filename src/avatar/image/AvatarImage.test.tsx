@@ -1,7 +1,7 @@
 // Port of packages/react/src/avatar/image/AvatarImage.test.tsx
 // Solid: rendered with `test-utils`; `rerender` becomes a signal; image attributes use their DOM
 // names (`srcset`, `crossorigin`, `referrerpolicy`); `render={<img />}` becomes a render function.
-// Dropped: `describeConformance` (React conformance suite), the server-rendering/hydration
+// Dropped: the server-rendering/hydration
 // cases (`renderToString`), and the React-element `render` cases ("resets the status when a
 // rendered image changes source", "preserves loaded status when the render element changes"). The browser-only `animations` group is ported where jsdom allows: it
 // has no `getAnimations`, so exits complete at once.
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Avatar } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 type MockImage = {
   complete: boolean;
@@ -75,6 +76,13 @@ function mockImageLoading({ completeOnSet = false, naturalWidth = 100 } = {}) {
 }
 
 describe('<Avatar.Image />', () => {
+  describeConformance((props) => <Avatar.Image src="test.png" {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Avatar.Root>{node()}</Avatar.Root>);
+    },
+    refInstanceof: window.HTMLImageElement,
+  }));
+
   let restoreImage: () => void;
 
   function installImageMock(options?: Parameters<typeof mockImageLoading>[0]) {

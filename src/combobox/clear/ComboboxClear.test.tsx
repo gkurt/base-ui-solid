@@ -1,6 +1,5 @@
 // Port of packages/react/src/combobox/clear/ComboboxClear.test.tsx
 // Dropped:
-// - `describeConformance` (React conformance suite).
 // - `animations` describe (2 cases): `skipIf(isJSDOM)`, needs real CSS transitions.
 // Adapted: `key`ed `.map` lists become `<For>`, `className` becomes `class`, and
 // `BASE_UI_ANIMATIONS_DISABLED` is set in `beforeEach` (upstream's renderer does it).
@@ -10,8 +9,22 @@ import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Combobox } from '..';
 import { Autocomplete } from '../../autocomplete';
 import { setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.Clear />', () => {
+  describeConformance((props) => <Combobox.Clear {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+    render(node) {
+      return render(() => (
+        <Combobox.Root defaultValue="a">
+          <Combobox.Input />
+          {node()}
+        </Combobox.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

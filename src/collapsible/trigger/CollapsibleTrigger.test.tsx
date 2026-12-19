@@ -1,11 +1,19 @@
 // Port of packages/react/src/collapsible/trigger/CollapsibleTrigger.test.tsx
-// Solid: rendered with `test-utils`. Dropped: `describeConformance` (React conformance suite);
-// a render-function case covers `render`. `render={<span />}` becomes `render="span"`.
+// Solid: rendered with `test-utils`. A render-function case stays alongside `describeConformance`.
+// `render={<span />}` becomes `render="span"`.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from 'test-utils';
 import { Collapsible } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Collapsible.Trigger />', () => {
+  describeConformance((props) => <Collapsible.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render: (node) => render(() => <Collapsible.Root>{node()}</Collapsible.Root>),
+  }));
+
   it('throws when rendered outside a Collapsible.Root', () => {
     expect(() => render(() => <Collapsible.Trigger />)).toThrow(
       'CollapsibleRootContext is missing. Collapsible parts must be placed within <Collapsible.Root>.',

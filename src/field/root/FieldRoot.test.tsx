@@ -5,7 +5,6 @@
 //
 // Dropped cases:
 // - React-only:
-//   - describeConformance (React conformance suite)
 //   - does not set `aria-labelledby` during SSR when Field.Label is absent (SSR)
 //   - keeps `aria-labelledby` valid when toggling from Checkbox.Root to Select.Root after hydration (SSR)
 //   - removes `aria-labelledby` when Field.Label is removed after hydration (SSR)
@@ -50,6 +49,7 @@ import { useLabelableContext } from '../../internals/labelable-provider/Labelabl
 import { useFieldRootContext } from '../../internals/field-root-context/FieldRootContext';
 import { useRegisterFieldControl } from '../../internals/field-register-control/useRegisterFieldControl';
 import { useBaseUiId } from '../../internals/useBaseUiId';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 5; i += 1) {
@@ -92,6 +92,11 @@ function ToggleControl(props: { value?: string; 'data-testid'?: string }) {
 }
 
 describe('<Field.Root />', () => {
+  describeConformance((props) => <Field.Root {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render,
+  }));
+
   it('updates label association when replacing one control with another', async () => {
     const [showB, setShowB] = createSignal(false);
 

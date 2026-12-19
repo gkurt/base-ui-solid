@@ -1,11 +1,26 @@
 // Port of packages/react/src/dialog/viewport/DialogViewport.test.tsx
-// Dropped: `describeConformance` (React conformance suite). `setProps` becomes a signal.
+// `setProps` becomes a signal.
 import { describe, expect, it } from 'vitest';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Dialog } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Dialog.Viewport />', () => {
+  describeConformance((props) => <Dialog.Viewport {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => {
+      return render(() => (
+        <Dialog.Root open modal={false}>
+          <Dialog.Portal>
+            {node()}
+            <Dialog.Popup />
+          </Dialog.Portal>
+        </Dialog.Root>
+      ));
+    },
+  }));
+
   it('renders only when the dialog is mounted by default', () => {
     function App() {
       const [open, setOpen] = signal(false);

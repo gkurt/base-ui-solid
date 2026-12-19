@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/trigger/ComboboxTrigger.test.tsx
-// Dropped:
-// - `describeConformance`: conformance suites are not ported.
 // Adapted: `setProps` becomes a props signal, React state becomes signals, conditional JSX becomes
 // `<Show>`, `key`ed `.map` lists become `<For>`, `useIsoLayoutEffect` becomes `onSettled`,
 // `render={<div />}` becomes `render="div"`, and `act(fn)` becomes the `act` helper. The
@@ -17,8 +15,17 @@ import { Field } from '../../field';
 import { REASONS } from '../../internals/reasons';
 import { act, flushMicrotasks, setupUser } from '../testUtils';
 import { useComboboxRootContext } from '../root/ComboboxRootContext';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.Trigger />', () => {
+  describeConformance((props) => <Combobox.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+    render(node) {
+      return render(() => <Combobox.Root>{node()}</Combobox.Root>);
+    },
+  }));
+
 
   it('sets tabIndex to -1 when not used as the main anchor', async () => {
     const user = setupUser();

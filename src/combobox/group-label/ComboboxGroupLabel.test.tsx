@@ -1,6 +1,5 @@
 // Port of packages/react/src/combobox/group-label/ComboboxGroupLabel.test.tsx
 // Dropped:
-// - `describeConformance` (React conformance suite).
 // - `prop: render` ('labels the group with the id of the render element', 'does not reference a
 //   missing id when the render element removes it'): a Solid `render` is a tag name or an opaque
 //   callback, never an element whose `id` prop could be read (see internals/resolveRenderedId.ts).
@@ -11,8 +10,20 @@ import { render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
 import { flushMicrotasks } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.GroupLabel />', () => {
+  describeConformance((props) => <Combobox.GroupLabel {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Combobox.Root open>
+          <Combobox.Group>{node()}</Combobox.Group>
+        </Combobox.Root>
+      ));
+    },
+  }));
+
   describe('a11y attributes', () => {
     it('wires to group aria-labelledby', async () => {
       render(() => (

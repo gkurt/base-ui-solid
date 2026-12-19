@@ -1,5 +1,5 @@
 // Port of packages/react/src/field/label/FieldLabel.test.tsx (rewritten for Solid rendering)
-// `describeConformance` has no port: a few direct checks replace it.
+// A few direct element checks stay alongside `describeConformance`.
 // Dropped (React element `render` props, whose `id` the port cannot read, and React components
 // that render nothing): 'does not warn when the render function returns no element', 'labels the
 // control with the id of the render element', 'does not reference a missing id when the render
@@ -9,8 +9,17 @@ import { expect, describe, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, fireEvent } from 'test-utils';
 import { Field } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Field.Label />', () => {
+  describeConformance((props) => <Field.Label {...props} />, () => ({
+    refInstanceof: window.HTMLLabelElement,
+    testRenderPropWith: 'label',
+    render(node) {
+      return render(() => <Field.Root>{node()}</Field.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a label and forwards the ref', () => {
       let element: HTMLElement | undefined;

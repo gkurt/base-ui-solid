@@ -1,16 +1,27 @@
 // Port of packages/react/src/accordion/panel/AccordionPanel.test.tsx
-// Solid: rendered with `test-utils`; style keys are CSS property names. Dropped:
-// `describeConformance` (React conformance suite, replaced by the basic element/ref check), the
-// `React.Activity` case, and the browser-only "CSS transitions" case (jsdom runs no transitions
-// or `getAnimations`; the collapsible panel tests cover the transition phases with jsdom stubs).
+// Solid: rendered with `test-utils`; style keys are CSS property names. The basic element/ref
+// check stays alongside `describeConformance`. Dropped: the `React.Activity` case, and the
+// browser-only "CSS transitions" case (jsdom runs no transitions or `getAnimations`; the
+// collapsible panel tests cover the transition phases with jsdom stubs).
 // The server-rendering case becomes a client render that starts open.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { Accordion } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 const PANEL_CONTENT = 'This is panel content';
 
 describe('<Accordion.Panel />', () => {
+  describeConformance((props) => <Accordion.Panel keepMounted {...props} />, () => ({
+    render: (node) =>
+      render(() => (
+        <Accordion.Root>
+          <Accordion.Item>{node()}</Accordion.Item>
+        </Accordion.Root>
+      )),
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('renders a div and forwards the ref', () => {
     let element: HTMLDivElement | undefined;
     render(() => (

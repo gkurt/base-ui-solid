@@ -1,12 +1,20 @@
 // Port of packages/react/src/accordion/item/AccordionItem.test.tsx
-// Solid: rendered with `test-utils`; `user.click` becomes `fireEvent.click`. Dropped:
-// `describeConformance` (React conformance suite), replaced by the basic element/ref check. The
-// upstream `skipIf(isJSDOM)` state case is ported: it only relies on a click.
+// Solid: rendered with `test-utils`; `user.click` becomes `fireEvent.click`. The basic
+// element/ref check stays alongside `describeConformance`. The upstream `skipIf(isJSDOM)` state
+// case is ported: it only relies on a click.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { Accordion } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Accordion.Item />', () => {
+  describeConformance((props) => <Accordion.Item {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Accordion.Root>{node()}</Accordion.Root>);
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('throws when rendered outside an Accordion.Root', () => {
     expect(() => render(() => <Accordion.Item />)).toThrow(
       'AccordionRootContext is missing. Accordion parts must be placed within <Accordion.Root>.',

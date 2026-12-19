@@ -1,7 +1,7 @@
 // Port of packages/react/src/field/error/FieldError.test.tsx (rewritten for Solid rendering)
 //
 // React `fireEvent.change` on a text input becomes `fireEvent.input` (Solid binds native events).
-// `describeConformance` has no port: a few direct checks replace it.
+// A few direct element checks stay alongside `describeConformance`.
 //
 // Dropped:
 // - React element render props (no Solid counterpart; `render` takes a tag name or a function,
@@ -14,8 +14,16 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, fireEvent } from 'test-utils';
 import { Field } from '..';
 import { Form } from '../../form';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Field.Error />', () => {
+  describeConformance((props) => <Field.Error match {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Field.Root invalid>{node()}</Field.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a <div> by default', () => {
       render(() => (

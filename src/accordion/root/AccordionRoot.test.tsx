@@ -1,16 +1,16 @@
 // Port of packages/react/src/accordion/root/AccordionRoot.test.tsx
 // Solid: rendered with `test-utils`; `setProps`/`rerender`/`useState` become signals,
 // `user.pointer` becomes `fireEvent.click`, and React-element `render` props become render
-// functions. Dropped: `describeConformance` (React conformance suite), `React.StrictMode`, and the
-// hydration case (`renderToString`). The upstream `skipIf(isJSDOM)` groups are ported: they only
-// rely on clicks and keys, which jsdom dispatches. Native-button keyboard activation is the
-// browser's own behavior (jsdom does not synthesize the click), so the keyboard cases use
-// non-native triggers.
+// functions. Dropped: `React.StrictMode` and the hydration case (`renderToString`). The upstream
+// `skipIf(isJSDOM)` groups are ported: they only rely on clicks and keys, which jsdom dispatches.
+// Native-button keyboard activation is the browser's own behavior (jsdom does not synthesize the
+// click), so the keyboard cases use non-native triggers.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Accordion } from '..';
 import { REASONS } from '../../internals/reasons';
+import { describeConformance } from '../../../test/describeConformance';
 
 const PANEL_CONTENT_1 = 'Panel contents 1';
 const PANEL_CONTENT_2 = 'Panel contents 2';
@@ -59,6 +59,11 @@ function OneItem(props: { root?: Accordion.Root.Props; item?: Accordion.Item.Pro
 }
 
 describe('<Accordion.Root />', () => {
+  describeConformance((props) => <Accordion.Root {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('renders a div and forwards the ref', () => {
     let element: HTMLDivElement | undefined;
     render(() => <Accordion.Root data-testid="root" ref={(el) => (element = el)} />);

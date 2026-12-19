@@ -1,6 +1,6 @@
 // Port of packages/react/src/dialog/popup/DialogPopup.test.tsx
-// Dropped: `describeConformance` and `popupFocusConformanceTests` (React conformance suites; their
-// dialog behaviours, focus trap and return, are covered below and in `DialogRoot.test.tsx`), the
+// Dropped: `popupFocusConformanceTests` (React conformance suite; its dialog behaviours, focus
+// trap and return, are covered below and in `DialogRoot.test.tsx`), the
 // browser-only `display: contents` cases and the popup-item return focus cases (they need the
 // ported Menu). The nested dialog count cases run in jsdom by reading the inline CSS variable.
 import { describe, expect, it } from 'vitest';
@@ -10,8 +10,20 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Dialog } from '..';
 import { AlertDialog } from '../../alert-dialog';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Dialog.Popup />', () => {
+  describeConformance((props) => <Dialog.Popup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => {
+      return render(() => (
+        <Dialog.Root open modal={false}>
+          <Dialog.Portal>{node()}</Dialog.Portal>
+        </Dialog.Root>
+      ));
+    },
+  }));
+
   const user = userEvent.setup();
   async function click(element: Element) {
     await user.click(element);

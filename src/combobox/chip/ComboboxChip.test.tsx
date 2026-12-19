@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/chip/ComboboxChip.test.tsx
-// Dropped:
-// - `describeConformance` (React conformance suite).
 // Adapted: `setProps` becomes a signal read in JSX, React state becomes signals, `key`ed `.map`
 // lists become `<For>`, `act(fn)` becomes the `act`/`focus` helpers, and `Combobox.Input`
 // rendered inside a `Combobox.Value` function child moves after it (Solid re-creates a function
@@ -12,8 +10,20 @@ import { signal } from '../../base-utils/signal';
 import { DirectionProvider } from '../../direction-provider';
 import { Combobox } from '..';
 import { act, flushMicrotasks, focus, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.Chip />', () => {
+  describeConformance((props) => <Combobox.Chip {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Combobox.Root multiple>
+          <Combobox.Chips>{node()}</Combobox.Chips>
+        </Combobox.Root>
+      ));
+    },
+  }));
+
   it('has data-readonly only while the combobox is readOnly', async () => {
     const [readOnly, setReadOnly] = signal(true);
     render(() => (

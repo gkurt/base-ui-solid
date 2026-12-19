@@ -3,13 +3,13 @@
 // `useState` becomes a signal. `user.keyboard('[Tab]')` becomes `focus()` plus a tabindex /
 // `disabled` check (jsdom has no tab navigation), `user.click` becomes pointer, mouse and click
 // events, and keys are dispatched with `fireEvent` (jsdom does not turn keys on a native button
-// into clicks; Base UI handles keys on custom elements itself). Dropped: `describeConformance`
-// (React conformance suite, replaced by the basic element/ref check) and the browser-only hover
-// case.
+// into clicks; Base UI handles keys on custom elements itself). The basic element/ref check stays
+// alongside `describeConformance`. Dropped: the browser-only hover case.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Button, ButtonDataAttributes } from '.';
+import { describeConformance } from '../../test/describeConformance';
 
 function userClick(element: Element) {
   fireEvent.pointerDown(element);
@@ -31,6 +31,12 @@ function isFocusable(element: HTMLElement) {
 }
 
 describe('<Button />', () => {
+  describeConformance((props) => <Button {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+  }));
+
   it('renders a button and forwards the ref', () => {
     let element: HTMLButtonElement | undefined;
     render(() => <Button ref={(el) => (element = el)}>Save</Button>);
