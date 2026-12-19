@@ -339,8 +339,8 @@ export function ToastViewport(componentProps: ToastViewport.Props): JSX.Element 
           <For each={highPriorityToasts()} keyed={(toast) => toast.id}>
             {(toast) => (
               <div role="alert" aria-atomic="true">
-                <div>{toast().title}</div>
-                <div>{toast().description}</div>
+                <div>{cloneForAnnouncement(toast().title)}</div>
+                <div>{cloneForAnnouncement(toast().description)}</div>
               </div>
             )}
           </For>
@@ -348,6 +348,22 @@ export function ToastViewport(componentProps: ToastViewport.Props): JSX.Element 
       </Show>
     </>
   );
+}
+
+/**
+ * Solid-only: upstream renders `toast.title`/`description` both in the toast and in this hidden
+ * alert region, which React can do because an element is a description. A Solid value can be a DOM
+ * node, which can only be in one place, so the alert region renders a deep copy (the region is
+ * visually hidden and only announced, so the copy needs no listeners or reactivity).
+ */
+function cloneForAnnouncement(value: JSX.Element): JSX.Element {
+  if (typeof Node !== 'undefined' && value instanceof Node) {
+    return value.cloneNode(true) as JSX.Element;
+  }
+  if (Array.isArray(value)) {
+    return value.map(cloneForAnnouncement) as JSX.Element;
+  }
+  return value;
 }
 
 export interface ToastViewportState {

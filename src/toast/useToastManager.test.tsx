@@ -753,6 +753,44 @@ describe.skipIf(!isJSDOM)('useToast', () => {
 
         expect(screen.queryByRole('alert')).toBe(null);
       });
+
+      // Solid-only: upstream renders the same React node in the toast and in the alert region.
+      // A Solid node can only be in one place, so the region renders a copy (see ToastViewport).
+      it('announces rich title and description content without moving it out of the toast', () => {
+        function AddButton() {
+          const { add } = useToastManager();
+          return (
+            <button
+              onClick={() =>
+                add({
+                  title: <strong data-testid="rich-title">Saved</strong>,
+                  description: <em data-testid="rich-description">All changes stored</em>,
+                  priority: 'high',
+                })
+              }
+            >
+              add high
+            </button>
+          );
+        }
+
+        render(() => (
+          <Toast.Provider>
+            <Toast.Viewport>
+              <List />
+            </Toast.Viewport>
+            <AddButton />
+          </Toast.Provider>
+        ));
+
+        fireEvent.click(screen.getByRole('button', { name: 'add high' }));
+
+        expect(screen.getByTestId('title')).toContainElement(screen.getAllByTestId('rich-title')[0]);
+        expect(screen.getByTestId('title')).toHaveTextContent('Saved');
+        expect(screen.getByTestId('description')).toHaveTextContent('All changes stored');
+        expect(screen.getByRole('alert')).toHaveTextContent('SavedAll changes stored');
+        expect(screen.getAllByTestId('rich-title')).toHaveLength(2);
+      });
     });
   });
 
