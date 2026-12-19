@@ -1,13 +1,12 @@
 // Port of packages/react/src/slider/indicator/SliderIndicator.test.tsx
-// Adapted (`skipIf(isJSDOM)` upstream): the parity cases run in jsdom with stubbed control and
-// thumb rects (a 100px control and 10px thumbs, the sizes upstream styles).
-import { describe, expect, it, vi, afterEach } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { DirectionProvider } from '../../direction-provider';
 import type { TextDirection } from '../../direction-provider';
 import { Slider } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Slider.Indicator />', () => {
   describeConformance((props) => <Slider.Indicator {...props} />, () => ({
@@ -17,36 +16,19 @@ describe('<Slider.Indicator />', () => {
     refInstanceof: window.HTMLDivElement,
   }));
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   const parityCases = ['horizontal-ltr', 'horizontal-rtl', 'vertical-ltr'].flatMap((axis) =>
     ['center', 'edge'].flatMap((alignment) =>
       ['single', 'range'].map((valueShape) => ({ axis, alignment, valueShape })),
     ),
   );
 
-  it.each(parityCases)(
+  it.skipIf(isJSDOM).each(parityCases)(
     'preserves keyboard and indicator parity for $axis $alignment $valueShape sliders',
     async ({ axis, alignment, valueShape }) => {
       const vertical = axis === 'vertical-ltr';
       const direction: TextDirection = axis === 'horizontal-rtl' ? 'rtl' : 'ltr';
       const range = valueShape === 'range';
       const edge = alignment === 'edge';
-
-      const original = Element.prototype.getBoundingClientRect;
-      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-        this: Element,
-      ) {
-        if (this.getAttribute('data-testid') === 'control') {
-          return new DOMRect(0, 0, 100, 100);
-        }
-        if (this.getAttribute('data-testid') === 'thumb') {
-          return new DOMRect(0, 0, 10, 10);
-        }
-        return original.call(this);
-      });
 
       const user = userEvent.setup();
       render(() => (
@@ -64,10 +46,8 @@ describe('<Slider.Indicator />', () => {
               >
                 <Slider.Track style={vertical ? { height: '100%' } : { width: '100%' }}>
                   <Slider.Indicator data-testid="indicator" />
-                  <Slider.Thumb data-testid="thumb" style={{ width: '10px', height: '10px' }} />
-                  {range && (
-                    <Slider.Thumb data-testid="thumb" style={{ width: '10px', height: '10px' }} />
-                  )}
+                  <Slider.Thumb style={{ width: '10px', height: '10px' }} />
+                  {range && <Slider.Thumb style={{ width: '10px', height: '10px' }} />}
                 </Slider.Track>
               </Slider.Control>
             </Slider.Root>

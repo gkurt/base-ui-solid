@@ -1,35 +1,27 @@
 // Port of packages/react/src/checkbox/root/CheckboxRoot.test.tsx
 // Solid: rendered with `test-utils`; `setProps`/`rerender` become signals, `key` remounts become
 // `<Show keyed>`, `act` becomes `flush()`, `render={<button />}` becomes `render="button"`, and
-// `onSubmit` handlers read the native `SubmitEvent`. The upstream `skipIf(isJSDOM)` form cases are
-// ported: jsdom submits forms and builds `FormData`. The ref and render-function cases stay
-// alongside `describeConformance`.
+// `onSubmit` handlers read the native `SubmitEvent`.
 // Dropped (React-only):
 // - 'defers an explicit id until hydration but keeps Field.Label associated during SSR'
 //   (`renderToString`/hydration).
 // - "prefers a render element's `aria-label` over an associated label": `render` is never an
 //   element whose props could be read (see `internals/resolveRenderedAriaLabel.ts`).
 // - `renderNonStrict` / StrictMode: Solid has no StrictMode, so those cases use `render`; the
-//   StrictMode focus-on-mount case is kept as a plain focus-on-mount case.
-// - `CheckboxRoot.react17.test.tsx` (React 17 only).
+//   StrictMode focus-on-mount case runs as a plain focus-on-mount case.
+// - `CheckboxRoot.react17.test.tsx` (React 17 branch, `reactMajor`): not ported.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal, For, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { createFormDataSpy, fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Checkbox } from '..';
 import { CheckboxGroup } from '../../checkbox-group';
 import { Field } from '../../field';
 import { Form } from '../../form';
 import { describeConformance } from '../../../test/describeConformance';
 import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
-
-function createFormDataSpy(name: string) {
-  return vi.fn((event: SubmitEvent) => {
-    event.preventDefault();
-    return new FormData(event.currentTarget as HTMLFormElement).get(name);
-  });
-}
 
 function setup(ui: () => JSX.Element) {
   const user = userEvent.setup();
@@ -59,27 +51,8 @@ describe('<Checkbox.Root />', () => {
     render,
   }));
 
-  describe('conformance', () => {
-    it('renders a span and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => <Checkbox.Root data-testid="root" ref={(el) => (element = el)} />);
-      const root = screen.getByTestId('root');
-      expect(root.tagName).toBe('SPAN');
-      expect(element).toBe(root);
-    });
-
-    it('supports a render function and class callback', () => {
-      render(() => (
-        <Checkbox.Root
-          data-testid="root"
-          class={(state) => (state.checked ? 'checked' : 'unchecked')}
-          render={(props) => <em {...props} />}
-        />
-      ));
-      const root = screen.getByTestId('root');
-      expect(root.tagName).toBe('EM');
-      expect(root).toHaveClass('unchecked');
-    });
+  hiddenInputSizeTests({
+    createComponent: (props) => <Checkbox.Root {...props} />,
   });
 
   describe('ARIA attributes', () => {
@@ -843,7 +816,7 @@ describe('<Checkbox.Root />', () => {
       expect(screen.queryByTestId('error')).toBe(null);
     });
 
-    it('should include the checkbox value in form submission, matching native checkbox behavior', () => {
+    it.skipIf(isJSDOM)('should include the checkbox value in form submission, matching native checkbox behavior', () => {
       const submitSpy = createFormDataSpy('test-checkbox');
 
       render(() => (
@@ -874,7 +847,7 @@ describe('<Checkbox.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('on');
     });
 
-    it('submits the form when Enter is pressed while focused', async () => {
+    it.skipIf(isJSDOM)('submits the form when Enter is pressed while focused', async () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget as HTMLFormElement);
@@ -912,7 +885,7 @@ describe('<Checkbox.Root />', () => {
       expect(checkbox).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('does not submit the form with Enter when the consumer prevents default', async () => {
+    it.skipIf(isJSDOM)('does not submit the form with Enter when the consumer prevents default', async () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
       });
@@ -940,7 +913,7 @@ describe('<Checkbox.Root />', () => {
     // Solid: there is no synthetic event whose `defaultPrevented` stays unset, so the ancestor
     // sees the native event as prevented (upstream expects `false` here). Its own
     // `preventDefault()` still opts out of the submission.
-    it('does not submit the form with Enter when an ancestor prevents default', async () => {
+    it.skipIf(isJSDOM)('does not submit the form with Enter when an ancestor prevents default', async () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
       });
@@ -969,7 +942,7 @@ describe('<Checkbox.Root />', () => {
       expect(checkbox).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('submits the form with Enter when readOnly', async () => {
+    it.skipIf(isJSDOM)('submits the form with Enter when readOnly', async () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
         return event.submitter;
@@ -998,7 +971,7 @@ describe('<Checkbox.Root />', () => {
       expect(checkbox).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('submits the form once with Enter when rendered as a native button', async () => {
+    it.skipIf(isJSDOM)('submits the form once with Enter when rendered as a native button', async () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
         return event.submitter;
@@ -1031,7 +1004,7 @@ describe('<Checkbox.Root />', () => {
       expect(checkbox).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('does not submit the form with Enter when there is no submit button', async () => {
+    it.skipIf(isJSDOM)('does not submit the form with Enter when there is no submit button', async () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
       });
@@ -1055,7 +1028,7 @@ describe('<Checkbox.Root />', () => {
       expect(checkbox).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('does not submit the form with Enter when the default button is disabled', async () => {
+    it.skipIf(isJSDOM)('does not submit the form with Enter when the default button is disabled', async () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
       });
@@ -1085,7 +1058,7 @@ describe('<Checkbox.Root />', () => {
       expect(checkbox).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('submits to an external form when `form` is provided', async () => {
+    it.skipIf(isJSDOM)('submits to an external form when `form` is provided', async () => {
       const submitSpy = createFormDataSpy('test-checkbox');
 
       const { user } = setup(() => (
@@ -1104,7 +1077,7 @@ describe('<Checkbox.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('on');
     });
 
-    it('submits to an external form with Enter when `form` is provided', async () => {
+    it.skipIf(isJSDOM)('submits to an external form with Enter when `form` is provided', async () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
         return event.submitter;
@@ -1131,7 +1104,7 @@ describe('<Checkbox.Root />', () => {
       expect(checkbox).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('submits uncheckedValue to an external form when unchecked', () => {
+    it.skipIf(isJSDOM)('submits uncheckedValue to an external form when unchecked', () => {
       const submitSpy = createFormDataSpy('test-checkbox');
 
       render(() => (
@@ -1149,7 +1122,7 @@ describe('<Checkbox.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('off');
     });
 
-    it('should include the custom checkbox value in form submission, matching native checkbox behavior', () => {
+    it.skipIf(isJSDOM)('should include the custom checkbox value in form submission, matching native checkbox behavior', () => {
       const submitSpy = createFormDataSpy('test-checkbox');
 
       render(() => (
@@ -1180,7 +1153,7 @@ describe('<Checkbox.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('test-value');
     });
 
-    it('matches native checkbox form submission behavior', async () => {
+    it.skipIf(isJSDOM)('matches native checkbox form submission behavior', async () => {
       const nativeSubmitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget as HTMLFormElement);
@@ -1238,7 +1211,7 @@ describe('<Checkbox.Root />', () => {
       expect(customSubmitSpy.mock.results.at(-1)?.value.get).toBe('on');
     });
 
-    it('should submit uncheckedValue when checkbox is unchecked and uncheckedValue is specified', () => {
+    it.skipIf(isJSDOM)('should submit uncheckedValue when checkbox is unchecked and uncheckedValue is specified', () => {
       const submitSpy = createFormDataSpy('test-checkbox');
 
       render(() => (
@@ -1278,7 +1251,7 @@ describe('<Checkbox.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('off');
     });
 
-    it('does not submit uncheckedValue when disabled', async () => {
+    it.skipIf(isJSDOM)('does not submit uncheckedValue when disabled', async () => {
       const submitSpy = createFormDataSpy('test-checkbox');
 
       const { user } = setup(() => (
@@ -1294,7 +1267,7 @@ describe('<Checkbox.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe(null);
     });
 
-    it('should submit custom uncheckedValue when checkbox is unchecked', () => {
+    it.skipIf(isJSDOM)('should submit custom uncheckedValue when checkbox is unchecked', () => {
       const submitSpy = createFormDataSpy('test-checkbox');
 
       render(() => (
@@ -1549,7 +1522,7 @@ describe('<Checkbox.Root />', () => {
         expect(screen.getByTestId('root')).not.toHaveAttribute('data-focused');
       });
 
-      it('is kept when the checkbox is focused during mount', () => {
+      it('is kept when the checkbox is focused during mount in StrictMode', () => {
         function FocusOnMount() {
           let element: HTMLElement | undefined;
           onSettled(() => {
@@ -2006,9 +1979,5 @@ describe('<Checkbox.Root />', () => {
 
     await user.click(checkbox);
     expect(checkbox).toHaveAttribute('aria-checked', 'false');
-  });
-
-  hiddenInputSizeTests({
-    createComponent: (props) => <Checkbox.Root {...props} />,
   });
 });

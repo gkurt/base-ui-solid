@@ -1,8 +1,11 @@
-// Port of packages/react/src/field/description/FieldDescription.test.tsx (rewritten for Solid rendering)
-// A few direct element checks stay alongside `describeConformance`.
-// Dropped (React element `render` props, whose `id` the port cannot read): 'describes the control
-// with the id of the render element', 'does not reference a missing id when the render element
-// removes it'. A render function receives the resolved id instead; that is covered below.
+// Port of packages/react/src/field/description/FieldDescription.test.tsx
+// Dropped:
+// - 'does not reference a missing id when the render element removes it': it removes the id through
+//   a React element `render` prop (`render={<p id={undefined} />}`), whose props Solid has no
+//   counterpart for (PORTING.md: resolvers that read `render.props` reduce to the component's own
+//   props).
+// 'describes the control with the id of the render element' passes the id on the part and renders
+// it through a `render` function.
 import { expect, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Field } from '..';
@@ -15,30 +18,6 @@ describe('<Field.Description />', () => {
       return render(() => <Field.Root>{node()}</Field.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a paragraph and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <Field.Root>
-          <Field.Description ref={(el: HTMLElement) => (element = el)}>Message</Field.Description>
-        </Field.Root>
-      ));
-      expect(screen.getByText('Message').tagName).toBe('P');
-      expect(element).toBe(screen.getByText('Message'));
-    });
-
-    it('accepts a class callback with the state', () => {
-      render(() => (
-        <Field.Root disabled>
-          <Field.Description class={(state) => (state.disabled ? 'disabled' : '')}>
-            Message
-          </Field.Description>
-        </Field.Root>
-      ));
-      expect(screen.getByText('Message')).toHaveClass('disabled');
-    });
-  });
 
   it('should set aria-describedby on the control automatically', () => {
     render(() => (
@@ -91,7 +70,7 @@ describe('<Field.Description />', () => {
   });
 
   describe('prop: render', () => {
-    it('describes the control with the id passed to the render function', () => {
+    it('describes the control with the id of the render element', () => {
       render(() => (
         <Field.Root>
           <Field.Control />

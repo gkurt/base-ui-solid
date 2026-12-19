@@ -1,8 +1,6 @@
 // Port of packages/react/src/number-field/root/NumberFieldRoot.test.tsx
 // Solid: `rerender`/`setProps` become signals (or `renderWithProps`), `React.useState` becomes
 // `createSignal`, and `fireEvent.change` on the text input becomes `fireEvent.input`.
-// Upstream `skipIf(isJSDOM)` cases run in jsdom except the external-form submission and the
-// `DataTransfer` paste group (jsdom lacks both).
 import { createSignal, Show } from 'solid-js';
 import { screen, fireEvent, flush, waitFor } from 'test-utils';
 import { render, renderWithProps, act, pasteText } from '../test-utils';
@@ -103,7 +101,7 @@ describe('<NumberField />', () => {
     expect(form.checkValidity()).toBe(false);
   });
 
-  it('blocks submission when step mismatch occurs with default step', async () => {
+  it.skipIf(isJSDOM)('blocks submission when step mismatch occurs with default step', async () => {
     render(() => <form data-testid="form">
         <NumberFieldBase.Root name="quantity" min={0}>
           <NumberFieldBase.Group>
@@ -1517,7 +1515,7 @@ describe('<NumberField />', () => {
     });
   });
 
-  describe('prop: largeStep', () => {
+  describe.skipIf(isJSDOM)('prop: largeStep', () => {
     it('should increment the value by the default `largeStep` prop of 10 while holding the shift key', async () => {
       render(() => <NumberField defaultValue={5} />);
       const input = screen.getByRole('textbox');
@@ -1550,7 +1548,7 @@ describe('<NumberField />', () => {
     });
   });
 
-  describe('prop: smallStep', () => {
+  describe.skipIf(isJSDOM)('prop: smallStep', () => {
     it('should increment the value by the default `smallStep` prop of 0.1 while holding the alt key', async () => {
       render(() => <NumberField defaultValue={5} />);
       const input = screen.getByRole('textbox');
@@ -2088,7 +2086,7 @@ describe('<NumberField />', () => {
       expect(fieldValue).toBe('54.5');
     });
 
-    it('only validates the form specified by `form`', async () => {
+    it.skipIf(isJSDOM)('only validates the form specified by `form`', async () => {
       const onParentSubmit = vi.fn((event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
         event.preventDefault();
       });

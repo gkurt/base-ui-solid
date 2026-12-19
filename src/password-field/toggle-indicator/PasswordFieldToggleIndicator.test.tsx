@@ -1,12 +1,11 @@
 // Port of packages/react/src/password-field/toggle-indicator/PasswordFieldToggleIndicator.test.tsx
-// Solid: `user.click` becomes `element.click()` followed by `flush()`. A few direct checks stay
-// alongside `describeConformance`.
-// Dropped:
-// - "does not suspend the field on a pending render element" (React lazy/Suspense render
-//   elements have no Solid counterpart).
-// - "animations" (`skipIf(isJSDOM)` upstream: needs real CSS animations).
+// Solid: `user.click` becomes `element.click()` followed by `flush()`.
+// Dropped: "does not suspend the field on a pending render element while not rendered"
+// (`reactMajor < 19` upstream): a React Server Component's `react.lazy` render element under
+// `React.Suspense`.
 import { describe, expect, it, vi } from 'vitest';
-import { flush, render, screen } from 'test-utils';
+import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { PasswordFieldPreview as PasswordField } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -22,22 +21,6 @@ describe('<PasswordField.ToggleIndicator />', () => {
       return render(() => <PasswordField.Root>{node()}</PasswordField.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a span and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <PasswordField.Root>
-          <PasswordField.ToggleIndicator
-            data-testid="indicator"
-            ref={(el: HTMLElement) => (element = el)}
-          />
-        </PasswordField.Root>
-      ));
-      expect(screen.getByTestId('indicator').tagName).toBe('SPAN');
-      expect(element).toBe(screen.getByTestId('indicator'));
-    });
-  });
 
   it('throws a descriptive error when rendered outside <PasswordField.Root>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -138,6 +121,71 @@ describe('<PasswordField.ToggleIndicator />', () => {
       await Promise.resolve();
       flush();
       expect(screen.queryByTestId('indicator') !== null).toBe(initiallyRendered);
+    });
+  });
+
+  describe.skipIf(isJSDOM)('animations', () => {
+    it('applies data-starting-style when mounting', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      render(() => (
+        <PasswordField.Root>
+          <PasswordField.Toggle />
+          <PasswordField.ToggleIndicator data-testid="indicator" match="on" />
+        </PasswordField.Root>
+      ));
+
+      expect(screen.queryByTestId('indicator')).toBe(null);
+
+      // Synchronous, so the transient starting-style render is observable.
+      fireEvent.click(screen.getByRole('button'));
+
+      expect(screen.getByTestId('indicator')).toHaveAttribute('data-starting-style');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('indicator')).not.toHaveAttribute('data-starting-style');
+      });
+    });
+
+    it('applies data-ending-style before unmount', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-indicator[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
+
+      render(() => (
+        <div>
+          <style innerHTML={style} />
+          <PasswordField.Root defaultRevealed>
+            <PasswordField.Toggle />
+            <PasswordField.ToggleIndicator
+              class="animation-test-indicator"
+              data-testid="indicator"
+              match="on"
+            />
+          </PasswordField.Root>
+        </div>
+      ));
+
+      expect(screen.getByTestId('indicator')).not.toHaveAttribute('data-ending-style');
+
+      // `user.click` can yield a frame, which is long enough for the 1ms animation to finish.
+      fireEvent.click(screen.getByRole('button'));
+
+      expect(screen.getByTestId('indicator')).toHaveAttribute('data-ending-style');
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('indicator')).toBe(null);
+      });
     });
   });
 });

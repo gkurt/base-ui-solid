@@ -2,11 +2,10 @@
 // Solid: rendered with `test-utils`; `setProps` and `React.useState` become signals, `act` becomes
 // `flush`, `React.createRef()` becomes `{ current: null }`, `render={<button />}` becomes a render
 // function, `htmlFor` is `for`, `tabIndex` is `tabindex`. `user-event` interactions are followed by
-// a microtask flush (composite roots move focus in a microtask). A ref and render-function check
-// stay alongside `describeConformance`.
+// a microtask flush (composite roots move focus in a microtask).
 // Adapted: `fireEvent.blur` on the group becomes `fireEvent.focusOut` (the group listens to
-// `focusout`); upstream's `skipIf(isJSDOM)` cases (form data, `rtl` navigation, fieldsets) run here;
-// fake timers are not needed.
+// `focusout`); the 'Form' cases run with real timers (upstream: fake timers with
+// `shouldAdvanceTime`).
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal, Show, For, onSettled } from 'solid-js';
 import { Portal } from '@solidjs/web';
@@ -20,6 +19,7 @@ import { Form } from '../form';
 import { DirectionProvider } from '../direction-provider';
 import type { TextDirection } from '../direction-provider';
 import { describeConformance } from '../../test/describeConformance';
+import { isJSDOM } from '../base-utils/testUtils';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -57,29 +57,6 @@ describe('<RadioGroup />', () => {
     refInstanceof: window.HTMLDivElement,
     render,
   }));
-
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      let element: HTMLDivElement | undefined;
-      render(() => <RadioGroup data-testid="group" ref={(el) => (element = el)} />);
-      const group = screen.getByTestId('group');
-      expect(group.tagName).toBe('DIV');
-      expect(element).toBe(group);
-    });
-
-    it('supports a render function and class callback', () => {
-      render(() => (
-        <RadioGroup
-          disabled
-          class={(state) => (state.disabled ? 'is-disabled' : undefined)}
-          render={(props) => <section {...props} data-testid="group" />}
-        />
-      ));
-      const group = screen.getByTestId('group');
-      expect(group.tagName).toBe('SECTION');
-      expect(group).toHaveClass('is-disabled');
-    });
-  });
 
   describe('extra props', () => {
     it('can override the built-in attributes', () => {
@@ -791,7 +768,7 @@ describe('<RadioGroup />', () => {
   });
 
   // Solid: upstream skips the form data cases in jsdom; they run here.
-  it('should return null when no radio is selected (matching native behavior)', () => {
+  it.skipIf(isJSDOM)('should return null when no radio is selected (matching native behavior)', () => {
     const handleSubmit = vi.fn((event: SubmitEvent) => {
       event.preventDefault();
       const formData = new FormData(event.currentTarget as HTMLFormElement);
@@ -812,7 +789,7 @@ describe('<RadioGroup />', () => {
     expect(handleSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('should return null in form data when no radio is selected', () => {
+  it.skipIf(isJSDOM)('should return null in form data when no radio is selected', () => {
     render(() => (
       <form data-testid="form">
         <RadioGroup name="group">
@@ -828,7 +805,7 @@ describe('<RadioGroup />', () => {
     expect(formData.get('group')).toBe(null);
   });
 
-  it('should include selected radio value in form data', () => {
+  it.skipIf(isJSDOM)('should include selected radio value in form data', () => {
     render(() => (
       <form data-testid="form">
         <RadioGroup name="group">
@@ -932,7 +909,7 @@ describe('<RadioGroup />', () => {
       horizontalPrevKey: string;
     }>)('direction: $direction', ({ direction, horizontalNextKey, horizontalPrevKey }) => {
       // Solid: upstream skips `rtl` in jsdom; it runs here.
-      it('moves focus with arrow keys and Tab', async () => {
+      it.skipIf(isJSDOM && direction === 'rtl')('moves focus with arrow keys and Tab', async () => {
         const user = createUser();
         render(() => (
           <DirectionProvider direction={direction}>
@@ -1008,7 +985,7 @@ describe('<RadioGroup />', () => {
       });
 
       describe('modifier keys', () => {
-        it('when Shift is pressed arrow keys move focus normally', async () => {
+        it.skipIf(isJSDOM && direction === 'rtl')('when Shift is pressed arrow keys move focus normally', async () => {
           const user = createUser();
           render(() => (
             <DirectionProvider direction={direction}>
@@ -1921,9 +1898,8 @@ describe('<RadioGroup />', () => {
   });
 
   // Solid: upstream renders these with fake timers (`shouldAdvanceTime`); real timers are used here.
-  // Its `skipIf(isJSDOM)` cases run in jsdom.
   describe('Form', () => {
-    it('submits to an external form when `form` is provided', () => {
+    it.skipIf(isJSDOM)('submits to an external form when `form` is provided', () => {
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget as HTMLFormElement);
@@ -2157,7 +2133,7 @@ describe('<RadioGroup />', () => {
       expect(handleSubmit.mock.calls[0][0]).toEqual({ test: null });
     });
 
-    it('projects an enabled selected radio, matching native form data', () => {
+    it.skipIf(isJSDOM)('projects an enabled selected radio, matching native form data', () => {
       const handleSubmit = vi.fn();
 
       render(() => (
@@ -2180,7 +2156,7 @@ describe('<RadioGroup />', () => {
       expect(handleSubmit.mock.calls[0][0]).toEqual({ choice: 'a' });
     });
 
-    it('excludes a radio disabled through an ancestor <fieldset disabled> to match native form data', () => {
+    it.skipIf(isJSDOM)('excludes a radio disabled through an ancestor <fieldset disabled> to match native form data', () => {
       const handleSubmit = vi.fn();
 
       render(() => (
@@ -2207,7 +2183,7 @@ describe('<RadioGroup />', () => {
       expect(handleSubmit.mock.calls[0][0]).toEqual({ choice: null });
     });
 
-    it('includes a selected radio after its ancestor fieldset is enabled', () => {
+    it.skipIf(isJSDOM)('includes a selected radio after its ancestor fieldset is enabled', () => {
       const handleSubmit = vi.fn();
 
       function App() {
@@ -2242,7 +2218,7 @@ describe('<RadioGroup />', () => {
       expect(handleSubmit.mock.calls[0][0]).toEqual({ choice: 'a' });
     });
 
-    it('omits a radio associated to another form via the `form` prop', () => {
+    it.skipIf(isJSDOM)('omits a radio associated to another form via the `form` prop', () => {
       const handleSubmit = vi.fn();
 
       render(() => (
@@ -2269,7 +2245,7 @@ describe('<RadioGroup />', () => {
       expect(handleSubmit.mock.calls[0][0]).toEqual({ choice: null });
     });
 
-    it('includes a context-portaled radio without native form association in onFormSubmit', () => {
+    it.skipIf(isJSDOM)('includes a context-portaled radio without native form association in onFormSubmit', () => {
       const handleSubmit = vi.fn();
       const portalContainer = document.createElement('div');
       document.body.append(portalContainer);
@@ -2324,7 +2300,7 @@ describe('<RadioGroup />', () => {
       portalContainer.remove();
     });
 
-    it('submits null when the selected radio in a required group is disabled, matching native validity', () => {
+    it.skipIf(isJSDOM)('submits null when the selected radio in a required group is disabled, matching native validity', () => {
       const handleSubmit = vi.fn();
 
       render(() => (
@@ -2449,7 +2425,7 @@ describe('<RadioGroup />', () => {
       expect(document.activeElement).toBe(radioA);
     });
 
-    it('validates and focuses the first radio after its ancestor fieldset is enabled', async () => {
+    it.skipIf(isJSDOM)('validates and focuses the first radio after its ancestor fieldset is enabled', async () => {
       function App() {
         const [disabled, setDisabled] = createSignal(true);
 

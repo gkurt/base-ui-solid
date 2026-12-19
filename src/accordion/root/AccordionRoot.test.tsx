@@ -1,62 +1,40 @@
 // Port of packages/react/src/accordion/root/AccordionRoot.test.tsx
-// Solid: rendered with `test-utils`; `setProps`/`rerender`/`useState` become signals,
-// `user.pointer` becomes `fireEvent.click`, and React-element `render` props become render
-// functions. Dropped: `React.StrictMode` and the hydration case (`renderToString`). The upstream
-// `skipIf(isJSDOM)` groups are ported: they only rely on clicks and keys, which jsdom dispatches.
-// Native-button keyboard activation is the browser's own behavior (jsdom does not synthesize the
-// click), so the keyboard cases use non-native triggers.
+// Solid: rendered with `test-utils` (synchronous `render`, `fireEvent` flushes after each event);
+// `user` is `@testing-library/user-event` with a flush after each action. `useState`,
+// `setProps` and `rerender` become signals (conditional parts become `<Show>`), and
+// `render={<span />}` becomes `render="span"`. The `React.StrictMode` wrapper in 'unregisters
+// generated part ids when the trigger or panel unmounts' is React-only and dropped from that case.
+// Dropped:
+// - 'preserves generated part associations during hydration': React `renderToString` + hydration.
 import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Accordion } from '..';
 import { REASONS } from '../../internals/reasons';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+
+function setupUser() {
+  const user = userEvent.setup();
+  return {
+    async click(element: Element) {
+      await user.click(element);
+      flush();
+    },
+    async keyboard(text: string) {
+      await user.keyboard(text);
+      flush();
+    },
+    async pointer(input: Parameters<typeof user.pointer>[0]) {
+      await user.pointer(input);
+      flush();
+    },
+  };
+}
 
 const PANEL_CONTENT_1 = 'Panel contents 1';
 const PANEL_CONTENT_2 = 'Panel contents 2';
-
-function click(element: Element) {
-  fireEvent.click(element);
-  flush();
-}
-
-function press(element: Element, key: string) {
-  fireEvent.keyDown(element, { key });
-  fireEvent.keyUp(element, { key });
-  flush();
-}
-
-function TwoItems(props: { root?: Accordion.Root.Props; first?: unknown; second?: unknown }) {
-  return (
-    <Accordion.Root {...props.root}>
-      <Accordion.Item value={props.first}>
-        <Accordion.Header>
-          <Accordion.Trigger>Trigger 1</Accordion.Trigger>
-        </Accordion.Header>
-        <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
-      </Accordion.Item>
-      <Accordion.Item value={props.second}>
-        <Accordion.Header>
-          <Accordion.Trigger>Trigger 2</Accordion.Trigger>
-        </Accordion.Header>
-        <Accordion.Panel>{PANEL_CONTENT_2}</Accordion.Panel>
-      </Accordion.Item>
-    </Accordion.Root>
-  );
-}
-
-function OneItem(props: { root?: Accordion.Root.Props; item?: Accordion.Item.Props }) {
-  return (
-    <Accordion.Root {...props.root}>
-      <Accordion.Item value={0} {...props.item}>
-        <Accordion.Header>
-          <Accordion.Trigger>Trigger 1</Accordion.Trigger>
-        </Accordion.Header>
-        <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
-      </Accordion.Item>
-    </Accordion.Root>
-  );
-}
 
 describe('<Accordion.Root />', () => {
   describeConformance((props) => <Accordion.Root {...props} />, () => ({
@@ -64,14 +42,7 @@ describe('<Accordion.Root />', () => {
     refInstanceof: window.HTMLDivElement,
   }));
 
-  it('renders a div and forwards the ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => <Accordion.Root data-testid="root" ref={(el) => (element = el)} />);
-    expect(screen.getByTestId('root').tagName).toBe('DIV');
-    expect(element).toBe(screen.getByTestId('root'));
-  });
-
-  it('warns when hiddenUntilFound overrides keepMounted={false}', () => {
+  it('warns when hiddenUntilFound overrides keepMounted={false}', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     try {
@@ -93,8 +64,17 @@ describe('<Accordion.Root />', () => {
   });
 
   describe('ARIA attributes', () => {
-    it('renders correct ARIA attributes', () => {
-      render(() => <OneItem root={{ defaultValue: [0] }} />);
+    it('renders correct ARIA attributes', async () => {
+      render(() => (
+        <Accordion.Root defaultValue={[0]}>
+          <Accordion.Item value={0}>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
 
       const trigger = screen.getByRole('button');
       const panel = screen.queryByText(PANEL_CONTENT_1) as HTMLElement;
@@ -105,7 +85,7 @@ describe('<Accordion.Root />', () => {
       expect(trigger.getAttribute('id')).toBe(panel.getAttribute('aria-labelledby'));
     });
 
-    it('references manual panel id in trigger aria-controls', () => {
+    it('references manual panel id in trigger aria-controls', async () => {
       render(() => (
         <Accordion.Root defaultValue={[0]}>
           <Accordion.Item value={0}>
@@ -124,7 +104,7 @@ describe('<Accordion.Root />', () => {
       expect(panel).toHaveAttribute('id', 'custom-panel-id');
     });
 
-    it('references manual trigger id in panel aria-labelledby', () => {
+    it('references manual trigger id in panel aria-labelledby', async () => {
       render(() => (
         <Accordion.Root defaultValue={[0]}>
           <Accordion.Item value={0}>
@@ -136,25 +116,37 @@ describe('<Accordion.Root />', () => {
         </Accordion.Root>
       ));
 
-      expect(screen.getByText(PANEL_CONTENT_1)).toHaveAttribute(
-        'aria-labelledby',
-        'custom-trigger-id',
-      );
+      const panel = screen.getByText(PANEL_CONTENT_1);
+
+      expect(panel).toHaveAttribute('aria-labelledby', 'custom-trigger-id');
     });
 
     it('updates panel labeling when a manual trigger id is added or changed', async () => {
-      const [triggerId, setTriggerId] = createSignal<string | undefined>();
+      function App() {
+        const [triggerId, setTriggerId] = createSignal<string | undefined>();
 
-      render(() => (
-        <Accordion.Root defaultValue={[0]}>
-          <Accordion.Item value={0}>
-            <Accordion.Header>
-              <Accordion.Trigger id={triggerId()}>Trigger 1</Accordion.Trigger>
-            </Accordion.Header>
-            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
-          </Accordion.Item>
-        </Accordion.Root>
-      ));
+        return (
+          <>
+            <button type="button" onClick={() => setTriggerId('custom-trigger-id-1')}>
+              Set id 1
+            </button>
+            <button type="button" onClick={() => setTriggerId('custom-trigger-id-2')}>
+              Set id 2
+            </button>
+            <Accordion.Root defaultValue={[0]}>
+              <Accordion.Item value={0}>
+                <Accordion.Header>
+                  <Accordion.Trigger id={triggerId()}>Trigger 1</Accordion.Trigger>
+                </Accordion.Header>
+                <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+              </Accordion.Item>
+            </Accordion.Root>
+          </>
+        );
+      }
+
+      render(() => <App />);
+      const user = setupUser();
 
       const trigger = screen.getByRole('button', { name: 'Trigger 1' });
       const panel = screen.getByText(PANEL_CONTENT_1);
@@ -162,16 +154,14 @@ describe('<Accordion.Root />', () => {
       expect(trigger).toHaveAttribute('id');
       expect(panel).toHaveAttribute('aria-labelledby', trigger.id);
 
-      setTriggerId('custom-trigger-id-1');
-      flush();
+      await user.click(screen.getByRole('button', { name: 'Set id 1' }));
 
       await waitFor(() => {
         expect(panel).toHaveAttribute('aria-labelledby', 'custom-trigger-id-1');
       });
       expect(trigger).toHaveAttribute('id', 'custom-trigger-id-1');
 
-      setTriggerId('custom-trigger-id-2');
-      flush();
+      await user.click(screen.getByRole('button', { name: 'Set id 2' }));
 
       await waitFor(() => {
         expect(panel).toHaveAttribute('aria-labelledby', 'custom-trigger-id-2');
@@ -180,26 +170,35 @@ describe('<Accordion.Root />', () => {
     });
 
     it('restores panel labeling when a manual trigger id is removed', async () => {
-      const [triggerId, setTriggerId] = createSignal<string | undefined>('custom-trigger-id');
+      function App() {
+        const [triggerId, setTriggerId] = createSignal<string | undefined>('custom-trigger-id');
 
-      render(() => (
-        <Accordion.Root defaultValue={[0]}>
-          <Accordion.Item value={0}>
-            <Accordion.Header>
-              <Accordion.Trigger id={triggerId()}>Trigger 1</Accordion.Trigger>
-            </Accordion.Header>
-            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
-          </Accordion.Item>
-        </Accordion.Root>
-      ));
+        return (
+          <>
+            <button type="button" onClick={() => setTriggerId(undefined)}>
+              Remove id
+            </button>
+            <Accordion.Root defaultValue={[0]}>
+              <Accordion.Item value={0}>
+                <Accordion.Header>
+                  <Accordion.Trigger id={triggerId()}>Trigger 1</Accordion.Trigger>
+                </Accordion.Header>
+                <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+              </Accordion.Item>
+            </Accordion.Root>
+          </>
+        );
+      }
+
+      render(() => <App />);
+      const user = setupUser();
 
       const trigger = screen.getByRole('button', { name: 'Trigger 1' });
       const panel = screen.getByText(PANEL_CONTENT_1);
 
       expect(panel).toHaveAttribute('aria-labelledby', 'custom-trigger-id');
 
-      setTriggerId(undefined);
-      flush();
+      await user.click(screen.getByRole('button', { name: 'Remove id' }));
 
       await waitFor(() => {
         expect(panel.getAttribute('aria-labelledby')).toMatch(/^base-ui-/);
@@ -210,20 +209,24 @@ describe('<Accordion.Root />', () => {
     it('unregisters generated part ids when the trigger or panel unmounts', () => {
       const [parts, setParts] = createSignal<'both' | 'trigger' | 'panel'>('both');
 
-      render(() => (
-        <Accordion.Root defaultValue={[0]}>
-          <Accordion.Item value={0}>
-            <Accordion.Header>
-              <Show when={parts() !== 'panel'}>
-                <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+      function App() {
+        return (
+          <Accordion.Root defaultValue={[0]}>
+            <Accordion.Item value={0}>
+              <Accordion.Header>
+                <Show when={parts() !== 'panel'}>
+                  <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+                </Show>
+              </Accordion.Header>
+              <Show when={parts() !== 'trigger'}>
+                <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
               </Show>
-            </Accordion.Header>
-            <Show when={parts() !== 'trigger'}>
-              <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
-            </Show>
-          </Accordion.Item>
-        </Accordion.Root>
-      ));
+            </Accordion.Item>
+          </Accordion.Root>
+        );
+      }
+
+      render(() => <App />);
 
       setParts('panel');
       flush();
@@ -250,15 +253,25 @@ describe('<Accordion.Root />', () => {
   });
 
   describe('uncontrolled', () => {
-    it('open state', () => {
-      render(() => <OneItem />);
+    it.skipIf(isJSDOM)('open state', async () => {
+      render(() => (
+        <Accordion.Root>
+          <Accordion.Item>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
+      const user = setupUser();
 
       const trigger = screen.getByRole('button');
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
 
-      click(trigger);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger });
 
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(trigger).toHaveAttribute('data-panel-open');
@@ -266,15 +279,30 @@ describe('<Accordion.Root />', () => {
       expect(screen.queryByText(PANEL_CONTENT_1)).toBeVisible();
       expect(screen.queryByText(PANEL_CONTENT_1)).toHaveAttribute('data-open');
 
-      click(trigger);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger });
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
     });
 
     describe('prop: defaultValue', () => {
-      it('custom item value', () => {
-        render(() => <TwoItems root={{ defaultValue: ['first'] }} first="first" second="second" />);
+      it('custom item value', async () => {
+        render(() => (
+          <Accordion.Root defaultValue={['first']}>
+            <Accordion.Item value="first">
+              <Accordion.Header>
+                <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+            </Accordion.Item>
+            <Accordion.Item value="second">
+              <Accordion.Header>
+                <Accordion.Trigger>Trigger 2</Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel>{PANEL_CONTENT_2}</Accordion.Panel>
+            </Accordion.Item>
+          </Accordion.Root>
+        ));
 
         expect(screen.queryByText(PANEL_CONTENT_1)).not.toBe(null);
         expect(screen.queryByText(PANEL_CONTENT_1)).toBeVisible();
@@ -286,7 +314,7 @@ describe('<Accordion.Root />', () => {
   });
 
   describe('controlled', () => {
-    it('open state', () => {
+    it.skipIf(isJSDOM)('open state', async () => {
       const [value, setValue] = createSignal<number[]>([]);
       render(() => (
         <Accordion.Root value={value()}>
@@ -298,14 +326,17 @@ describe('<Accordion.Root />', () => {
           </Accordion.Item>
         </Accordion.Root>
       ));
+      const setProps = (props: { value: number[] }) => {
+        setValue(props.value);
+        flush();
+      };
 
       const trigger = screen.getByRole('button');
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
 
-      setValue([0]);
-      flush();
+      setProps({ value: [0] });
 
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(trigger).toHaveAttribute('data-panel-open');
@@ -313,16 +344,30 @@ describe('<Accordion.Root />', () => {
       expect(screen.queryByText(PANEL_CONTENT_1)).toBeVisible();
       expect(screen.queryByText(PANEL_CONTENT_1)).toHaveAttribute('data-open');
 
-      setValue([]);
-      flush();
+      setProps({ value: [] });
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
     });
 
     describe('prop: value', () => {
-      it('custom item value', () => {
-        render(() => <TwoItems root={{ value: ['one'] }} first="one" second="second" />);
+      it('custom item value', async () => {
+        render(() => (
+          <Accordion.Root value={['one']}>
+            <Accordion.Item value="one">
+              <Accordion.Header>
+                <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+            </Accordion.Item>
+            <Accordion.Item value="second">
+              <Accordion.Header>
+                <Accordion.Trigger>Trigger 2</Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel>{PANEL_CONTENT_2}</Accordion.Panel>
+            </Accordion.Item>
+          </Accordion.Root>
+        ));
 
         expect(screen.queryByText(PANEL_CONTENT_1)).not.toBe(null);
         expect(screen.queryByText(PANEL_CONTENT_1)).toBeVisible();
@@ -334,7 +379,7 @@ describe('<Accordion.Root />', () => {
   });
 
   describe('prop: disabled', () => {
-    it('can disable the whole accordion', () => {
+    it('can disable the whole accordion', async () => {
       render(() => (
         <Accordion.Root defaultValue={[0]} disabled>
           <Accordion.Item data-testid="item1" value={0}>
@@ -363,7 +408,7 @@ describe('<Accordion.Root />', () => {
       });
     });
 
-    it('can disable one accordion item', () => {
+    it('can disable one accordion item', async () => {
       render(() => (
         <Accordion.Root defaultValue={[0]}>
           <Accordion.Item data-testid="item1" value={0} disabled>
@@ -397,7 +442,7 @@ describe('<Accordion.Root />', () => {
 
     it.each(['root', 'item'] as const)(
       'does not toggle or fire callbacks when the %s is disabled',
-      (disabledPart) => {
+      async (disabledPart) => {
         const onValueChange = vi.fn();
         const onOpenChange = vi.fn();
 
@@ -421,13 +466,14 @@ describe('<Accordion.Root />', () => {
             </Accordion.Item>
           </Accordion.Root>
         ));
+        const user = setupUser();
 
         const [trigger1] = screen.getAllByRole('button');
 
-        click(trigger1);
+        await user.pointer({ keys: '[MouseLeft]', target: trigger1 });
         trigger1.focus();
-        press(trigger1, ' ');
-        press(trigger1, 'Enter');
+        await user.keyboard('[Space]');
+        await user.keyboard('[Enter]');
 
         expect(trigger1).toHaveAttribute('aria-expanded', 'false');
         expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
@@ -437,7 +483,7 @@ describe('<Accordion.Root />', () => {
     );
   });
 
-  it('allows onMouseUp to call preventBaseUIHandler on the trigger', () => {
+  it('allows onMouseUp to call preventBaseUIHandler on the trigger', async () => {
     render(() => (
       <Accordion.Root>
         <Accordion.Item value={0}>
@@ -456,15 +502,23 @@ describe('<Accordion.Root />', () => {
     expect(() => fireEvent.mouseUp(trigger)).not.toThrow();
   });
 
-  describe('keyboard interactions', () => {
-    it.each(['Enter', ' '])(
-      'key: %j toggles the Accordion open state with non-interactive triggers',
-      (key) => {
+  describe.skipIf(isJSDOM)('keyboard interactions', () => {
+    it.each([
+      { triggerKind: 'interactive', isNativeButton: true, key: 'Enter' },
+      { triggerKind: 'interactive', isNativeButton: true, key: 'Space' },
+      { triggerKind: 'non-interactive', isNativeButton: false, key: 'Enter' },
+      { triggerKind: 'non-interactive', isNativeButton: false, key: 'Space' },
+    ])(
+      'key: $key toggles the Accordion open state with $triggerKind triggers',
+      async ({ isNativeButton, key }) => {
         render(() => (
           <Accordion.Root>
             <Accordion.Item>
               <Accordion.Header>
-                <Accordion.Trigger nativeButton={false} render={(props) => <span {...props} />}>
+                <Accordion.Trigger
+                  nativeButton={isNativeButton}
+                  render={isNativeButton ? undefined : 'span'}
+                >
                   Trigger 1
                 </Accordion.Trigger>
               </Accordion.Header>
@@ -472,22 +526,24 @@ describe('<Accordion.Root />', () => {
             </Accordion.Item>
           </Accordion.Root>
         ));
+        const user = setupUser();
 
         const trigger = screen.getByRole('button');
 
         expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
         expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
 
-        trigger.focus();
+        await user.keyboard('[Tab]');
         expect(trigger).toHaveFocus();
-        press(trigger, key);
+        await user.keyboard(`[${key}]`);
 
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
         expect(trigger).toHaveAttribute('data-panel-open');
         expect(screen.queryByText(PANEL_CONTENT_1)).toBeVisible();
         expect(screen.queryByText(PANEL_CONTENT_1)).toHaveAttribute('data-open');
 
-        press(trigger, key);
+        await user.keyboard(`[${key}]`);
 
         expect(trigger).toHaveAttribute('aria-expanded', 'false');
         expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
@@ -496,16 +552,77 @@ describe('<Accordion.Root />', () => {
   });
 
   describe('keyboard activation timing', () => {
-    it('opens and closes on Space keyup when rendering non-interactive triggers', () => {
-      const onOpenChange = vi.fn();
+    it.each([
+      { triggerKind: 'interactive', isNativeButton: true },
+      { triggerKind: 'non-interactive', isNativeButton: false },
+    ])(
+      'opens and closes on Space keyup when rendering $triggerKind triggers',
+      async ({ isNativeButton }) => {
+        const onOpenChange = vi.fn();
+
+        render(() => (
+          <Accordion.Root>
+            <Accordion.Item onOpenChange={onOpenChange}>
+              <Accordion.Header>
+                <Accordion.Trigger
+                  nativeButton={isNativeButton}
+                  render={isNativeButton ? undefined : 'span'}
+                >
+                  Trigger 1
+                </Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+            </Accordion.Item>
+          </Accordion.Root>
+        ));
+        const user = setupUser();
+
+        const trigger = screen.getByRole('button');
+
+        await user.keyboard('[Tab]');
+        expect(trigger).toHaveFocus();
+
+        await user.keyboard('[Space>]');
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByText(PANEL_CONTENT_1)).not.toBeInTheDocument();
+        expect(onOpenChange).not.toHaveBeenCalled();
+
+        await user.keyboard('[/Space]');
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText(PANEL_CONTENT_1)).toBeInTheDocument();
+        expect(onOpenChange).toHaveBeenCalledTimes(1);
+        expect(onOpenChange).toHaveBeenLastCalledWith(true, expect.anything());
+
+        await user.keyboard('[Space>]');
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText(PANEL_CONTENT_1)).toBeInTheDocument();
+        expect(onOpenChange).toHaveBeenCalledTimes(1);
+
+        await user.keyboard('[/Space]');
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByText(PANEL_CONTENT_1)).not.toBeInTheDocument();
+        expect(onOpenChange).toHaveBeenCalledTimes(2);
+        expect(onOpenChange).toHaveBeenLastCalledWith(false, expect.anything());
+      },
+    );
+  });
+
+  describe('BaseUIChangeEventDetails', () => {
+    it('onOpenChange cancel() prevents opening while uncontrolled', async () => {
+      const onValueChange = vi.fn();
 
       render(() => (
-        <Accordion.Root>
-          <Accordion.Item onOpenChange={onOpenChange}>
+        <Accordion.Root onValueChange={onValueChange}>
+          <Accordion.Item
+            value={0}
+            onOpenChange={(nextOpen, eventDetails) => {
+              if (nextOpen) {
+                eventDetails.cancel();
+              }
+            }}
+          >
             <Accordion.Header>
-              <Accordion.Trigger nativeButton={false} render={(props) => <span {...props} />}>
-                Trigger 1
-              </Accordion.Trigger>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
             </Accordion.Header>
             <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
           </Accordion.Item>
@@ -513,78 +630,58 @@ describe('<Accordion.Root />', () => {
       ));
 
       const trigger = screen.getByRole('button');
-      trigger.focus();
 
-      fireEvent.keyDown(trigger, { key: ' ' });
-      flush();
-      expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByText(PANEL_CONTENT_1)).not.toBeInTheDocument();
-      expect(onOpenChange).not.toHaveBeenCalled();
-
-      fireEvent.keyUp(trigger, { key: ' ' });
-      flush();
-      expect(trigger).toHaveAttribute('aria-expanded', 'true');
-      expect(screen.getByText(PANEL_CONTENT_1)).toBeInTheDocument();
-      expect(onOpenChange).toHaveBeenCalledTimes(1);
-      expect(onOpenChange).toHaveBeenLastCalledWith(true, expect.anything());
-
-      fireEvent.keyDown(trigger, { key: ' ' });
-      flush();
-      expect(trigger).toHaveAttribute('aria-expanded', 'true');
-      expect(onOpenChange).toHaveBeenCalledTimes(1);
-
-      fireEvent.keyUp(trigger, { key: ' ' });
-      flush();
-      expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByText(PANEL_CONTENT_1)).not.toBeInTheDocument();
-      expect(onOpenChange).toHaveBeenCalledTimes(2);
-      expect(onOpenChange).toHaveBeenLastCalledWith(false, expect.anything());
-    });
-  });
-
-  describe('BaseUIChangeEventDetails', () => {
-    const cancelOpening: Accordion.Item.Props['onOpenChange'] = (nextOpen, eventDetails) => {
-      if (nextOpen) {
-        eventDetails.cancel();
-      }
-    };
-
-    it('onOpenChange cancel() prevents opening while uncontrolled', () => {
-      const onValueChange = vi.fn();
-      render(() => (
-        <OneItem root={{ onValueChange }} item={{ onOpenChange: cancelOpening }} />
-      ));
-
-      const trigger = screen.getByRole('button');
-      click(trigger);
+      fireEvent.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
       expect(onValueChange.mock.calls.length).toBe(0);
     });
 
-    it('onValueChange cancel() prevents opening while uncontrolled', () => {
+    it('onValueChange cancel() prevents opening while uncontrolled', async () => {
       const onValueChange = vi.fn((_value, eventDetails) => {
         eventDetails.cancel();
       });
-      render(() => <OneItem root={{ onValueChange }} />);
+
+      render(() => (
+        <Accordion.Root onValueChange={onValueChange}>
+          <Accordion.Item value={0}>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
 
       const trigger = screen.getByRole('button');
-      click(trigger);
+
+      fireEvent.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
       expect(onValueChange.mock.calls.length).toBe(1);
     });
 
-    it('onValueChange cancel() prevents closing while uncontrolled', () => {
+    it('onValueChange cancel() prevents closing while uncontrolled', async () => {
       const onValueChange = vi.fn((_value, eventDetails) => {
         eventDetails.cancel();
       });
-      render(() => <OneItem root={{ defaultValue: [0], onValueChange }} />);
+
+      render(() => (
+        <Accordion.Root defaultValue={[0]} onValueChange={onValueChange}>
+          <Accordion.Item value={0}>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
 
       const trigger = screen.getByRole('button');
-      click(trigger);
+
+      fireEvent.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(screen.getByText(PANEL_CONTENT_1)).toHaveAttribute('data-open');
@@ -592,21 +689,37 @@ describe('<Accordion.Root />', () => {
       expect(onValueChange.mock.lastCall?.[0]).toEqual([]);
     });
 
-    it('onOpenChange cancel() prevents onValueChange while controlled', () => {
+    it('onOpenChange cancel() prevents onValueChange while controlled', async () => {
       const onValueChange = vi.fn();
+
       render(() => (
-        <OneItem root={{ value: [], onValueChange }} item={{ onOpenChange: cancelOpening }} />
+        <Accordion.Root value={[]} onValueChange={onValueChange}>
+          <Accordion.Item
+            value={0}
+            onOpenChange={(nextOpen, eventDetails) => {
+              if (nextOpen) {
+                eventDetails.cancel();
+              }
+            }}
+          >
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
       ));
 
       const trigger = screen.getByRole('button');
-      click(trigger);
+
+      fireEvent.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
       expect(onValueChange.mock.calls.length).toBe(0);
     });
 
-    it('onValueChange cancel() prevents opening while controlled', () => {
+    it('onValueChange cancel() prevents opening while controlled', async () => {
       const onValueChange = vi.fn();
 
       function App() {
@@ -619,7 +732,7 @@ describe('<Accordion.Root />', () => {
               onValueChange(nextValue, eventDetails);
               eventDetails.cancel();
               if (!eventDetails.isCanceled) {
-                setValue(nextValue);
+                setValue(nextValue as number[]);
               }
             }}
           >
@@ -636,48 +749,82 @@ describe('<Accordion.Root />', () => {
       render(() => <App />);
 
       const trigger = screen.getByRole('button');
-      click(trigger);
+
+      fireEvent.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
       expect(onValueChange.mock.calls.length).toBe(1);
     });
 
-    it('onValueChange cancel() prevents opening while multiple', () => {
+    it('onValueChange cancel() prevents opening while multiple', async () => {
       const onValueChange = vi.fn((_value, eventDetails) => {
         eventDetails.cancel();
       });
-      render(() => <OneItem root={{ multiple: true, onValueChange }} />);
+
+      render(() => (
+        <Accordion.Root multiple onValueChange={onValueChange}>
+          <Accordion.Item value={0}>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
 
       const trigger = screen.getByRole('button');
-      click(trigger);
+
+      fireEvent.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
       expect(onValueChange.mock.calls.length).toBe(1);
     });
 
-    it('onValueChange cancel() prevents closing while multiple', () => {
+    it('onValueChange cancel() prevents closing while multiple', async () => {
       const onValueChange = vi.fn((_value, eventDetails) => {
         eventDetails.cancel();
       });
-      render(() => <OneItem root={{ defaultValue: [0], multiple: true, onValueChange }} />);
+
+      render(() => (
+        <Accordion.Root defaultValue={[0]} multiple onValueChange={onValueChange}>
+          <Accordion.Item value={0}>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
 
       const trigger = screen.getByRole('button');
-      click(trigger);
+
+      fireEvent.click(trigger);
 
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(screen.queryByText(PANEL_CONTENT_1)).not.toBe(null);
       expect(onValueChange.mock.calls.length).toBe(1);
     });
 
-    it('keeps an array item value intact while multiple', () => {
+    it('keeps an array item value intact while multiple', async () => {
       const itemValue = ['section', 'details'];
       const onValueChange = vi.fn();
-      render(() => <OneItem root={{ multiple: true, onValueChange }} item={{ value: itemValue }} />);
+
+      render(() => (
+        <Accordion.Root multiple onValueChange={onValueChange}>
+          <Accordion.Item value={itemValue}>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
 
       const trigger = screen.getByRole('button');
-      click(trigger);
+
+      fireEvent.click(trigger);
 
       expect(onValueChange.mock.calls[0][0]).toEqual([itemValue]);
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -685,9 +832,25 @@ describe('<Accordion.Root />', () => {
     });
   });
 
-  describe('prop: multiple', () => {
-    it('multiple items can be open when `multiple = true`', () => {
-      render(() => <TwoItems root={{ multiple: true }} />);
+  describe.skipIf(isJSDOM)('prop: multiple', () => {
+    it('multiple items can be open when `multiple = true`', async () => {
+      render(() => (
+        <Accordion.Root multiple>
+          <Accordion.Item>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+          <Accordion.Item>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 2</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_2}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
+      const user = setupUser();
 
       const [trigger1, trigger2] = screen.getAllByRole('button');
 
@@ -696,15 +859,15 @@ describe('<Accordion.Root />', () => {
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
       expect(screen.queryByText(PANEL_CONTENT_2)).toBe(null);
 
-      click(trigger1);
-      click(trigger2);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger1 });
+      await user.pointer({ keys: '[MouseLeft]', target: trigger2 });
 
       expect(screen.queryByText(PANEL_CONTENT_1)).toHaveAttribute('data-open');
       expect(screen.queryByText(PANEL_CONTENT_2)).toHaveAttribute('data-open');
       expect(trigger1).toHaveAttribute('data-panel-open');
       expect(trigger2).toHaveAttribute('data-panel-open');
 
-      click(trigger1);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger1 });
 
       expect(screen.queryByText(PANEL_CONTENT_1)).toBe(null);
       expect(screen.getByText(PANEL_CONTENT_2)).toHaveAttribute('data-open');
@@ -712,8 +875,24 @@ describe('<Accordion.Root />', () => {
       expect(trigger2).toHaveAttribute('data-panel-open');
     });
 
-    it('when false only one item can be open', () => {
-      render(() => <TwoItems root={{ multiple: false }} />);
+    it('when false only one item can be open', async () => {
+      render(() => (
+        <Accordion.Root multiple={false}>
+          <Accordion.Item>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_1}</Accordion.Panel>
+          </Accordion.Item>
+          <Accordion.Item>
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 2</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>{PANEL_CONTENT_2}</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
+      const user = setupUser();
 
       const [trigger1, trigger2] = screen.getAllByRole('button');
 
@@ -722,12 +901,12 @@ describe('<Accordion.Root />', () => {
       expect(trigger1).not.toHaveAttribute('data-panel-open');
       expect(trigger2).not.toHaveAttribute('data-panel-open');
 
-      click(trigger1);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger1 });
 
       expect(screen.queryByText(PANEL_CONTENT_1)).toHaveAttribute('data-open');
       expect(trigger1).toHaveAttribute('data-panel-open');
 
-      click(trigger2);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger2 });
 
       expect(screen.queryByText(PANEL_CONTENT_2)).toHaveAttribute('data-open');
       expect(trigger2).toHaveAttribute('data-panel-open');
@@ -736,27 +915,8 @@ describe('<Accordion.Root />', () => {
     });
   });
 
-  // Solid: not an upstream case. `orientation` and `loopFocus` are deprecated no-ops for focus
-  // (roving focus was removed upstream); check that they only reach the state.
-  describe('prop: orientation / loopFocus (deprecated)', () => {
-    it('reflects the orientation without moving focus on arrow keys', () => {
-      render(() => (
-        <TwoItems root={{ 'data-testid': 'root', orientation: 'horizontal', loopFocus: false } as any} />
-      ));
-
-      expect(screen.getByTestId('root')).toHaveAttribute('data-orientation', 'horizontal');
-      const [trigger1] = screen.getAllByRole('button');
-      expect(trigger1).toHaveAttribute('data-orientation', 'horizontal');
-
-      trigger1.focus();
-      fireEvent.keyDown(trigger1, { key: 'ArrowRight' });
-      flush();
-      expect(trigger1).toHaveFocus();
-    });
-  });
-
-  describe('prop: onValueChange', () => {
-    it('default item value', () => {
+  describe.skipIf(isJSDOM)('prop: onValueChange', () => {
+    it('default item value', async () => {
       const onValueChange = vi.fn();
 
       render(() => (
@@ -769,30 +929,27 @@ describe('<Accordion.Root />', () => {
           </Accordion.Item>
           <Accordion.Item value={1}>
             <Accordion.Header>
-              <Accordion.Trigger nativeButton={false} render={(props) => <span {...props} />}>
-                Trigger 2
-              </Accordion.Trigger>
+              <Accordion.Trigger>Trigger 2</Accordion.Trigger>
             </Accordion.Header>
             <Accordion.Panel>2</Accordion.Panel>
           </Accordion.Item>
         </Accordion.Root>
       ));
+      const user = setupUser();
 
       const [trigger1, trigger2] = screen.getAllByRole('button');
 
       expect(onValueChange.mock.calls.length).toBe(0);
 
-      click(trigger1);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger1 });
 
       expect(onValueChange.mock.calls.length).toBe(1);
       expect(onValueChange.mock.lastCall?.[0]).toEqual([0]);
       expect(onValueChange.mock.lastCall?.[1].reason).toBe(REASONS.triggerPress);
       expect(onValueChange.mock.lastCall?.[1].event.type).not.toBe('base-ui');
 
-      // Solid: a non-native trigger, since jsdom does not turn a key on a native button into a
-      // click.
       trigger2.focus();
-      press(trigger2, ' ');
+      await user.keyboard('[Space]');
 
       expect(onValueChange.mock.calls.length).toBe(2);
       expect(onValueChange.mock.lastCall?.[0]).toEqual([0, 1]);
@@ -800,35 +957,73 @@ describe('<Accordion.Root />', () => {
       expect(onValueChange.mock.lastCall?.[1].event.type).not.toBe('base-ui');
     });
 
-    it('custom item value', () => {
+    it('custom item value', async () => {
       const onValueChange = vi.fn();
-      render(() => <TwoItems root={{ onValueChange, multiple: true }} first="one" second="two" />);
+
+      render(() => (
+        <Accordion.Root onValueChange={onValueChange} multiple>
+          <Accordion.Item value="one">
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>1</Accordion.Panel>
+          </Accordion.Item>
+          <Accordion.Item value="two">
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 2</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>2</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
+      const user = setupUser();
 
       const [trigger1, trigger2] = screen.getAllByRole('button');
 
-      click(trigger2);
+      expect(onValueChange.mock.calls.length).toBe(0);
+
+      await user.pointer({ keys: '[MouseLeft]', target: trigger2 });
 
       expect(onValueChange.mock.calls.length).toBe(1);
       expect(onValueChange.mock.calls[0][0]).toEqual(['two']);
 
-      click(trigger1);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger1 });
 
       expect(onValueChange.mock.calls.length).toBe(2);
       expect(onValueChange.mock.calls[1][0]).toEqual(['two', 'one']);
     });
 
-    it('`multiple` is false', () => {
+    it('`multiple` is false', async () => {
       const onValueChange = vi.fn();
-      render(() => <TwoItems root={{ onValueChange, multiple: false }} first="one" second="two" />);
+
+      render(() => (
+        <Accordion.Root onValueChange={onValueChange} multiple={false}>
+          <Accordion.Item value="one">
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>1</Accordion.Panel>
+          </Accordion.Item>
+          <Accordion.Item value="two">
+            <Accordion.Header>
+              <Accordion.Trigger>Trigger 2</Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel>2</Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+      ));
+      const user = setupUser();
 
       const [trigger1, trigger2] = screen.getAllByRole('button');
 
-      click(trigger1);
+      expect(onValueChange.mock.calls.length).toBe(0);
+
+      await user.pointer({ keys: '[MouseLeft]', target: trigger1 });
 
       expect(onValueChange.mock.calls.length).toBe(1);
       expect(onValueChange.mock.calls[0][0]).toEqual(['one']);
 
-      click(trigger2);
+      await user.pointer({ keys: '[MouseLeft]', target: trigger2 });
 
       expect(onValueChange.mock.calls.length).toBe(2);
       expect(onValueChange.mock.calls[1][0]).toEqual(['two']);

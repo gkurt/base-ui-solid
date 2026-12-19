@@ -3,8 +3,10 @@
 // Solid: this package has no subpath exports, so the subpaths are read from upstream's
 // `packages/react/package.json` (listed below as of the README's upstream commit) and resolved to
 // their mirrored modules under `src/`. Both cases otherwise check what upstream checks: every
-// internals subpath resolves, and every component subpath's exports are also root exports.
+// internals subpath resolves, and every component subpath's exports are also root exports, with
+// upstream's jsdom-only gates.
 import { describe, expect, it } from 'vitest';
+import { isJSDOM } from './base-utils/testUtils';
 import * as BaseUI from './index';
 
 // Upstream `packages/react/package.json` `exports`, minus `.`, `./types` and `./utils`.
@@ -109,7 +111,7 @@ function findModule(base: string) {
 }
 
 describe('@base-ui/react', () => {
-  it('should resolve internals and auxiliary exports', async () => {
+  it.skipIf(!isJSDOM)('should resolve internals and auxiliary exports', async () => {
     await Promise.all(
       INTERNALS_SUBPATHS.map(async (subpath) => {
         const module = await findModule(`./internals/${subpath}`);
@@ -118,7 +120,7 @@ describe('@base-ui/react', () => {
     );
   });
 
-  it('should have the correct root exports', async () => {
+  it.skipIf(!isJSDOM)('should have the correct root exports', async () => {
     await Promise.all(
       COMPONENT_SUBPATHS.filter((subpath) => !subpath.startsWith('unstable-')).map(
         async (subpath) => {

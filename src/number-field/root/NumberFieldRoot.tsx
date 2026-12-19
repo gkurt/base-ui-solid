@@ -107,9 +107,14 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
   const maxWithDefault = () => componentProps.max ?? Number.MAX_SAFE_INTEGER;
 
   const inputRef = { current: null as HTMLInputElement | null };
+  // Solid: the hidden input element, for the `value` attribute sync below.
+  let hiddenInputElement: HTMLInputElement | null = null;
   const hiddenInputRef = useMergedRefs<HTMLInputElement>(
     untrack(() => componentProps.inputRef),
     validation.inputRef,
+    (element: HTMLInputElement | null) => {
+      hiddenInputElement = element;
+    },
   );
 
   const id = useLabelableId({
@@ -129,6 +134,17 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
   const valueRef = { current: untrack(value) };
   createEffect(value, (nextValue) => {
     valueRef.current = nextValue;
+  });
+
+  // Solid: React DOM keeps a controlled input's `value` attribute (`defaultValue`) in sync with
+  // its value; Solid only writes the property. The hidden number input has no `min` by default,
+  // so its step base is the `value` attribute: without it a value like 54.5 reports
+  // `stepMismatch` against the default `step={1}` and blocks form submission
+  // (NumberFieldRoot.test.tsx "should not include formatting in the submitted value").
+  createEffect(value, (nextValue) => {
+    if (hiddenInputElement) {
+      hiddenInputElement.defaultValue = nextValue == null ? '' : String(nextValue);
+    }
   });
 
   // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).

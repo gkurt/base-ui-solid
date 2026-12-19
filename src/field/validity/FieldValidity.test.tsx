@@ -1,10 +1,9 @@
-// Port of packages/react/src/field/validity/FieldValidity.test.tsx (rewritten for Solid rendering)
+// Port of packages/react/src/field/validity/FieldValidity.test.tsx
 // React `fireEvent.change` on a text input becomes `fireEvent.input`. `children` is called once
 // with a live state object (getters), so `mock.lastCall[0]` reads the current validity.
-// Dropped (real browser input, skipped in jsdom upstream as well): 'defers badInput during required
-// change revalidation'.
 import { expect, vi, describe, it } from 'vitest';
-import { render, screen, fireEvent } from 'test-utils';
+import { render, screen, fireEvent, flush } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Field } from '..';
 import { Form } from '../../form';
 
@@ -69,6 +68,41 @@ describe('<Field.Validity />', () => {
       expect(screen.getByText('Required')).toBeVisible();
     },
   );
+
+  it.skipIf(isJSDOM)('defers badInput during required change revalidation', async () => {
+    // Real browser input is needed: typing `e` into a number input only sets `badInput` when the
+    // browser handles the keystroke, which @testing-library/user-event does not emulate.
+    const { userEvent: user } = await import('vitest/browser');
+    const handleValidity = vi.fn();
+
+    render(() => (
+      <Field.Root validationMode="onBlur" validate={() => 'custom error'}>
+        <Field.Control type="number" required />
+        <Field.Error match="valueMissing">Required</Field.Error>
+        <Field.Error match="badInput">Invalid number</Field.Error>
+        <Field.Validity>{handleValidity}</Field.Validity>
+      </Field.Root>
+    ));
+
+    const input = screen.getByRole<HTMLInputElement>('spinbutton');
+
+    await user.type(input, '1[Tab]');
+    flush();
+
+    expect(handleValidity.mock.lastCall?.[0].value).toBe('1');
+    expect(handleValidity.mock.lastCall?.[0].validity.customError).toBe(true);
+
+    await user.type(input, '{Control>}a{/Control}e');
+    flush();
+
+    expect(input.validity.valueMissing).toBe(true);
+    expect(input.validity.badInput).toBe(true);
+    expect(handleValidity.mock.lastCall?.[0].value).toBe('1');
+    expect(handleValidity.mock.lastCall?.[0].validity.valueMissing).toBe(false);
+    expect(handleValidity.mock.lastCall?.[0].validity.badInput).toBe(false);
+    expect(screen.queryByText('Required')).toBe(null);
+    expect(screen.queryByText('Invalid number')).toBe(null);
+  });
 
   describe('validationMode=onSubmit', () => {
     it('should pass validity data', () => {
@@ -164,20 +198,5 @@ describe('<Field.Validity />', () => {
       expect(handleValidity.mock.lastCall?.[0].error).toBe('1');
       expect(handleValidity.mock.lastCall?.[0].errors).toEqual(['1', '2']);
     });
-  });
-
-  it('renders the content returned by children', () => {
-    render(() => (
-      <Field.Root validationMode="onBlur" validate={() => 'error'}>
-        <Field.Control />
-        <Field.Validity>
-          {(state) => <span data-testid="state">{String(state.validity.valid)}</span>}
-        </Field.Validity>
-      </Field.Root>
-    ));
-
-    expect(screen.getByTestId('state')).toHaveTextContent('null');
-    fireEvent.blur(screen.getByRole('textbox'));
-    expect(screen.getByTestId('state')).toHaveTextContent('false');
   });
 });

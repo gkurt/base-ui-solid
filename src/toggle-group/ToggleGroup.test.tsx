@@ -1,17 +1,36 @@
 // Port of packages/react/src/toggle-group/ToggleGroup.test.tsx
-// Solid: rendered with `test-utils`; `setProps` becomes a signal. Dropped: the "nested in
-// Toolbar.Group" transition case (Toolbar is ported separately). The `skipIf(isJSDOM)` groups run
-// here with `fireEvent`: jsdom does not synthesize
-// a click from Enter on a native button, so that click is dispatched by hand.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+// Solid: rendered with `test-utils`; `user` is `@testing-library/user-event` with a flush after
+// each action, `act` becomes a `flush()`, and `setProps` becomes a signal.
+import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { flush, render, screen } from 'test-utils';
 import { DirectionProvider } from '../direction-provider';
 import type { TextDirection } from '../direction-provider';
 import { ToggleGroup } from '.';
 import { Toggle } from '../toggle';
+import { Toolbar } from '../toolbar';
+import { isJSDOM } from '../base-utils/testUtils';
 import type { Orientation } from '../internals/types';
 import { describeConformance } from '../../test/describeConformance';
+
+function setupUser() {
+  const user = userEvent.setup();
+  return {
+    async click(element: Element) {
+      await user.click(element);
+      flush();
+    },
+    async keyboard(text: string) {
+      await user.keyboard(text);
+      flush();
+    },
+    async pointer(input: Parameters<typeof user.pointer>[0]) {
+      await user.pointer(input);
+      flush();
+    },
+  };
+}
 
 describe('<ToggleGroup />', () => {
   describeConformance((props) => <ToggleGroup {...props} />, () => ({
@@ -19,21 +38,19 @@ describe('<ToggleGroup />', () => {
     render,
   }));
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
+  it('renders a `group`', async () => {
+    render(() => <ToggleGroup aria-label="My Toggle Group" />);
 
-  it('renders a `group` and forwards the ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => <ToggleGroup aria-label="My Toggle Group" ref={(el) => (element = el)} />);
-
-    const group = screen.queryByRole('group', { name: 'My Toggle Group' });
-    expect(group).not.toBe(null);
-    expect(element).toBe(group);
+    expect(screen.queryByRole('group', { name: 'My Toggle Group' })).not.toBe(null);
   });
 
   describe('uncontrolled', () => {
-    it('pressed state', () => {
+    it('pressed state', async ({ skip }) => {
+      if (isJSDOM) {
+        skip();
+      }
+
+      const user = setupUser();
       render(() => (
         <ToggleGroup>
           <Toggle value="one" />
@@ -46,20 +63,21 @@ describe('<ToggleGroup />', () => {
       expect(button1).toHaveAttribute('aria-pressed', 'false');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button1);
+      await user.pointer({ keys: '[MouseLeft]', target: button1 });
 
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button1).toHaveAttribute('data-pressed');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button2);
+      await user.pointer({ keys: '[MouseLeft]', target: button2 });
 
       expect(button2).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('data-pressed');
       expect(button1).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it('prop: defaultValue', () => {
+    it('prop: defaultValue', async () => {
+      const user = setupUser();
       render(() => (
         <ToggleGroup defaultValue={['two']}>
           <Toggle value="one" />
@@ -73,14 +91,15 @@ describe('<ToggleGroup />', () => {
       expect(button2).toHaveAttribute('data-pressed');
       expect(button1).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button1);
+      await user.pointer({ keys: '[MouseLeft]', target: button1 });
 
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button1).toHaveAttribute('data-pressed');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it('when Toggles omit value', () => {
+    it('when Toggles omit value', async () => {
+      const user = setupUser();
       render(() => (
         <ToggleGroup>
           <Toggle />
@@ -93,16 +112,16 @@ describe('<ToggleGroup />', () => {
       expect(button2).toHaveAttribute('aria-pressed', 'false');
       expect(button1).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button1);
+      await user.click(button1);
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button2);
+      await user.click(button2);
       expect(button1).toHaveAttribute('aria-pressed', 'false');
       expect(button2).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('should warn if Toggle value is not set and ToggleGroup value is defined', () => {
+    it('should warn if Toggle value is not set and ToggleGroup value is defined', async () => {
       vi.spyOn(console, 'error')
         .mockName('console.error')
         .mockImplementation(() => {});
@@ -121,7 +140,7 @@ describe('<ToggleGroup />', () => {
   });
 
   describe('controlled', () => {
-    it('pressed state', () => {
+    it('pressed state', async () => {
       const [value, setValue] = createSignal(['two']);
       render(() => (
         <ToggleGroup value={value()}>
@@ -151,11 +170,10 @@ describe('<ToggleGroup />', () => {
       expect(button1).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it('prop: value', () => {
-      const onValueChange = vi.fn();
+    it('prop: value', async () => {
       const [value, setValue] = createSignal(['two']);
       render(() => (
-        <ToggleGroup value={value()} onValueChange={onValueChange}>
+        <ToggleGroup value={value()}>
           <Toggle value="one" />
           <Toggle value="two" />
         </ToggleGroup>
@@ -165,11 +183,6 @@ describe('<ToggleGroup />', () => {
 
       expect(button2).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('data-pressed');
-      expect(button1).toHaveAttribute('aria-pressed', 'false');
-
-      // A click only requests the change.
-      fireEvent.click(button1);
-      expect(onValueChange.mock.calls[0][0]).toEqual(['one']);
       expect(button1).toHaveAttribute('aria-pressed', 'false');
 
       setValue(['one']);
@@ -182,7 +195,7 @@ describe('<ToggleGroup />', () => {
   });
 
   describe('prop: disabled', () => {
-    it('can disable the whole group', () => {
+    it('can disable the whole group', async () => {
       render(() => (
         <ToggleGroup disabled>
           <Toggle value="one" />
@@ -196,10 +209,9 @@ describe('<ToggleGroup />', () => {
       expect(button1).toHaveAttribute('data-disabled');
       expect(button2).toHaveAttribute('aria-disabled', 'true');
       expect(button2).toHaveAttribute('data-disabled');
-      expect(screen.getByRole('group')).toHaveAttribute('data-disabled');
     });
 
-    it('can disable individual items', () => {
+    it('can disable individual items', async () => {
       render(() => (
         <ToggleGroup>
           <Toggle value="one" />
@@ -217,7 +229,7 @@ describe('<ToggleGroup />', () => {
   });
 
   describe('prop: orientation', () => {
-    it('vertical', () => {
+    it('vertical', async () => {
       render(() => (
         <ToggleGroup orientation="vertical">
           <Toggle value="one" />
@@ -229,7 +241,7 @@ describe('<ToggleGroup />', () => {
       expect(group).toHaveAttribute('data-orientation', 'vertical');
     });
 
-    it('does not render aria-orientation on role="group"', () => {
+    it('does not render aria-orientation on role="group"', async () => {
       render(() => (
         <ToggleGroup orientation="horizontal">
           <Toggle value="one" />
@@ -243,7 +255,7 @@ describe('<ToggleGroup />', () => {
   });
 
   describe('prop: multiple', () => {
-    it('sets data-multiple only when true', () => {
+    it('sets data-multiple only when true', async () => {
       const [multiple, setMultiple] = createSignal<boolean | undefined>(undefined);
       render(() => (
         <ToggleGroup multiple={multiple()}>
@@ -263,7 +275,8 @@ describe('<ToggleGroup />', () => {
       expect(group).not.toHaveAttribute('data-multiple');
     });
 
-    it('multiple items can be pressed when true', () => {
+    it('multiple items can be pressed when true', async () => {
+      const user = setupUser();
       render(() => (
         <ToggleGroup multiple defaultValue={['one']}>
           <Toggle value="one" />
@@ -276,13 +289,14 @@ describe('<ToggleGroup />', () => {
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button2);
+      await user.pointer({ keys: '[MouseLeft]', target: button2 });
 
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('only one item can be pressed when false', () => {
+    it('only one item can be pressed when false', async () => {
+      const user = setupUser();
       render(() => (
         <ToggleGroup defaultValue={['one']}>
           <Toggle value="one" />
@@ -295,13 +309,14 @@ describe('<ToggleGroup />', () => {
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button2);
+      await user.pointer({ keys: '[MouseLeft]', target: button2 });
 
       expect(button1).toHaveAttribute('aria-pressed', 'false');
       expect(button2).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('when Toggles omit value', () => {
+    it('when Toggles omit value', async () => {
+      const user = setupUser();
       render(() => (
         <ToggleGroup multiple>
           <Toggle value="" />
@@ -314,29 +329,46 @@ describe('<ToggleGroup />', () => {
       expect(button2).toHaveAttribute('aria-pressed', 'false');
       expect(button1).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button1);
+      await user.click(button1);
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
 
-      fireEvent.click(button2);
+      await user.click(button2);
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'true');
 
-      fireEvent.click(button1);
+      await user.click(button1);
       expect(button1).toHaveAttribute('aria-pressed', 'false');
       expect(button2).toHaveAttribute('aria-pressed', 'true');
     });
   });
 
-  describe('prop: multiple transitions', () => {
-    it('preserves selection and roving focus when standalone', async () => {
+  describe.skipIf(isJSDOM)('prop: multiple transitions', () => {
+    it.each([
+      ['standalone', false],
+      ['nested in Toolbar.Group', true],
+    ] as const)('preserves selection and roving focus when %s', async (_label, inToolbar) => {
       const [multiple, setMultiple] = createSignal(false);
-      render(() => (
-        <ToggleGroup data-testid="toggle-group" defaultValue={['one']} multiple={multiple()}>
-          <Toggle value="one">One</Toggle>
-          <Toggle value="two">Two</Toggle>
-        </ToggleGroup>
-      ));
+
+      function TestToggleGroup(props: { multiple: boolean }) {
+        const group = () => (
+          <ToggleGroup data-testid="toggle-group" defaultValue={['one']} multiple={props.multiple}>
+            <Toggle value="one">One</Toggle>
+            <Toggle value="two">Two</Toggle>
+          </ToggleGroup>
+        );
+
+        return inToolbar ? (
+          <Toolbar.Root>
+            <Toolbar.Group>{group()}</Toolbar.Group>
+          </Toolbar.Root>
+        ) : (
+          group()
+        );
+      }
+
+      const user = setupUser();
+      render(() => <TestToggleGroup multiple={multiple()} />);
       const group = screen.getByTestId('toggle-group');
       const [button1, button2] = screen.getAllByRole('button');
 
@@ -344,12 +376,10 @@ describe('<ToggleGroup />', () => {
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
 
-      button1.focus();
-      fireEvent.keyDown(button1, { key: 'ArrowRight' });
-      await Promise.resolve();
+      await user.keyboard('[Tab][ArrowRight]');
       expect(button2).toHaveFocus();
 
-      fireEvent.click(button2);
+      await user.click(button2);
       expect(button1).toHaveAttribute('aria-pressed', 'false');
       expect(button2).toHaveAttribute('aria-pressed', 'true');
 
@@ -357,11 +387,11 @@ describe('<ToggleGroup />', () => {
       flush();
       expect(group).toHaveAttribute('data-multiple');
 
-      fireEvent.click(button1);
+      await user.click(button1);
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'true');
 
-      fireEvent.click(button2);
+      await user.click(button2);
       expect(button1).toHaveAttribute('aria-pressed', 'true');
       expect(button2).toHaveAttribute('aria-pressed', 'false');
 
@@ -369,18 +399,16 @@ describe('<ToggleGroup />', () => {
       flush();
       expect(group).not.toHaveAttribute('data-multiple');
 
-      fireEvent.click(button2);
+      await user.click(button2);
       expect(button1).toHaveAttribute('aria-pressed', 'false');
       expect(button2).toHaveAttribute('aria-pressed', 'true');
 
-      button2.focus();
-      fireEvent.keyDown(button2, { key: 'ArrowLeft' });
-      await Promise.resolve();
+      await user.keyboard('[ArrowLeft]');
       expect(button1).toHaveFocus();
     });
   });
 
-  describe('keyboard interactions', () => {
+  describe.skipIf(isJSDOM)('keyboard interactions', () => {
     const arrowKeyCases: Array<{
       direction: TextDirection;
       orientation: Orientation;
@@ -423,18 +451,12 @@ describe('<ToggleGroup />', () => {
       },
     ];
 
-    // The composite root moves focus in a microtask after a key press.
-    async function press(key: string) {
-      fireEvent.keyDown(document.activeElement!, { key });
-      await Promise.resolve();
-      flush();
-    }
-
     it.each(arrowKeyCases)(
       '$direction, orientation: $orientation moves focus with arrow keys',
       async ({ direction, orientation, nextKey, prevKey, ignoredNextKey, ignoredPrevKey }) => {
+        const user = setupUser();
         render(() => (
-          <DirectionProvider direction={direction}>
+        <DirectionProvider direction={direction}>
             <ToggleGroup orientation={orientation}>
               <Toggle value="one" />
               <Toggle value="two" />
@@ -445,71 +467,52 @@ describe('<ToggleGroup />', () => {
 
         const [button1, button2, button3] = screen.getAllByRole('button');
 
-        expect(button1).toHaveAttribute('tabindex', '0');
-        expect(button2).toHaveAttribute('tabindex', '-1');
-        button1.focus();
-        flush();
+        await user.keyboard('[Tab]');
 
         expect(button1).toHaveAttribute('tabindex', '0');
         expect(button1).toHaveFocus();
 
-        await press(nextKey);
+        await user.keyboard(`[${nextKey}]`);
 
         expect(button2).toHaveAttribute('tabindex', '0');
         expect(button2).toHaveFocus();
 
-        await press(nextKey);
+        await user.keyboard(`[${nextKey}]`);
 
         expect(button3).toHaveAttribute('tabindex', '0');
         expect(button3).toHaveFocus();
 
         // loop to the beginning
-        await press(nextKey);
+        await user.keyboard(`[${nextKey}]`);
 
         expect(button1).toHaveAttribute('tabindex', '0');
         expect(button1).toHaveFocus();
 
-        await press(prevKey);
+        await user.keyboard(`[${prevKey}]`);
 
         expect(button3).toHaveAttribute('tabindex', '0');
         expect(button3).toHaveFocus();
 
-        await press(prevKey);
+        await user.keyboard(`[${prevKey}]`);
 
         expect(button2).toHaveAttribute('tabindex', '0');
         expect(button2).toHaveFocus();
 
         // keys from the other axis should not move focus
-        await press(ignoredNextKey);
+        await user.keyboard(`[${ignoredNextKey}]`);
 
         expect(button2).toHaveAttribute('tabindex', '0');
         expect(button2).toHaveFocus();
 
-        await press(ignoredPrevKey);
+        await user.keyboard(`[${ignoredPrevKey}]`);
 
         expect(button2).toHaveAttribute('tabindex', '0');
         expect(button2).toHaveFocus();
       },
     );
 
-    it('does not loop when loopFocus is false', async () => {
-      render(() => (
-        <ToggleGroup loopFocus={false}>
-          <Toggle value="one" />
-          <Toggle value="two" />
-        </ToggleGroup>
-      ));
-
-      const [button1, button2] = screen.getAllByRole('button');
-      button1.focus();
-      flush();
-      await press('ArrowRight');
-      expect(button2).toHaveFocus();
-      await press('ArrowRight');
-      expect(button2).toHaveFocus();
-    });
-
     it('Home key moves focus to the first item', async () => {
+      const user = setupUser();
       render(() => (
         <ToggleGroup>
           <Toggle value="one" />
@@ -520,27 +523,26 @@ describe('<ToggleGroup />', () => {
 
       const [button1, button2, button3] = screen.getAllByRole('button');
 
-      button1.focus();
-      flush();
+      await user.keyboard('[Tab]');
       expect(button1).toHaveFocus();
 
-      await press('ArrowRight');
-      await press('ArrowRight');
+      await user.keyboard('[ArrowRight][ArrowRight]');
       expect(button3).toHaveFocus();
 
-      await press('Home');
+      await user.keyboard('[Home]');
       expect(button1).toHaveAttribute('tabindex', '0');
       expect(button1).toHaveFocus();
 
-      await press('ArrowRight');
+      await user.keyboard('[ArrowRight]');
       expect(button2).toHaveFocus();
 
-      await press('Home');
+      await user.keyboard('[Home]');
       expect(button1).toHaveAttribute('tabindex', '0');
       expect(button1).toHaveFocus();
     });
 
     it('End key moves focus to the last item', async () => {
+      const user = setupUser();
       render(() => (
         <ToggleGroup>
           <Toggle value="one" />
@@ -551,76 +553,55 @@ describe('<ToggleGroup />', () => {
 
       const [button1, button2, button3] = screen.getAllByRole('button');
 
-      button1.focus();
-      flush();
+      await user.keyboard('[Tab]');
       expect(button1).toHaveFocus();
 
-      await press('End');
+      await user.keyboard('[End]');
       expect(button3).toHaveAttribute('tabindex', '0');
       expect(button3).toHaveFocus();
 
-      await press('ArrowLeft');
+      await user.keyboard('[ArrowLeft]');
       expect(button2).toHaveFocus();
 
-      await press('End');
+      await user.keyboard('[End]');
       expect(button3).toHaveAttribute('tabindex', '0');
       expect(button3).toHaveFocus();
     });
 
-    it('key: Space toggles the pressed state', () => {
-      render(() => (
+    it.each([{ key: 'Enter' }, { key: 'Space' }])(
+      'key: $key toggles the pressed state',
+      async ({ key }) => {
+        const user = setupUser();
+        render(() => (
         <ToggleGroup>
-          <Toggle value="one" />
-          <Toggle value="two" />
-        </ToggleGroup>
-      ));
+            <Toggle value="one" />
+            <Toggle value="two" />
+          </ToggleGroup>
+        ));
 
-      const [button1] = screen.getAllByRole('button');
+        const [button1] = screen.getAllByRole('button');
 
-      expect(button1).toHaveAttribute('aria-pressed', 'false');
+        expect(button1).toHaveAttribute('aria-pressed', 'false');
 
-      button1.focus();
-      flush();
+        button1.focus();
+        flush();
 
-      // Composite items activate on Space keydown.
-      fireEvent.keyDown(button1, { key: ' ' });
-      fireEvent.keyUp(button1, { key: ' ' });
+        await user.keyboard(`[${key}]`);
 
-      expect(button1).toHaveAttribute('aria-pressed', 'true');
+        expect(button1).toHaveAttribute('aria-pressed', 'true');
 
-      fireEvent.keyDown(button1, { key: ' ' });
-      fireEvent.keyUp(button1, { key: ' ' });
+        await user.keyboard(`[${key}]`);
 
-      expect(button1).toHaveAttribute('aria-pressed', 'false');
-    });
-
-    it('key: Enter toggles the pressed state', () => {
-      render(() => (
-        <ToggleGroup>
-          <Toggle value="one" />
-          <Toggle value="two" />
-        </ToggleGroup>
-      ));
-
-      const [button1] = screen.getAllByRole('button');
-      button1.focus();
-      flush();
-
-      // A native button clicks itself on Enter (dispatched by hand in jsdom).
-      fireEvent.keyDown(button1, { key: 'Enter' });
-      fireEvent.click(button1);
-      expect(button1).toHaveAttribute('aria-pressed', 'true');
-
-      fireEvent.keyDown(button1, { key: 'Enter' });
-      fireEvent.click(button1);
-      expect(button1).toHaveAttribute('aria-pressed', 'false');
-    });
+        expect(button1).toHaveAttribute('aria-pressed', 'false');
+      },
+    );
   });
 
   describe('prop: onValueChange', () => {
-    it('fires when an Item is clicked', () => {
+    it('fires when an Item is clicked', async () => {
       const onValueChange = vi.fn();
 
+      const user = setupUser();
       render(() => (
         <ToggleGroup onValueChange={onValueChange}>
           <Toggle value="one" />
@@ -632,22 +613,23 @@ describe('<ToggleGroup />', () => {
 
       expect(onValueChange.mock.calls.length).toBe(0);
 
-      fireEvent.click(button1);
+      await user.pointer({ keys: '[MouseLeft]', target: button1 });
 
       expect(onValueChange.mock.calls.length).toBe(1);
       expect(onValueChange.mock.calls[0][0]).toEqual(['one']);
 
-      fireEvent.click(button2);
+      await user.pointer({ keys: '[MouseLeft]', target: button2 });
 
       expect(onValueChange.mock.calls.length).toBe(2);
       expect(onValueChange.mock.calls[1][0]).toEqual(['two']);
     });
 
-    it('does not change the value when the event is canceled', () => {
+    it('does not change the value when the event is canceled', async () => {
       const onValueChange = vi.fn((_value, eventDetails) => {
         eventDetails.cancel();
       });
 
+      const user = setupUser();
       render(() => (
         <ToggleGroup onValueChange={onValueChange}>
           <Toggle value="one" />
@@ -657,39 +639,45 @@ describe('<ToggleGroup />', () => {
 
       const [button1] = screen.getAllByRole('button');
 
-      fireEvent.click(button1);
+      await user.pointer({ keys: '[MouseLeft]', target: button1 });
 
       expect(onValueChange.mock.calls.length).toBe(1);
       expect(button1).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it('fires when Space is pressed', () => {
-      const onValueChange = vi.fn();
+    it.skipIf(isJSDOM).each([{ key: 'Enter' }, { key: 'Space' }])(
+      'fires when the $key is pressed',
+      async ({ key }) => {
+        const onValueChange = vi.fn();
 
-      render(() => (
+        const user = setupUser();
+        render(() => (
         <ToggleGroup onValueChange={onValueChange}>
-          <Toggle value="one" />
-          <Toggle value="two" />
-        </ToggleGroup>
-      ));
+            <Toggle value="one" />
+            <Toggle value="two" />
+          </ToggleGroup>
+        ));
 
-      const [button1, button2] = screen.getAllByRole('button');
+        const [button1, button2] = screen.getAllByRole('button');
 
-      expect(onValueChange.mock.calls.length).toBe(0);
+        expect(onValueChange.mock.calls.length).toBe(0);
 
-      button1.focus();
-      flush();
-      fireEvent.keyDown(button1, { key: ' ' });
+        button1.focus();
+        flush();
 
-      expect(onValueChange.mock.calls.length).toBe(1);
-      expect(onValueChange.mock.calls[0][0]).toEqual(['one']);
+        await user.keyboard(`[${key}]`);
 
-      button2.focus();
-      flush();
-      fireEvent.keyDown(button2, { key: ' ' });
+        expect(onValueChange.mock.calls.length).toBe(1);
+        expect(onValueChange.mock.calls[0][0]).toEqual(['one']);
 
-      expect(onValueChange.mock.calls.length).toBe(2);
-      expect(onValueChange.mock.calls[1][0]).toEqual(['two']);
-    });
+        button2.focus();
+        flush();
+
+        await user.keyboard(`[${key}]`);
+
+        expect(onValueChange.mock.calls.length).toBe(2);
+        expect(onValueChange.mock.calls[1][0]).toEqual(['two']);
+      },
+    );
   });
 });

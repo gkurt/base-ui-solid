@@ -35,3 +35,11 @@ export const fireEvent: FireEvent = Object.assign(
   wrap(domFireEvent as any),
   Object.fromEntries(Object.entries(domFireEvent).map(([k, v]) => [k, wrap(v as any)])),
 ) as FireEvent;
+
+// Upstream `packages/react/test/index.ts` helpers.
+export { pasteText } from './clipboard';
+export { createFormDataSpy } from './formData';
+export { mergeRefs } from './mergeRefs';
+export { mockRuntimeLocale } from './mockRuntimeLocale';
+export { resetBrowserPointer } from './resetBrowserPointer';
+export * from './wait';

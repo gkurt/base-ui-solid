@@ -1,10 +1,10 @@
 // Port of packages/react/src/number-field/scrub-area/NumberFieldScrubArea.gecko.test.tsx
-// Solid: runs in jsdom with the Pointer Lock API mocked (upstream skips jsdom).
 import { screen } from 'test-utils';
 import { render, act, createClock } from '../test-utils';
 import { NumberField } from '../index';
-import { expect, vi, it, describe, beforeEach, afterEach } from 'vitest';
+import { expect, vi, it, describe } from 'vitest';
 import { platform } from '../../base-utils/platform';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 vi.mock('../../base-utils/platform', async () => {
   const actual =
@@ -20,20 +20,10 @@ vi.mock('../../base-utils/platform', async () => {
 });
 
 // Scrubbing relies on real pointer movement, which only the Chromium/Firefox runners provide.
-describe.skipIf(platform.engine.webkit)('<NumberField.ScrubArea /> on Gecko', () => {
+describe.skipIf(isJSDOM || platform.engine.webkit)('<NumberField.ScrubArea /> on Gecko', () => {
   const clock = createClock();
 
   clock.withFakeTimers();
-
-  // Solid: jsdom has no Pointer Lock API, so it is mocked.
-  beforeEach(() => {
-    (HTMLElement.prototype as any).requestPointerLock = () => Promise.resolve();
-    (document as any).exitPointerLock = () => {};
-  });
-  afterEach(() => {
-    delete (HTMLElement.prototype as any).requestPointerLock;
-    delete (document as any).exitPointerLock;
-  });
 
   it('delays releasing the pointer lock so soft clicks are not swallowed', async () => {
     const onValueCommitted = vi.fn();

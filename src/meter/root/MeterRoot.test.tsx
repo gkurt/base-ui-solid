@@ -17,14 +17,6 @@ describe('<Meter.Root />', () => {
     return value.toLocaleString(undefined, { style: 'percent' });
   }
 
-  it('renders a div with the ref, class and render tag', () => {
-    let ref: HTMLElement | undefined;
-    render(() => <Meter.Root value={50} ref={(el) => (ref = el)} class="root" render="section" />);
-    const meter = screen.getByRole('meter');
-    expect(meter.tagName).toBe('SECTION');
-    expect(meter).toHaveClass('root');
-    expect(ref).toBe(meter);
-  });
 
   describe('ARIA attributes', () => {
     it('sets the correct aria attributes', () => {

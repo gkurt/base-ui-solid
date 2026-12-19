@@ -1,10 +1,10 @@
 // Port of packages/react/src/progress/indicator/ProgressIndicator.test.tsx
-// Upstream's computed-style cases are browser-only (skipped in JSDOM); they are kept as
-// inline-style checks.
+// `toHaveComputedStyle` (chai-dom, upstream's test utils) becomes `getComputedStyle` checks.
 import { expect, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Progress } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Progress.Indicator />', () => {
   describeConformance((props) => <Progress.Indicator {...props} />, () => ({
@@ -14,7 +14,7 @@ describe('<Progress.Indicator />', () => {
     refInstanceof: window.HTMLDivElement,
   }));
 
-  describe('internal styles', () => {
+  describe.skipIf(isJSDOM)('internal styles', () => {
     it('determinate', () => {
       render(() => (
         <Progress.Root value={33}>
@@ -25,9 +25,10 @@ describe('<Progress.Indicator />', () => {
       ));
 
       const indicator = screen.getByTestId('indicator');
-      expect(indicator.tagName).toBe('SPAN');
-      expect(indicator.style.getPropertyValue('inset-inline-start')).toBe('0px');
-      expect(indicator.style.width).toBe('33%');
+
+      const computed = getComputedStyle(indicator);
+      expect(computed.insetInlineStart).toBe('0px');
+      expect(computed.width).toBe('33%');
     });
 
     it('sets zero width when value is 0', () => {
@@ -39,7 +40,11 @@ describe('<Progress.Indicator />', () => {
         </Progress.Root>
       ));
 
-      expect(screen.getByTestId('indicator').style.width).toBe('0%');
+      const indicator = screen.getByTestId('indicator');
+
+      const computed = getComputedStyle(indicator);
+      expect(computed.insetInlineStart).toBe('0px');
+      expect(computed.width).toBe('0px');
     });
 
     it('indeterminate', () => {
@@ -51,7 +56,10 @@ describe('<Progress.Indicator />', () => {
         </Progress.Root>
       ));
 
-      expect(screen.getByTestId('indicator').getAttribute('style') ?? '').toBe('');
+      const indicator = screen.getByTestId('indicator');
+
+      // Upstream: `toHaveComputedStyle({})`, which only requires the element to be styled.
+      expect(getComputedStyle(indicator)).toBeDefined();
     });
   });
 });
