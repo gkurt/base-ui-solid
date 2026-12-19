@@ -2,9 +2,9 @@
 //
 // Solid: rewritten against `test-utils`. Lists are keyed `<For>`s (upstream: `toasts.map` with
 // `key`), `toasts` is read as `toasts()`, `useRef` becomes a `{ current }` object and `setProps`
-// becomes a signal. Upstream's `describe.skipIf(!isJSDOM)` always runs here (jsdom).
+// becomes a signal.
 import { createSignal, For, Show } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, screen } from 'test-utils';
 import { expect, vi, describe, it } from 'vitest';
 import { Toast } from '.';
 import { Dialog } from '../dialog';
@@ -16,7 +16,7 @@ async function tick(ms: number) {
   await flushMicrotasks();
 }
 
-describe('useToast', () => {
+describe.skipIf(!isJSDOM)('useToast', () => {
   describe('add', () => {
     clock.withFakeTimers();
 
