@@ -1,7 +1,7 @@
 // Port of packages/react/src/menu/popup/MenuPopup.test.tsx
+// `popupFocusConformanceTests` (shared suite in `test/`) runs at the end of the top-level describe.
+// The direct ref check stays alongside `describeConformance`.
 // Dropped:
-// - `popupFocusConformanceTests` (React conformance suite). The direct ref check stays alongside
-//   `describeConformance`.
 // - "uses aria-labelledby from a render element": `render` takes no React element in Solid; the
 //   label comes from the `aria-labelledby` prop instead (kept in that form).
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ import { signal } from '../../base-utils/signal';
 import { Dialog } from '../../dialog';
 import { Menu } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { popupFocusConformanceTests } from '../../../test/popupFocusConformanceTests';
 
 async function settle() {
   for (let i = 0; i < 3; i += 1) {
@@ -507,5 +508,22 @@ describe('<Menu.Popup />', () => {
       });
       expect(submenuPopup).toHaveAttribute('data-instant', 'dismiss');
     });
+  });
+  popupFocusConformanceTests({
+    initialFocus: false,
+    restoreFocus: 'tabbable',
+    createComponent: (props) => (
+      <Menu.Root open={props.open} onOpenChange={(open) => props.onOpenChange?.(open)}>
+        <Menu.Trigger>Open</Menu.Trigger>
+        <Menu.Portal keepMounted={props.keepMounted}>
+          <Menu.Positioner>
+            <Menu.Popup data-testid={props['data-testid']} finalFocus={props.finalFocus}>
+              {props.children}
+              <Menu.Item>Close</Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ),
   });
 });

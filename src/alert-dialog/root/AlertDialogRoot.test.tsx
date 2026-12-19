@@ -1,9 +1,8 @@
 // Port of packages/react/src/alert-dialog/root/AlertDialogRoot.test.tsx
-// `popupConformanceTests` / `popupDismissConformanceTests` run from `test/` (their headers list
-// what they drop).
-// Dropped: `detachedTriggersConformanceTests` (shared harness not ported), and 'does not re-render
-// inactive detached triggers when the popup opens and closes' (React render counts; Solid
-// components run once).
+// `popupConformanceTests`, `popupDismissConformanceTests` and `detachedTriggersConformanceTests`
+// run from `test/` (their headers list what they drop).
+// Dropped: 'does not re-render inactive detached triggers when the popup opens and closes' (React
+// render counts; Solid components run once).
 // Solid: `useState` becomes signals, `act` becomes `flush`.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -17,6 +16,7 @@ import { dialogRootSharedTests } from '../../../test/dialogRootSharedTests';
 import { popupConformanceTests } from '../../../test/popupConformanceTests';
 import type { PopupTestConfig } from '../../../test/popupConformanceTests';
 import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
+import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -322,6 +322,18 @@ describe('<AlertDialog.Root />', () => {
 
       expect(screen.getByRole('presentation', { hidden: true })).not.toBe(null);
     });
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: AlertDialog.createHandle,
+    Root: AlertDialog.Root,
+    Trigger: AlertDialog.Trigger,
+    Portal: AlertDialog.Portal,
+    Popup: AlertDialog.Popup,
+    Close: AlertDialog.Close,
+    openInteractions: ['click'],
+    ariaExpanded: true,
+    throwOnMissingTrigger: false,
   });
 });
 

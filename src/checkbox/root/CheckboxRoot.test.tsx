@@ -5,7 +5,6 @@
 // ported: jsdom submits forms and builds `FormData`. The ref and render-function cases stay
 // alongside `describeConformance`.
 // Dropped (React-only):
-// - `hiddenInputSizeTests` (needs layout; skipped in jsdom upstream as well).
 // - 'defers an explicit id until hydration but keeps Field.Label associated during SSR'
 //   (`renderToString`/hydration).
 // - "prefers a render element's `aria-label` over an associated label": `render` is never an
@@ -23,6 +22,7 @@ import { CheckboxGroup } from '../../checkbox-group';
 import { Field } from '../../field';
 import { Form } from '../../form';
 import { describeConformance } from '../../../test/describeConformance';
+import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
 
 function createFormDataSpy(name: string) {
   return vi.fn((event: SubmitEvent) => {
@@ -2006,5 +2006,9 @@ describe('<Checkbox.Root />', () => {
 
     await user.click(checkbox);
     expect(checkbox).toHaveAttribute('aria-checked', 'false');
+  });
+
+  hiddenInputSizeTests({
+    createComponent: (props) => <Checkbox.Root {...props} />,
   });
 });

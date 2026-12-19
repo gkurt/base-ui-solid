@@ -2,10 +2,9 @@
 // Solid: `setProps` becomes signals, `act` becomes `flush`. Upstream's `skipIf(isJSDOM)` cases run
 // here with layout stand-ins: popup heights are defined from refs (`setHeight`,
 // `setBorderBoxHeight`) in place of the stylesheet sizes, and `stubExitAnimation` stands in for the
-// CSS exit animation (jsdom runs none).
+// CSS exit animation (jsdom runs none). `dialogPopupKeyTests` (shared suite in `test/`) runs at the
+// end of the top-level describe (upstream calls it first).
 // Dropped:
-// - `dialogPopupKeyTests` (shared suite not ported to `test/`;
-//   the key handling is Dialog's `useDialogPopupKeyDown`, covered by DialogPopup.test.tsx).
 // - 'warns without relying on React owner-stack support' (React owner stacks).
 // - 'reports nested presence and frontmost height before passive effects' (React layout vs
 //   passive effect timing, Strict Mode); its final assertions are kept in
@@ -20,6 +19,7 @@ import { Dialog } from '../../dialog';
 import { Drawer } from '..';
 import { useDrawerRootContext } from '../root/DrawerRootContext';
 import { describeConformance } from '../../../test/describeConformance';
+import { dialogPopupKeyTests } from '../../../test/dialogPopupKeyTests';
 
 function setHeight(element: HTMLElement | null, getValue: () => number) {
   if (element) {
@@ -778,4 +778,6 @@ describe('<Drawer.Popup />', () => {
       globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
     }
   });
+
+  dialogPopupKeyTests(Drawer);
 });

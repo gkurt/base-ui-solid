@@ -1,6 +1,6 @@
 // Port of packages/react/src/select/popup/SelectPopup.test.tsx
+// `popupFocusConformanceTests` (shared suite in `test/`) runs at the end of the top-level describe.
 // Dropped:
-// - `popupFocusConformanceTests` (React conformance suite, not ported).
 // - The `skipIf(isJSDOM)` cases that need real layout: browser zoom, ltr/rtl inline alignment,
 //   reopen alignment, the `rtl alignment` describe, anchor-width seeding, and the controlled
 //   `open` exit-animation and `tabbing during the exit animation` describes (CSS animations).
@@ -17,6 +17,7 @@ import { Select } from '..';
 import { Toolbar } from '../../toolbar';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { popupFocusConformanceTests } from '../../../test/popupFocusConformanceTests';
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => {
@@ -1246,5 +1247,24 @@ describe('<Select.Popup />', () => {
       expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
       expect(screen.getByTestId('popup')).not.toHaveAttribute('data-instant');
     });
+  });
+  popupFocusConformanceTests({
+    initialFocus: false,
+    restoreFocus: 'tabbable',
+    triggerRole: 'combobox',
+    alwaysMounted: true,
+    createComponent: (props) => (
+      <Select.Root open={props.open} onOpenChange={(open) => props.onOpenChange?.(open)}>
+        <Select.Trigger>Open</Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner>
+            <Select.Popup data-testid={props['data-testid']} finalFocus={props.finalFocus}>
+              {props.children}
+              <Select.Item value="close">Close</Select.Item>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    ),
   });
 });

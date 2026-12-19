@@ -1,22 +1,20 @@
 // Port of packages/react/src/tooltip/positioner/TooltipPositioner.test.tsx
 //
 // Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
-// render function) stays alongside `describeConformance`; `positionerConformanceTests` is ported
-// as 'Positioner conformance' for the cases that run in jsdom against mocked layout: the viewport
-// size and the trigger's `getBoundingClientRect` / `getClientRects`, while jsdom measures the
-// positioner as 0x0. Positions are read from the positioner's `transform` / `top` / `left` styles.
-// The anchor is placed away from the viewport edges so the default `top` side fits without
-// flipping.
-// Added: a `trackCursorAxis` case (upstream covers it only in the browser).
-// Dropped:
-// - `positionerConformanceTests`: collision padding, flip callback data (`side`/`align` after a
-//   flip), RTL, scroll-clipped anchor, stable state: they need the popup's real size or scrolling
-//   ancestors.
+// render function) stays alongside `describeConformance`; `positionerConformanceTests` (viewport:
+// true, defaultSide: 'top', defaultCollisionAvoidance: 'popup') runs from
+// `test/positionerConformanceTests.tsx` (see its header for the jsdom layout stubs and the dropped
+// 'passes the same state object' case). Other positioning cases mock the viewport size and the
+// trigger's `getBoundingClientRect` / `getClientRects`, while jsdom measures the positioner as 0x0;
+// positions are read from the positioner's `transform` / `top` / `left` styles.
+// Added: a `trackCursorAxis` case and a side/align data-attribute case (upstream covers them only
+// in the browser).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { positionerConformanceTests } from '../../../test/positionerConformanceTests';
 
 type RectLike = {
   left: number;
@@ -189,26 +187,20 @@ describe('<Tooltip.Positioner />', () => {
     }
   });
 
-  // Ported from `positionerConformanceTests` (test/positionerConformanceTests.tsx). The anchor is
-  // at (100, 200); jsdom measures the popup as 0x0, so on the default `top` side the positioner
-  // starts at x = 100 + anchorWidth / 2 and y = 200.
-  describe('Positioner conformance', () => {
+  // Solid-only: the anchor is at (100, 200); jsdom measures the popup as 0x0.
+  describe('side and align', () => {
     const anchorLeft = 100;
     const anchorTop = 200;
     const anchorWidth = 72;
     const anchorHeight = 36;
-    const baselineX = anchorLeft + anchorWidth / 2;
-    const baselineY = anchorTop;
 
-    function renderOpen(positionerProps: Tooltip.Positioner.Props = {}, viewport = false) {
+    function renderOpen(positionerProps: Tooltip.Positioner.Props = {}) {
       return render(() => (
         <Tooltip.Root open>
           <Trigger data-testid="trigger">Trigger</Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner data-testid="positioner" {...positionerProps}>
-              <Tooltip.Popup>
-                {viewport ? <Tooltip.Viewport>Popup</Tooltip.Viewport> : 'Popup'}
-              </Tooltip.Popup>
+              <Tooltip.Popup>Popup</Tooltip.Popup>
             </Tooltip.Positioner>
           </Tooltip.Portal>
         </Tooltip.Root>
@@ -224,46 +216,6 @@ describe('<Tooltip.Positioner />', () => {
       );
     }
 
-    describe.each([
-      {
-        prop: 'sideOffset',
-        numberPosition: (offset: number) => ({ x: baselineX, y: baselineY - offset }),
-        offsetFunction: (data: { anchor: { width: number } }) => data.anchor.width,
-        functionPosition: { x: baselineX, y: baselineY - anchorWidth },
-      },
-      {
-        prop: 'alignOffset',
-        numberPosition: (offset: number) => ({ x: baselineX + offset, y: baselineY }),
-        offsetFunction: (data: { anchor: { height: number } }) => data.anchor.height,
-        functionPosition: { x: baselineX + anchorHeight, y: baselineY },
-      },
-    ] as const)('prop: $prop', ({ prop, numberPosition, offsetFunction, functionPosition }) => {
-      it('offsets the positioner when a number is specified', async () => {
-        const offset = 7;
-        renderOpen({ [prop]: offset });
-        mockTrigger();
-
-        await waitForPosition(screen.getByTestId('positioner'), numberPosition(offset));
-      });
-
-      it('offsets the positioner when a function is specified', async () => {
-        renderOpen({ [prop]: offsetFunction as never });
-        mockTrigger();
-
-        await waitForPosition(screen.getByTestId('positioner'), functionPosition);
-      });
-    });
-
-    it('places the popup on the default side when it fits', async () => {
-      renderOpen();
-      mockTrigger();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('positioner')).toHaveAttribute('data-side', 'top');
-      });
-      expect(screen.getByTestId('positioner')).toHaveAttribute('data-align', 'center');
-    });
-
     it('sets the side and align data attributes and the anchor size CSS variables', async () => {
       renderOpen({ side: 'bottom', align: 'start', sideOffset: 0 });
       mockTrigger();
@@ -274,28 +226,6 @@ describe('<Tooltip.Positioner />', () => {
       expect(positioner).toHaveAttribute('data-align', 'start');
       expect(positioner.style.getPropertyValue('--anchor-width')).toBe(`${anchorWidth}px`);
       expect(positioner.style.getPropertyValue('--anchor-height')).toBe(`${anchorHeight}px`);
-    });
-
-    it('uses transform positioning without Viewport', async () => {
-      renderOpen();
-      mockTrigger();
-
-      const positioner = screen.getByTestId('positioner');
-      await waitFor(() => {
-        expect(positioner.style.transform).toBe(`translate(${baselineX}px, ${baselineY}px)`);
-      });
-    });
-
-    it('uses top/left positioning with Viewport', async () => {
-      renderOpen({}, true);
-      mockTrigger();
-
-      const positioner = screen.getByTestId('positioner');
-      await waitFor(() => {
-        expect(positioner.style.left).toBe(`${baselineX}px`);
-      });
-      expect(positioner.style.top).toBe(`${baselineY}px`);
-      expect(positioner.style.transform).toBe('');
     });
   });
 
@@ -327,5 +257,24 @@ describe('<Tooltip.Positioner />', () => {
       fireEvent.mouseMove(trigger, { clientX: 320, clientY: 230 });
       await waitForPosition(positioner, { x: 320, y: 200 });
     });
+  });
+
+  positionerConformanceTests({
+    render,
+    viewport: true,
+    defaultSide: 'top',
+    defaultCollisionAvoidance: 'popup',
+    createComponent: (props) => (
+      <Tooltip.Root {...props.root}>
+        <Trigger {...props.trigger}>Trigger</Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Positioner {...props.positioner}>
+            <Tooltip.Popup {...props.popup}>
+              {props.viewport ? <Tooltip.Viewport>Popup</Tooltip.Viewport> : 'Popup'}
+            </Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    ),
   });
 });

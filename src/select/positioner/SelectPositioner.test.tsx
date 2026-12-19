@@ -1,6 +1,7 @@
 // Port of packages/react/src/select/positioner/SelectPositioner.test.tsx
-// Dropped: `positionerConformanceTests` (conformance suite, not ported; it is `skipIf(isJSDOM)`
-// upstream anyway). The `kept-mounted positioner` describe is
+// `positionerConformanceTests` runs from `test/positionerConformanceTests.tsx` in jsdom against
+// stubbed layout (see its header; its 'passes the same state object' case is dropped there).
+// The `kept-mounted positioner` describe is
 // `skipIf(isJSDOM)` upstream; it is kept here because jsdom still runs Floating UI's transform
 // positioning (with zeroed geometry), which is all it asserts on.
 // Solid-only tests (marked) cover the `alignItemWithTrigger` side states.
@@ -9,6 +10,7 @@ import { flush, render, screen, waitFor } from 'test-utils';
 import { Select } from '..';
 import { flushMicrotasks, setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { positionerConformanceTests } from '../../../test/positionerConformanceTests';
 
 describe('<Select.Positioner />', () => {
   describeConformance((props) => <Select.Positioner {...props} />, () => ({
@@ -147,5 +149,20 @@ describe('<Select.Positioner />', () => {
         expect(positioner).toHaveAttribute('data-side', 'bottom');
       });
     });
+  });
+
+  positionerConformanceTests({
+    render,
+    stableState: false,
+    createComponent: (props) => (
+      <Select.Root {...props.root}>
+        <Select.Trigger {...props.trigger}>Trigger</Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner align="center" alignItemWithTrigger={false} {...props.positioner}>
+            <Select.Popup {...props.popup}>Popup</Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    ),
   });
 });

@@ -1,12 +1,14 @@
 // Port of packages/react/src/menu/viewport/MenuViewport.test.tsx
-// Dropped: `viewportConformanceTests` (React conformance suite; the shared viewport logic is
-// covered by `usePopupViewport`'s own tests). A smoke test of the part stays alongside
-// `describeConformance`.
+// `viewportConformanceTests` (`openOn: 'click'`) runs from `test/viewportConformanceTests.tsx` (see
+// its header for the simulated morph transitions and the dropped StrictMode / fixed-positioner
+// layout cases). Solid-only smoke tests of the part stay alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { For, omit } from 'solid-js';
 import { render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { viewportConformanceTests } from '../../../test/viewportConformanceTests';
 
 describe('<Menu.Viewport />', () => {
   describeConformance((props) => <Menu.Viewport {...props} />, () => ({
@@ -87,5 +89,30 @@ describe('<Menu.Viewport />', () => {
     await waitFor(() => {
       expect(screen.getByTestId('content')).toHaveTextContent('two');
     });
+  });
+
+  viewportConformanceTests({
+    render,
+    openOn: 'click',
+    createComponent: (props) => (
+      <Menu.Root {...props.root}>
+        {(state: { payload: unknown }) => (
+          <>
+            <For each={props.triggers}>
+              {(trigger) => <Menu.Trigger {...omit(trigger, 'key')} />}
+            </For>
+            <Menu.Portal {...props.portal}>
+              <Menu.Positioner {...props.positioner}>
+                <Menu.Popup {...props.popup}>
+                  <Menu.Viewport {...props.viewport}>
+                    {props.renderContent(state.payload)}
+                  </Menu.Viewport>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </>
+        )}
+      </Menu.Root>
+    ),
   });
 });
