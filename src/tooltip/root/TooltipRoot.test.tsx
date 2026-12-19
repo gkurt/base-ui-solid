@@ -6,8 +6,8 @@
 // `user` is `userEvent.setup()` (upstream's `createRenderer` user).
 // `popupConformanceTests` / `popupDismissConformanceTests` run from `test/` (their headers list
 // what they drop).
-// Skipped: 'should not re-announce an open outer tooltip when the pending reopen fires' (see the
-// case).
+// Skipped (StrictMode): 'should not re-announce an open outer tooltip when the pending reopen
+// fires' passes upstream only through StrictMode's double-invoked effects (see the case).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, For, omit, Show } from 'solid-js';
@@ -2197,12 +2197,15 @@ describe('nested tooltips', () => {
     expect(screen.getByTestId('outer-popup')).not.toBe(null);
   });
 
-  // Skipped: here the `mousemove` on the inner trigger bubbles to the outer trigger and starts the
-  // shared hover hook's rest timer (`hoverIntent.onTriggerMouseMove`) while the outer tooltip is
-  // closed, so `isOverInactive` is captured as `true`; when the timer fires after the controlled
-  // open, it requests the open again (`reason: 'trigger-hover'`). The shared code is identical to
-  // upstream and the cause of the difference has not been found; it fails the same way in jsdom
-  // and Chromium.
+  // Skipped (React StrictMode): upstream passes this case only because its `createRenderer`
+  // renders in StrictMode. The `mousemove` on the inner trigger bubbles to the outer trigger and
+  // starts the outer popup's rest timer (`hoverIntent.onTriggerMouseMove`, `isOverInactive` is
+  // `true` while the outer tooltip is closed). When the controlled open mounts the outer
+  // positioner, StrictMode runs `useHoverPopupInteraction`'s unmount-only cleanup once
+  // (`intent.cancelPendingOpen()`), which clears that timer. Without StrictMode upstream fails the
+  // same way as this port, in jsdom and Chromium (checked with `render(<App />, { strict: false })`
+  // at 37df60d): the timer fires and calls `onOpenChange(true, { reason: 'trigger-hover' })`.
+  // Solid has no StrictMode double-invocation to stand in for.
   it.skip('should not re-announce an open outer tooltip when the pending reopen fires', async () => {
     const delay = 100;
     const onOpenChange = vi.fn();
