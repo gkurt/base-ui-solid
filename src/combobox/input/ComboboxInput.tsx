@@ -3,6 +3,8 @@
 // - A plain function component; the component's `ref` stays in the element props. Store and
 //   context reads are accessors, the state is a getter object and the handlers read the latest
 //   values when they fire. Events are native, so `event.nativeEvent` is the event itself.
+// - The value is written to the element imperatively, only when it differs (see
+//   `writeRenderedValue`), so it is not among the props a `render` function receives.
 // - React's `onChange` on a text input becomes `onInput`. React puts a controlled input's value
 //   back after its change event when the value didn't change; here the handler writes the rendered
 //   value back once the change has flushed.
@@ -13,7 +15,7 @@
 //   `<Show>` in the same fragment re-inserts the input and drops its focus.
 // - With a positioner parent, the element is created inside the default `FieldRootContext`
 //   provider so its render prop resolves it, as upstream.
-import { children, createEffect, merge, omit, onCleanup, onSettled, untrack } from 'solid-js';
+import { children, createEffect, flush, merge, omit, onCleanup, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
 import { platform } from '../../base-utils/platform';
@@ -174,14 +176,28 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
 
   const renderedValue = () => composingValue() ?? inputValue();
 
+  // Solid: the rendered value is written to the element only when it differs, as React does for
+  // controlled inputs. A JSX `value` prop would be assigned on every change, which moves the caret
+  // (user-event reads any assignment as a programmatic change).
+  function writeRenderedValue(input: HTMLInputElement, value: unknown) {
+    const stringValue = value == null ? '' : String(value);
+    if (input.value !== stringValue) {
+      input.value = stringValue;
+    }
+  }
+  createEffect(renderedValue, (value) => {
+    if (inputElement) {
+      writeRenderedValue(inputElement, value);
+    }
+  });
+
   // Solid: see the file header.
   function restoreRenderedValue(input: HTMLInputElement) {
     queueMicrotask(() => {
-      const value = untrack(renderedValue);
-      const stringValue = value == null ? '' : String(value);
-      if (input.value !== stringValue) {
-        input.value = stringValue;
-      }
+      // Commit the writes the handler made first, so a value the change produced is not
+      // overwritten with the previous one.
+      flush();
+      writeRenderedValue(input, untrack(renderedValue));
     });
   }
 
@@ -208,9 +224,6 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
   }));
 
   const ownProps: Record<string, any> = {
-    get value() {
-      return renderedValue();
-    },
     get 'aria-readonly'() {
       return readOnly() ? 'true' : undefined;
     },
