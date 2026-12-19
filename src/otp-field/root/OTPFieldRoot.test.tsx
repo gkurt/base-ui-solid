@@ -5,7 +5,6 @@
 // tests reset it first (upstream's mocha setup clears it between tests). A few direct checks stay
 // alongside `describeConformance`.
 // Dropped:
-// - `hiddenInputSizeTests` (needs layout; dropped by NumberField too).
 // - 'renders the hidden validation input with an alphanumeric pattern during SSR' and the
 //   'server-side rendering' group: no SSR in this port. The same assertions run on a client
 //   render instead.
@@ -29,6 +28,7 @@ import { Input } from '../../input';
 import { reset as resetWarnings } from '../../base-utils/warn';
 import { REASONS } from '../../internals/reasons';
 import { describeConformance } from '../../../test/describeConformance';
+import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
 
 function change(element: HTMLElement, value: string) {
   fireEvent.input(element, { target: { value } });
@@ -1974,5 +1974,9 @@ describe('<OTPField.Root />', () => {
         }
       },
     );
+  });
+
+  hiddenInputSizeTests({
+    createComponent: (props) => <OTPField {...props} />,
   });
 });

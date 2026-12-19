@@ -5,7 +5,6 @@
 // are ported: jsdom submits forms and builds `FormData`. The ref and render-function cases stay
 // alongside `describeConformance`.
 // Dropped (React-only):
-// - `hiddenInputSizeTests` (needs layout; skipped in jsdom upstream as well).
 // - "prefers a render element's `aria-label` over an associated label": `render` is never an
 //   element whose props could be read (see `internals/resolveRenderedAriaLabel.ts`).
 import { expect, vi, describe, it } from 'vitest';
@@ -17,6 +16,7 @@ import { Switch } from '..';
 import { Field } from '../../field';
 import { Form } from '../../form';
 import { describeConformance } from '../../../test/describeConformance';
+import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
 
 function createFormDataSpy(name: string) {
   return vi.fn((event: SubmitEvent) => {
@@ -1365,5 +1365,9 @@ describe('<Switch.Root />', () => {
 
     await user.click(switchEl);
     expect(switchEl).toHaveAttribute('aria-checked', 'true');
+  });
+
+  hiddenInputSizeTests({
+    createComponent: (props) => <Switch.Root {...props} />,
   });
 });

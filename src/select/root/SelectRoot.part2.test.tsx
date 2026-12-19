@@ -14,7 +14,6 @@
 // - prop: readOnly > 'moves the highlight with typeahead while the popup is open' (skipIf(isJSDOM)).
 // - Form > 'submits (multiple values) to an external form when `form` is provided'
 //   (skipIf(isJSDOM): jsdom FormData does not honor the `form` attribute).
-// - hiddenInputTypeTests / hiddenInputSizeTests (shared upstream conformance helpers, not ported).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, Show } from 'solid-js';
 import { render, screen, fireEvent, waitFor } from 'test-utils';
@@ -24,6 +23,8 @@ import { Field } from '../../field';
 import { Form } from '../../form';
 import { Select } from '..';
 import { flushMicrotasks, setupUser } from '../testUtils';
+import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
+import { hiddenInputTypeTests } from '../../../test/hiddenInputTypeTests';
 
 function useFakeTimers() {
   beforeEach(() => {
@@ -1678,5 +1679,26 @@ describe('<Select.Root />', () => {
         `external-description ${screen.getByTestId('description').id}`,
       );
     });
+  });
+
+  hiddenInputTypeTests({
+    createComponent: (props) => (
+      <Select.Root {...props}>
+        <Select.Trigger data-testid="trigger">
+          <Select.Value />
+        </Select.Trigger>
+      </Select.Root>
+    ),
+    getFocusTarget: () => screen.getByTestId('trigger'),
+  });
+
+  hiddenInputSizeTests({
+    createComponent: (props) => (
+      <Select.Root {...props}>
+        <Select.Trigger>
+          <Select.Value />
+        </Select.Trigger>
+      </Select.Root>
+    ),
   });
 });

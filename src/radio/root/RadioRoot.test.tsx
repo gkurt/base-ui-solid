@@ -3,7 +3,6 @@
 // render function; `htmlFor` is `for`. A ref and render-function check stay alongside
 // `describeConformance`.
 // Dropped:
-// - `hiddenInputSizeTests`: it measures layout and is skipped in jsdom upstream.
 // - "prefers a render element's `aria-label` over an associated label": React-element `render`
 //   props (`resolveRenderedAriaLabel` reads the component's own props here, PORTING.md).
 import { expect, vi, describe, it } from 'vitest';
@@ -14,6 +13,7 @@ import { Radio } from '..';
 import { RadioGroup } from '../../radio-group';
 import { Field } from '../../field';
 import { describeConformance } from '../../../test/describeConformance';
+import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
 
 describe('<Radio.Root />', () => {
   describeConformance((props) => <Radio.Root value="" {...props} />, () => ({
@@ -353,5 +353,13 @@ describe('<Radio.Root />', () => {
 
       expect(screen.getByTestId('field')).toHaveAttribute('data-focused', '');
     });
+  });
+
+  hiddenInputSizeTests({
+    createComponent: (props) => (
+      <RadioGroup {...props}>
+        <Radio.Root value="a" />
+      </RadioGroup>
+    ),
   });
 });

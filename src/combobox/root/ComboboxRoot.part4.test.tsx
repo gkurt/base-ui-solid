@@ -2,8 +2,7 @@
 // Form, Field, prop: isItemEqualToValue, prop: highlightItemOnHover, prop: loopFocus, coverage
 // edge cases, within Composite). The earlier lines live in ComboboxRoot.test.tsx and
 // ComboboxRoot.part2/part3.test.tsx.
-// Dropped:
-// - hiddenInputTypeTests / hiddenInputSizeTests (shared upstream conformance helpers, not ported).
+// `hiddenInputTypeTests` / `hiddenInputSizeTests` run from `test/` (see their headers).
 // Adapted: React state becomes signals read through getters, `act(fn)` becomes `fn(); flush()` (or
 // `await act(...)`), `key`ed `.map` lists become `<For>`, `setProps` becomes signals, `htmlFor`
 // becomes `for`, `React.useId()` a fixed id, and the fake-timer renderer becomes
@@ -26,6 +25,8 @@ import { CompositeItem } from '../../internals/composite/item/CompositeItem';
 import { REASONS } from '../../internals/reasons';
 import { useComboboxRootContext } from './ComboboxRootContext';
 import { act, flushMicrotasks, setupUser } from '../testUtils';
+import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
+import { hiddenInputTypeTests } from '../../../test/hiddenInputTypeTests';
 
 /**
  * Upstream `setProps`: a props signal the test component reads through getters.
@@ -3209,5 +3210,22 @@ describe('<Combobox.Root />', () => {
       await user.keyboard('{ArrowRight}');
       expect(input).toHaveFocus();
     });
+  });
+
+  hiddenInputTypeTests({
+    createComponent: (props) => (
+      <Combobox.Root {...props}>
+        <Combobox.Input data-testid="input" />
+      </Combobox.Root>
+    ),
+    getFocusTarget: () => screen.getByTestId('input'),
+  });
+
+  hiddenInputSizeTests({
+    createComponent: (props) => (
+      <Combobox.Root {...props}>
+        <Combobox.Input />
+      </Combobox.Root>
+    ),
   });
 });
