@@ -4,7 +4,7 @@
 // `setBorderBoxHeight`) in place of the stylesheet sizes, and `stubExitAnimation` stands in for the
 // CSS exit animation (jsdom runs none).
 // Dropped:
-// - `describeConformance` and `dialogPopupKeyTests` (shared React suites not ported to `test/`;
+// - `dialogPopupKeyTests` (shared suite not ported to `test/`;
 //   the key handling is Dialog's `useDialogPopupKeyDown`, covered by DialogPopup.test.tsx).
 // - 'warns without relying on React owner-stack support' (React owner stacks).
 // - 'reports nested presence and frontmost height before passive effects' (React layout vs
@@ -19,6 +19,7 @@ import { AlertDialog } from '../../alert-dialog';
 import { Dialog } from '../../dialog';
 import { Drawer } from '..';
 import { useDrawerRootContext } from '../root/DrawerRootContext';
+import { describeConformance } from '../../../test/describeConformance';
 
 function setHeight(element: HTMLElement | null, getValue: () => number) {
   if (element) {
@@ -64,6 +65,18 @@ function PopupHeightProbe() {
 }
 
 describe('<Drawer.Popup />', () => {
+  describeConformance((props) => <Drawer.Popup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) =>
+      render(() => (
+        <Drawer.Root open>
+          <Drawer.Portal>
+            <Drawer.Viewport>{node()}</Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      )),
+  }));
+
   const user = userEvent.setup();
   async function click(element: Element) {
     await user.click(element);

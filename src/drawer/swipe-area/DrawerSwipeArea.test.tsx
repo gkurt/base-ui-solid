@@ -5,7 +5,6 @@
 // scroll containers browser geometry (the flick cases), popup heights are defined from refs, and a
 // stubbed `getAnimations` stands in for the CSS exit animation in the re-grab case.
 // Dropped:
-// - `describeConformance` (React conformance suite).
 // - 'cancels an active opening gesture when the swipe area becomes disabled': its phase assertion
 //   checks React's layout-vs-passive effect timing; the rest of the case is kept below.
 // - 'registers the swipe area once a generated id becomes available' (React 17 `useId` fallback,
@@ -22,6 +21,7 @@ import { signal } from '../../base-utils/signal';
 import { Drawer } from '..';
 import { useDialogRootContext } from '../../dialog/root/DialogRootContext';
 import type { DialogStore } from '../../dialog/store/DialogStore';
+import { describeConformance } from '../../../test/describeConformance';
 
 const useIdMockState = vi.hoisted(() => ({ returnUndefined: false }));
 const eventUtilsMockState = vi.hoisted(() => ({ forceVirtualClick: false }));
@@ -342,6 +342,14 @@ function mouseDrag(swipeArea: HTMLElement, points: Array<{ y: number; buttons?: 
 }
 
 describe('<Drawer.SwipeArea />', () => {
+  describeConformance((props) => <Drawer.SwipeArea {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) =>
+      render(() => (
+        <Drawer.Root>{node()}</Drawer.Root>
+      )),
+  }));
+
   it('opens the drawer when swiped in the open direction', async () => {
     render(() => (
       <Drawer.Root>

@@ -12,7 +12,6 @@
 // testing').
 // Changed: the four '... before descendant layout effects' / '... during layout teardown' cases
 // assert React's layout-vs-passive effect timing; they keep only their final-state assertions.
-// Dropped: `describeConformance` (React conformance suite).
 // Skipped: 'falls back to the viewport when a touch event has no element target' (see the case).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -28,6 +27,7 @@ import { Combobox } from '../../combobox';
 import { Slider } from '../../slider';
 import { useDrawerProviderContext } from '../provider/DrawerProviderContext';
 import { useDrawerRootContext } from '../root/DrawerRootContext';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -66,6 +66,16 @@ async function act(callback: () => unknown) {
 }
 
 describe('<Drawer.Viewport />', () => {
+  describeConformance((props) => <Drawer.Viewport {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) =>
+      render(() => (
+        <Drawer.Root open>
+          <Drawer.Portal>{node()}</Drawer.Portal>
+        </Drawer.Root>
+      )),
+  }));
+
   // Solid: a selection left by an earlier case would make touch swipes yield to text selection.
   afterEach(() => {
     window.getSelection()?.removeAllRanges();
