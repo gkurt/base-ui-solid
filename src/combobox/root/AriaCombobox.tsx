@@ -110,6 +110,21 @@ function liveBag(read: () => HTMLProps | undefined): HTMLProps {
 }
 
 /**
+ * Solid-only: replaces each getter of `source` with one that reads a memo of it. The store reads
+ * synced keys whenever it commits, including from ref callbacks (an element setter), where
+ * evaluating a compiled conditional prop expression (`value={a ? b : c}`) would create a memo
+ * and throw. A memo created here, in the component body, is safe to read there.
+ */
+function memoizeGetters<T extends object>(source: T): T {
+  const result = {} as T;
+  for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(source))) {
+    const memo = createMemo(descriptor.get!);
+    Object.defineProperty(result, key, { enumerable: true, get: memo });
+  }
+  return result;
+}
+
+/**
  * @internal
  */
 export function AriaCombobox<Value, Mode extends SelectionMode = 'none', Item = Value>(
@@ -373,7 +388,8 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
   });
 
   // Root values the store holds as they are, both in its initial state and on every sync.
-  const rootValues = {
+  // Solid: each value is a memo (see `memoizeGetters`).
+  const rootValues = memoizeGetters({
     get id() {
       return id();
     },
@@ -431,7 +447,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     get hasInputValue() {
       return hasInputValue();
     },
-  };
+  });
 
   // Support composing the Dialog component around an inline combobox: its transitions wait for
   // the dialog's animations. The Root hook runs before `resolvedPopupRef` below can be computed, so
@@ -1778,18 +1794,22 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     listProps,
     inputProps,
     activeTriggerProps: triggerProps,
-    get itemRoot() {
-      return itemRoot();
-    },
-    get openMethod() {
-      return openMethod();
-    },
-    // `ComboboxInput` writes `inputInsidePopup` when it mounts; the Root derives the form value
-    // owner from it, overriding the input's own guess.
-    get inputOwnsFormValue() {
-      return selectionMode() === 'none' && (inlineProp() || !inputInsidePopup());
-    },
   });
+  store.useSyncedValues(
+    memoizeGetters({
+      get itemRoot() {
+        return itemRoot();
+      },
+      get openMethod() {
+        return openMethod();
+      },
+      // `ComboboxInput` writes `inputInsidePopup` when it mounts; the Root derives the form value
+      // owner from it, overriding the input's own guess.
+      get inputOwnsFormValue() {
+        return selectionMode() === 'none' && (inlineProp() || !inputInsidePopup());
+      },
+    }),
+  );
 
   const hiddenInputRef = useMergedRefs<HTMLInputElement>(
     untrack(() => props.inputRef),

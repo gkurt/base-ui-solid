@@ -13,13 +13,15 @@
 //   `prop: open` 'keeps filtered content stable when a controlled close is deferred'.
 // - 'does not re-render the list while typing when the external result is unchanged': counts
 //   React re-renders of the list's render function; Solid creates each row once.
+// - `Combobox.Input` rendered inside a `Combobox.Value` function child moves after it: Solid
+//   re-creates a function child's output when the value changes (React reconciles the input).
 // Adapted: `setProps` becomes a props signal read through getters (`createProps`), React state
 // becomes signals, `React.useDeferredValue` / `useMemo` / `useCallback` become plain accessors,
 // `key`ed `.map` lists become `<For>`, `act(fn)` becomes the `act` helper, and the IME case
 // dispatches `input` (React's `onChange` listens to it; `fireEvent.change` is the native `change`
 // event here).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEffect, createMemo, For, onCleanup } from 'solid-js';
+import { createEffect, createMemo, For, omit, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, render, screen, waitFor } from '../../../test/utils';
 import { signal } from '../../base-utils/signal';
@@ -1210,11 +1212,15 @@ describe('<Combobox.Root />', () => {
       const onValueChange = vi.fn();
       const selection = () => (multiple ? [{ name: 'A' }] : { name: 'A' });
       const user = setupUser();
-      /* TODO setProps */ render(() => (
+      const { props, setProps } = createProps<{ value: any; filteredItems: typeof groups }>({
+        value: selection(),
+        filteredItems: groups,
+      });
+      render(() => (
         <Combobox.Root
-          filteredItems={groups}
+          filteredItems={props().filteredItems}
           multiple={multiple}
-          value={selection()}
+          value={props().value}
           isItemEqualToValue={(a, b) => a.name === b.name}
           itemToStringLabel={(item) => item.name}
           onValueChange={onValueChange}
@@ -1438,17 +1444,6 @@ describe('<Combobox.Root />', () => {
     });
   });
 
-  describe('scroll reset on input value change', () => {
-    const manyItems = Array.from({ length: 50 }, (_, index) => `item-${index}`);
-
-
-
-
-
-
-
-
-  });
 
   describe('prop: autoHighlight', () => {
     it('keeps the first highlight when typing opens a kept-mounted list', async () => {
@@ -1489,35 +1484,33 @@ describe('<Combobox.Root />', () => {
     });
 
     describe('asynchronous items', () => {
-      function AsyncCombobox({
-        items = [],
-        dataProp = 'items',
-        popupRef,
-        ...props
-      }: Omit<Combobox.Root.Props<string>, 'items'> & {
-        items?: string[];
-        dataProp?: 'items' | 'filteredItems';
-        popupRef?: React.Ref<HTMLDivElement>;
-      }) {
+      function AsyncCombobox(
+        props: Omit<Combobox.Root.Props<string>, 'items'> & {
+          items?: string[];
+          dataProp?: 'items' | 'filteredItems';
+        },
+      ) {
+        const other = omit(props, 'items', 'dataProp');
+        const items = () => props.items ?? [];
+        const itemsProp = () => ((props.dataProp ?? 'items') === 'items' ? items() : undefined);
+        const filteredItemsProp = () =>
+          props.dataProp === 'filteredItems' ? items() : undefined;
         return (
           <Combobox.Root
-            {...(dataProp === 'items' ? { items } : { filteredItems: items })}
             autoHighlight
             filter={null}
-            {...props}
+            {...other}
+            items={itemsProp()}
+            filteredItems={filteredItemsProp()}
           >
             <Combobox.Input />
             <Combobox.Trigger data-testid="trigger" />
             <Combobox.Portal>
               <Combobox.Positioner>
-                <Combobox.Popup ref={popupRef}>
+                <Combobox.Popup>
                   <Combobox.Empty>No matches</Combobox.Empty>
                   <Combobox.List>
-                    {(item: string) => (
-                      <Combobox.Item value={item}>
-                        {item}
-                      </Combobox.Item>
-                    )}
+                    {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
                   </Combobox.List>
                 </Combobox.Popup>
               </Combobox.Positioner>
@@ -1526,19 +1519,19 @@ describe('<Combobox.Root />', () => {
         );
       }
 
+      function renderAsync(initial: Record<string, any>) {
+        const { props, setProps } = createProps<Record<string, any>>(initial);
+        render(() => <AsyncCombobox {...(props() as any)} />);
+        return setProps;
+      }
+
       it.each(['items', 'filteredItems'] as const)(
         'highlights a candidate arriving after typing with %s',
         async (dataProp) => {
           const onItemHighlighted = vi.fn();
           const onValueChange = vi.fn();
           const user = setupUser();
-          /* TODO setProps */ render(() => (
-            <AsyncCombobox
-              dataProp={dataProp}
-              onItemHighlighted={onItemHighlighted}
-              onValueChange={onValueChange}
-            />
-          ));
+          const setProps = renderAsync({ dataProp, onItemHighlighted, onValueChange });
           const input = screen.getByRole('combobox');
           await user.type(input, '32');
           onItemHighlighted.mockClear();
@@ -1559,8 +1552,7 @@ describe('<Combobox.Root />', () => {
 
       it('waits for a controlled popup to open', async () => {
         const user = setupUser();
-        /* TODO setProps */ render(() => (<AsyncCombobox items={['32']} open={false} />
-        ));
+        const setProps = renderAsync({ items: ['32'], open: false });
         await user.type(screen.getByRole('combobox'), '32');
         await setProps({ open: true });
         expect(screen.getByRole('option')).toHaveAttribute('data-highlighted');
@@ -1568,24 +1560,23 @@ describe('<Combobox.Root />', () => {
 
       it('discards the request when a rejected typed open is followed by a controlled open', async () => {
         const user = setupUser();
-        /* TODO setProps */ render(() => (
-          <AsyncCombobox
-            items={['32']}
-            open={false}
-            onOpenChange={(nextOpen, details) => {
-              if (nextOpen && details.reason === 'input-change') {
-                details.cancel();
-              }
-            }}
-          />
-        ));
+        const setProps = renderAsync({
+          items: ['32'],
+          open: false,
+          onOpenChange: (nextOpen: boolean, details: Combobox.Root.OpenChangeEventDetails) => {
+            if (nextOpen && details.reason === 'input-change') {
+              details.cancel();
+            }
+          },
+        });
         await user.type(screen.getByRole('combobox'), '32');
         await setProps({ open: true });
         expect(screen.getByRole('option')).not.toHaveAttribute('data-highlighted');
       });
 
       it('keeps a hovered item highlighted when individually rendered items arrive', async () => {
-        function ChildrenCombobox({ results }: { results: string[] }) {
+        const [results, setResults] = signal<string[]>([]);
+        function ChildrenCombobox() {
           return (
             <Combobox.Root autoHighlight>
               <Combobox.Input />
@@ -1593,11 +1584,9 @@ describe('<Combobox.Root />', () => {
                 <Combobox.Positioner>
                   <Combobox.Popup>
                     <Combobox.List>
-                      {results.map((item) => (
-                        <Combobox.Item value={item}>
-                          {item}
-                        </Combobox.Item>
-                      ))}
+                      <For each={results()}>
+                        {(item) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+                      </For>
                     </Combobox.List>
                   </Combobox.Popup>
                 </Combobox.Positioner>
@@ -1607,10 +1596,9 @@ describe('<Combobox.Root />', () => {
         }
 
         const user = setupUser();
-        /* TODO setProps */ render(() => (<ChildrenCombobox results={[]} />
-        ));
+        render(() => <ChildrenCombobox />);
         await user.type(screen.getByRole('combobox'), 'a');
-        await setProps({ results: ['a1', 'a2', 'a3'] });
+        await act(() => setResults(['a1', 'a2', 'a3']));
 
         const option = screen.getByRole('option', { name: 'a3' });
         await user.hover(option);
@@ -1619,22 +1607,21 @@ describe('<Combobox.Root />', () => {
 
       it('highlights the first result when typing filters out individually rendered items', async () => {
         function FilteredCombobox() {
-          const [query, setQuery] = React.useState('');
-          const fruits = ['apple', 'banana', 'blackberry', 'blueberry'].filter((fruit) =>
-            fruit.includes(query),
-          );
+          const [query, setQuery] = signal('');
+          const fruits = () =>
+            ['apple', 'banana', 'blackberry', 'blueberry'].filter((fruit) =>
+              fruit.includes(query()),
+            );
           return (
-            <Combobox.Root autoHighlight onInputValueChange={setQuery}>
+            <Combobox.Root autoHighlight onInputValueChange={(value) => setQuery(value)}>
               <Combobox.Input />
               <Combobox.Portal>
                 <Combobox.Positioner>
                   <Combobox.Popup>
                     <Combobox.List>
-                      {fruits.map((fruit) => (
-                        <Combobox.Item value={fruit}>
-                          {fruit}
-                        </Combobox.Item>
-                      ))}
+                      <For each={fruits()}>
+                        {(fruit) => <Combobox.Item value={fruit}>{fruit}</Combobox.Item>}
+                      </For>
                     </Combobox.List>
                   </Combobox.Popup>
                 </Combobox.Positioner>
@@ -1644,8 +1631,7 @@ describe('<Combobox.Root />', () => {
         }
 
         const user = setupUser();
-        render(() => (<FilteredCombobox />
-        ));
+        render(() => <FilteredCombobox />);
         const input = screen.getByRole('combobox');
         await user.type(input, 'b');
         await user.keyboard('{ArrowDown}');
@@ -1662,9 +1648,7 @@ describe('<Combobox.Root />', () => {
       it('discards the request when an ignored typed open is followed by another open', async () => {
         const onOpenChange = vi.fn();
         const user = setupUser();
-        /* TODO setProps */ render(() => (
-          <AsyncCombobox items={['32']} open={false} onOpenChange={onOpenChange} />
-        ));
+        const setProps = renderAsync({ items: ['32'], open: false, onOpenChange });
         await user.type(screen.getByRole('combobox'), '32');
         await user.click(screen.getByTestId('trigger'));
         // A trigger press opens on the frame after `mousedown`, which `user.click` can beat.
@@ -1712,26 +1696,23 @@ describe('<Combobox.Root />', () => {
 
       it('discards the request when the controlled input is cleared', async () => {
         const onValueChange = vi.fn();
-        function ControlledCombobox({
-          clear = false,
-          items = [],
-        }: {
-          clear?: boolean;
-          items?: string[];
-        }) {
-          const [inputValue, setInputValue] = React.useState('');
+        const { props, setProps } = createProps<{ clear: boolean; items: string[] }>({
+          clear: false,
+          items: [],
+        });
+        function ControlledCombobox() {
+          const [inputValue, setInputValue] = signal('');
           return (
             <AsyncCombobox
-              items={items}
-              inputValue={clear ? '' : inputValue}
-              onInputValueChange={setInputValue}
+              items={props().items}
+              inputValue={props().clear ? '' : inputValue()}
+              onInputValueChange={(value) => setInputValue(value)}
               onValueChange={onValueChange}
             />
           );
         }
         const user = setupUser();
-        /* TODO setProps */ render(() => (<ControlledCombobox />
-        ));
+        render(() => <ControlledCombobox />);
         const input = screen.getByRole('combobox');
         await user.type(input, '32');
         await setProps({ clear: true });
@@ -1743,11 +1724,9 @@ describe('<Combobox.Root />', () => {
         expect(onValueChange).not.toHaveBeenCalled();
       });
 
-
       it('does not reset keyboard navigation when candidates change', async () => {
         const user = setupUser();
-        /* TODO setProps */ render(() => (<AsyncCombobox />
-        ));
+        const setProps = renderAsync({});
         await user.type(screen.getByRole('combobox'), '32');
         await setProps({ items: ['32', '320'] });
         await user.keyboard('{ArrowDown}');
@@ -1758,8 +1737,7 @@ describe('<Combobox.Root />', () => {
 
       it('discards the request when autoHighlight is disabled', async () => {
         const user = setupUser();
-        /* TODO setProps */ render(() => (<AsyncCombobox />
-        ));
+        const setProps = renderAsync({});
         await user.type(screen.getByRole('combobox'), '32');
         await setProps({ autoHighlight: false });
         await setProps({ autoHighlight: true, items: ['32'] });
@@ -1875,7 +1853,7 @@ describe('<Combobox.Root />', () => {
 
       const input = screen.getByRole<HTMLInputElement>('combobox');
       fireEvent.compositionStart(input);
-      fireEvent.change(input, { target: { value: 'ch' } });
+      fireEvent.input(input, { target: { value: 'ch' } });
       fireEvent.compositionEnd(input, { data: 'ch' });
 
       await waitFor(() => expect(screen.getByRole('listbox')).not.toBe(null));
@@ -2126,10 +2104,10 @@ describe('<Combobox.Root />', () => {
                       <Combobox.ChipRemove aria-label={`Remove ${item}`} />
                     </Combobox.Chip>
                   ))}
-                  <Combobox.Input data-testid="input" />
                 </>
               )}
             </Combobox.Value>
+            <Combobox.Input data-testid="input" />
           </Combobox.Chips>
           <Combobox.Portal>
             <Combobox.Positioner>
@@ -2294,10 +2272,10 @@ describe('<Combobox.Root />', () => {
                       <Combobox.ChipRemove aria-label={`Remove ${item.value}`} />
                     </Combobox.Chip>
                   ))}
-                  <Combobox.Input data-testid="input" />
                 </>
               )}
             </Combobox.Value>
+            <Combobox.Input data-testid="input" />
           </Combobox.Chips>
           <Combobox.Portal>
             <Combobox.Positioner>
@@ -2358,10 +2336,10 @@ describe('<Combobox.Root />', () => {
                       <Combobox.ChipRemove aria-label={`Remove ${item.value}`} />
                     </Combobox.Chip>
                   ))}
-                  <Combobox.Input data-testid="input" />
                 </>
               )}
             </Combobox.Value>
+            <Combobox.Input data-testid="input" />
           </Combobox.Chips>
           <Combobox.Portal>
             <Combobox.Positioner>
@@ -2670,8 +2648,10 @@ describe('<Combobox.Root />', () => {
       expect(eventDetails.event).toBe(hoverEvent);
       expect(eventDetails.event).not.toBeInstanceOf(PointerEvent);
 
-      const leaveEvent = new PointerEvent('pointerout', {
-        bubbles: true,
+      // Solid: `onPointerLeave` listens to the native `pointerleave` (React derives it from
+      // `pointerout`).
+      const leaveEvent = new PointerEvent('pointerleave', {
+        bubbles: false,
         pointerType: 'mouse',
       });
       fireEvent(option, leaveEvent);
@@ -2927,8 +2907,9 @@ describe('<Combobox.Root />', () => {
   describe('prop: open', () => {
     it('controls the open state', async () => {
       const user = setupUser();
-      /* TODO setProps */ render(() => (
-        <Combobox.Root open={false}>
+      const { props, setProps } = createProps({ open: false });
+      render(() => (
+        <Combobox.Root open={props().open}>
           <Combobox.Input />
           <Combobox.Trigger>Open</Combobox.Trigger>
           <Combobox.Portal>
@@ -3052,7 +3033,7 @@ describe('<Combobox.Root />', () => {
 
       function MountedProbe() {
         const store = useComboboxRootContext();
-        mountedOnRender.push(store.useState('mounted'));
+        mountedOnRender.push(store.useState('mounted')());
         return null;
       }
 
@@ -3118,12 +3099,10 @@ describe('<Combobox.Root />', () => {
 
       function InteractionOpenChangeListener() {
         const store = useComboboxRootContext();
-        React.useEffect(() => {
-          store.context.events.on('openChange', handleInteractionOpenChange);
-          return () => {
-            store.context.events.off('openChange', handleInteractionOpenChange);
-          };
-        }, [store]);
+        store.context.events.on('openChange', handleInteractionOpenChange);
+        onCleanup(() => {
+          store.context.events.off('openChange', handleInteractionOpenChange);
+        });
         return null;
       }
 
@@ -3504,8 +3483,9 @@ describe('<Combobox.Root />', () => {
 
     it('updates displayed items when limit changes', async () => {
       const items = ['apple', 'banana', 'cherry', 'date'];
-      /* TODO setProps */ render(() => (
-        <Combobox.Root items={items} limit={2} defaultOpen>
+      const { props, setProps } = createProps({ limit: 2 });
+      render(() => (
+        <Combobox.Root items={items} limit={props().limit} defaultOpen>
           <Combobox.Input data-testid="input" />
           <Combobox.Portal>
             <Combobox.Positioner>
