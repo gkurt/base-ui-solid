@@ -28,9 +28,13 @@ export function usePopupAutoResize(parameters: UsePopupAutoResizeParameters) {
   const onMeasureLayoutComplete = (previousDimensions: Dimensions | null) =>
     untrack(() => parameters.onMeasureLayoutComplete)(previousDimensions);
 
-  const anchoringStyles = createMemo(() =>
-    getPopupAnchoringStyles(parameters.side, parameters.direction),
-  );
+  // Solid: upstream's `useMemo` keeps the styles object while `side` and `direction` are
+  // unchanged. `parameters.side` is re-read on every positioning update, so memoize the two
+  // strings first; otherwise each update makes a new object and re-runs the measuring effect
+  // below, whose `transition: none` override cancels a morph's running CSS transitions.
+  const side = createMemo(() => parameters.side);
+  const direction = createMemo(() => parameters.direction);
+  const anchoringStyles = createMemo(() => getPopupAnchoringStyles(side(), direction()));
 
   createEffect(
     () => ({
