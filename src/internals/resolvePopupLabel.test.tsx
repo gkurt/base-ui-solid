@@ -1,5 +1,7 @@
 // Port of packages/react/src/internals/resolvePopupLabel.test.tsx
-// Solid: `render` is never an element, so the render-element cases have no counterpart.
+// Dropped (React elements in `render`, which have no Solid counterpart): "uses a render element's
+// own label instead of the trigger", "reads a server-created render element's label" (React Server
+// Components). The Solid-only cases below cover the label props this port can see.
 import { expect, describe, it } from 'vitest';
 import { resolvePopupLabel } from './resolvePopupLabel';
 
@@ -8,7 +10,6 @@ describe('resolvePopupLabel', () => {
     expect(resolvePopupLabel({}, null, 'trigger')).toBe('trigger');
   });
 
-  // Solid-only: the label props this port can see.
   it('uses its own aria-label instead of the trigger', () => {
     expect(resolvePopupLabel({ 'aria-label': 'Commands' }, null, 'trigger')).toBe(undefined);
   });
