@@ -10,6 +10,7 @@
 //   `null`). The component's `ref` stays in its element props.
 import {
   createEffect,
+  createMemo,
   createSignal,
   Match,
   omit,
@@ -71,14 +72,22 @@ export function NavigationMenuContent(componentProps: NavigationMenuContent.Prop
 
   const [focusInside, setFocusInside] = signal(false);
 
-  const { mounted, setMounted, transitionStatus } = useTransitionStatus(open);
+  const {
+    mounted: transitionMounted,
+    setMounted,
+    transitionStatus,
+  } = useTransitionStatus(open);
+  // Solid: upstream resets `mounted` during render once the popup unmounts, so nothing reads the
+  // stale value. Readers use this memo, which applies the reset at once; the effect below still
+  // resets the internal state so the next open re-enters via `transitionStatus="starting"`.
+  const mounted = createMemo(() => transitionMounted() && rootContext.mounted);
 
   // If the popup unmounts before the content's exit animation completes, reset the internal
   // mounted state so the next open can re-enter via `transitionStatus="starting"`.
   createEffect(
     () => rootContext.mounted,
     (popupMounted) => {
-      if (!popupMounted && untrack(mounted)) {
+      if (!popupMounted && untrack(transitionMounted)) {
         setMounted(false);
       }
     },
