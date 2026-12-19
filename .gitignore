@@ -1,3 +1,7 @@
 node_modules
 dist
 .claude/worktrees/
+test/e2e/build
+test/regressions/build
+test/regressions/screenshots
+test-results
