@@ -1,19 +1,20 @@
 // Port of packages/react/src/drawer/swipe-area/DrawerSwipeArea.test.tsx
 // Solid: `setProps` becomes signals, `act` becomes `flush`. Touch points are plain objects (jsdom
 // has no `Touch`), and sizes jsdom can't lay out are defined from refs as upstream does.
+// Upstream's other `skipIf(isJSDOM)` cases run here with stand-ins: `emulateScrollContainer` gives
+// scroll containers browser geometry (the flick cases), popup heights are defined from refs, and a
+// stubbed `getAnimations` stands in for the CSS exit animation in the re-grab case.
 // Dropped:
 // - `describeConformance` (React conformance suite).
 // - 'cancels an active opening gesture when the swipe area becomes disabled': its phase assertion
 //   checks React's layout-vs-passive effect timing; the rest of the case is kept below.
 // - 'registers the swipe area once a generated id becomes available' (React 17 `useId` fallback,
 //   which resolves the id in an effect; Solid's `createUniqueId` is available at setup).
-// - Browser-only (`skipIf(isJSDOM)`: trusted input via `vitest/browser`, real layout, scroll
-//   containers or CSS animations): 'suppresses a trusted release click that arrives without a
-//   preceding pointerdown', 'allows a later click-only activation to dismiss after a swipe',
-//   'uses a size-based swipe threshold by default', 'keeps the swipe-area movement on the popup
-//   when re-grabbed during close', the single touch move flick cases inside scroll containers
-//   (2 + 2) and the `dir` scroll container flick table (11).
+// - 'suppresses a trusted release click that arrives without a preceding pointerdown': needs
+//   trusted input from `vitest/browser`, whose dispatch runs a microtask checkpoint after each
+//   listener; jsdom can only dispatch untrusted events, without those checkpoints.
 import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
@@ -189,6 +190,68 @@ async function swipe(element: HTMLElement, start: Point, end: Point, options: Sw
     timeStamp,
   });
   await flushMicrotasks();
+}
+
+async function dispatchTimedTouch(
+  target: Element,
+  type: 'touchstart' | 'touchmove' | 'touchend',
+  point: { clientX: number; clientY: number },
+  timeStamp: number,
+) {
+  const touch = { identifier: 1, target, ...point };
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    touches: { value: type === 'touchend' ? [] : [touch] },
+    changedTouches: { value: [touch] },
+    timeStamp: { value: timeStamp },
+  });
+  target.dispatchEvent(event);
+  await flushMicrotasks();
+}
+
+/**
+ * jsdom has no layout or scrolling. Gives a scroll container the geometry a browser lays out for
+ * its inline sizes: integer `client*`/`scroll*` sizes, and a scroll position clamped to the
+ * unrounded scroll range, negative when the scroll origin sits on the right (RTL, or a reversed
+ * LTR row). CSS `zoom` is not modelled.
+ */
+function emulateScrollContainer(
+  element: HTMLElement,
+  geometry: {
+    width: number;
+    height: number;
+    contentWidth?: number;
+    contentHeight?: number;
+    originOnRight?: boolean;
+  },
+) {
+  const { width, height, contentWidth = width, contentHeight = height, originOnRight } = geometry;
+  const rangeX = Math.max(0, contentWidth - width);
+  const rangeY = Math.max(0, contentHeight - height);
+  let scrollLeft = 0;
+  let scrollTop = 0;
+  Object.defineProperties(element, {
+    clientWidth: { configurable: true, value: Math.round(width) },
+    clientHeight: { configurable: true, value: Math.round(height) },
+    scrollWidth: { configurable: true, value: Math.round(Math.max(width, contentWidth)) },
+    scrollHeight: { configurable: true, value: Math.round(Math.max(height, contentHeight)) },
+    scrollLeft: {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (value: number) => {
+        scrollLeft = originOnRight
+          ? Math.min(0, Math.max(-rangeX, value))
+          : Math.min(rangeX, Math.max(0, value));
+      },
+    },
+    scrollTop: {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = Math.min(rangeY, Math.max(0, value));
+      },
+    },
+  });
 }
 
 function nextMacrotask() {
@@ -837,6 +900,39 @@ describe('<Drawer.SwipeArea />', () => {
     },
   );
 
+  it('allows a later click-only activation to dismiss after a swipe', async () => {
+    const user = userEvent.setup();
+    render(() => (
+      <>
+        <button type="button">Outside</button>
+        <Drawer.Root modal={false}>
+          <Drawer.SwipeArea data-testid="swipe-area" />
+          <Drawer.Portal>
+            <Drawer.Viewport>
+              <Drawer.Popup data-testid="popup" initialFocus={false}>
+                Drawer
+              </Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      </>
+    ));
+
+    const outside = screen.getByRole('button', { name: 'Outside' });
+    outside.focus();
+
+    await swipeUp(screen.getByTestId('swipe-area'), 120, 40);
+    expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
+    expect(outside).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    flush();
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('popup')).toBe(null);
+    });
+  });
+
   it('allows a later pointerless virtual click to dismiss when the release has no click', async () => {
     render(() => <SwipeOpenDrawer modal={false} before />);
 
@@ -895,6 +991,132 @@ describe('<Drawer.SwipeArea />', () => {
       expect(swipeArea).toHaveAttribute('data-closed', '');
     },
   );
+
+  it('uses a size-based swipe threshold by default', async () => {
+    render(() => (
+      <Drawer.Root>
+        <Drawer.SwipeArea data-testid="swipe-area" />
+        <Drawer.Portal>
+          <Drawer.Viewport>
+            <Drawer.Popup data-testid="popup" style={{ height: '200px' }}>
+              Drawer
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
+
+    const swipeArea = screen.getByTestId('swipe-area');
+    const slowSwipe = {
+      // Step the gesture past the flick-velocity window (`MAX_RELEASE_VELOCITY_AGE_MS`, 80ms) so
+      // distance decides the outcome. Expressed on the swipe's own timeline rather than a real
+      // sleep, which previously cleared the threshold by a single millisecond.
+      timeStepMs: 100,
+      async beforeRelease() {
+        const popup = await screen.findByTestId('popup');
+        Object.defineProperty(popup, 'offsetHeight', { value: 200, configurable: true });
+      },
+    };
+
+    await swipeUp(swipeArea, 200, 130, slowSwipe);
+
+    expect(swipeArea).toHaveAttribute('data-closed', '');
+
+    await swipeUp(swipeArea, 200, 80, slowSwipe);
+
+    expect(swipeArea).toHaveAttribute('data-open', '');
+  });
+
+  it('keeps the swipe-area movement on the popup when re-grabbed during close', async () => {
+    // Regression guard for the swipe-area re-grab flash. When the swipe area drives the open, the
+    // popup's `--drawer-swipe-movement-*` are written imperatively by `applySwipeMovement`, but
+    // the viewport's open-reset effect would otherwise zero them
+    // (`resetSwipe` -> `syncDragStyles(false)`) on the same commit that flips `open` true,
+    // flashing the popup fully open for a frame. The shared `swipeAreaActiveRef` must make the
+    // viewport skip that reset while the swipe area owns the gesture.
+    //
+    // The flash only reproduces on a *re-grab*, i.e. when the popup is already mounted as the open
+    // commit lands. A real exit animation keeps the popup mounted (`mounted` stays true) through
+    // the close, so the re-grab below drives a fresh open while it is still in the DOM.
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+    try {
+      render(() => (
+        <div>
+          <Drawer.Root>
+            <Drawer.SwipeArea data-testid="swipe-area" />
+            <Drawer.Portal>
+              <Drawer.Viewport>
+                <Drawer.Popup
+                  data-testid="popup"
+                  style={{ height: '200px' }}
+                  ref={(element: HTMLDivElement) => {
+                    defineSize(element, { height: 200 });
+                    // jsdom runs no CSS animations: stands in for upstream's 200ms
+                    // `[data-ending-style]` exit animation.
+                    (element as any).getAnimations = () =>
+                      element.hasAttribute('data-ending-style')
+                        ? [
+                            {
+                              finished: new Promise<void>((resolve) => {
+                                setTimeout(resolve, 200);
+                              }),
+                            },
+                          ]
+                        : [];
+                  }}
+                >
+                  <Drawer.Close>Close</Drawer.Close>
+                </Drawer.Popup>
+              </Drawer.Viewport>
+            </Drawer.Portal>
+          </Drawer.Root>
+        </div>
+      ));
+
+      const swipeArea = screen.getByTestId('swipe-area');
+
+      await swipeUp(swipeArea, 220, 20);
+      expect(swipeArea).toHaveAttribute('data-open', '');
+
+      const popup = screen.getByTestId('popup');
+
+      // Begin closing; the exit animation keeps the popup mounted while it plays.
+      screen.getByRole('button', { name: 'Close' }).click();
+      flush();
+      await waitFor(() => {
+        expect(popup).toHaveAttribute('data-ending-style');
+      });
+
+      // Re-grab while the popup is still mounted mid-exit. A single move that locks the direction,
+      // re-opens the drawer, and writes the movement (200 - 80 = 120px of remaining travel) on the
+      // commit that flips `open` back to true.
+      fireEvent.pointerDown(swipeArea, {
+        button: 0,
+        buttons: 1,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 120,
+        pointerType: 'mouse',
+      });
+      await flushMicrotasks();
+
+      fireEvent.pointerMove(swipeArea, {
+        pointerId: 1,
+        clientX: 10,
+        clientY: 40,
+        buttons: 1,
+        pointerType: 'mouse',
+      });
+      await flushMicrotasks();
+
+      expect(swipeArea).toHaveAttribute('data-open', '');
+      // The viewport's open-reset must not have clobbered the swipe area's value back to `0px`.
+      expect(popup.style.getPropertyValue('--drawer-swipe-movement-y')).toBe('120px');
+    } finally {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    }
+  });
 
   it('opens on a quick flick whose only move is already released (buttons: 0)', async () => {
     render(() => <SwipeOpenDrawer />);
@@ -1015,6 +1237,224 @@ describe('<Drawer.SwipeArea />', () => {
 
     expect(swipeArea).toHaveAttribute('data-open', '');
   });
+
+  it.each([
+    { name: 'cancelable', cancelable: true },
+    { name: 'non-cancelable', cancelable: false },
+  ])(
+    'opens on a single $name touch move flick inside a cross-axis scroll container',
+    async ({ cancelable }) => {
+      render(() => (
+        <Drawer.Root>
+          <div data-testid="scroll" style={{ width: '200px', 'overflow-x': 'auto' }}>
+            <div style={{ width: '1000px' }}>
+              <Drawer.SwipeArea data-testid="swipe-area" style={{ height: '200px' }} />
+            </div>
+          </div>
+        </Drawer.Root>
+      ));
+
+      const scroll = screen.getByTestId('scroll');
+      const swipeArea = screen.getByTestId('swipe-area');
+      emulateScrollContainer(scroll, { width: 200, height: 200, contentWidth: 1000 });
+
+      expect(scroll.scrollWidth).toBeGreaterThan(scroll.clientWidth);
+
+      fireEvent.touchStart(swipeArea, {
+        touches: [createTouch(swipeArea, { clientX: 10, clientY: 120 })],
+      });
+      fireEvent.touchMove(swipeArea, {
+        cancelable,
+        touches: [createTouch(swipeArea, { clientX: 10, clientY: 40 })],
+      });
+      fireEvent.touchEnd(swipeArea, {
+        changedTouches: [createTouch(swipeArea, { clientX: 10, clientY: 40 })],
+      });
+      await flushMicrotasks();
+
+      expect(swipeArea).toHaveAttribute('data-open', '');
+    },
+  );
+
+  it.each([
+    { name: 'a cross-axis scroll container', axis: 'x' },
+    { name: 'a scroll container at its edge', axis: 'y' },
+  ])('keeps the velocity of a single touch move flick inside $name', async ({ axis }) => {
+    const horizontal = axis === 'x';
+    render(() => (
+      <Drawer.Root>
+        <div
+          data-testid="scroll"
+          style={
+            horizontal
+              ? { width: '200px', 'overflow-x': 'auto' }
+              : { height: '200px', 'overflow-y': 'auto' }
+          }
+        >
+          <div style={horizontal ? { width: '1000px' } : { height: '1000px' }}>
+            <Drawer.SwipeArea
+              data-testid="swipe-area"
+              style={{ height: horizontal ? '200px' : '1000px' }}
+            />
+          </div>
+        </div>
+      </Drawer.Root>
+    ));
+
+    const scroll = screen.getByTestId('scroll');
+    const swipeArea = screen.getByTestId('swipe-area');
+    emulateScrollContainer(
+      scroll,
+      horizontal
+        ? { width: 200, height: 200, contentWidth: 1000 }
+        : { width: 320, height: 200, contentHeight: 1000 },
+    );
+    // Only the same-axis container can scroll to the edge the swipe leaves from.
+    scroll.scrollTop = scroll.scrollHeight;
+    expect(scroll.scrollTop > 0).toBe(!horizontal);
+
+    // A 20px flick stays below the 40px distance threshold, so only its velocity can open it.
+    await dispatchTimedTouch(swipeArea, 'touchstart', { clientX: 10, clientY: 150 }, 1);
+    await dispatchTimedTouch(swipeArea, 'touchmove', { clientX: 10, clientY: 130 }, 17);
+    expect(swipeArea).toHaveAttribute('data-open', '');
+
+    await dispatchTimedTouch(swipeArea, 'touchend', { clientX: 10, clientY: 130 }, 33);
+
+    expect(swipeArea).toHaveAttribute('data-open', '');
+  });
+
+  it.each([
+    { name: 'opens from the left edge', dir: 'rtl', scrollLeft: -800, dx: 20, open: true },
+    {
+      name: 'opens from the left edge with fractional content',
+      dir: 'rtl',
+      width: 999.5,
+      scrollLeft: -800,
+      tolerance: 1,
+      dx: 20,
+      open: true,
+    },
+    { name: 'opens from the right edge', dir: 'rtl', scrollLeft: 0, dx: -20, open: true },
+    {
+      name: 'stays closed at the opposite edge with 1px of overflow',
+      dir: 'rtl',
+      width: 201,
+      scrollLeft: 0,
+      dx: 20,
+      open: false,
+    },
+    { name: 'stays closed midway', dir: 'rtl', scrollLeft: -400, dx: 20, open: false },
+    {
+      name: 'opens at the left edge of a reversed row',
+      dir: 'rtl',
+      reverse: true,
+      scrollLeft: 0,
+      dx: 20,
+      open: true,
+    },
+    {
+      name: 'opens at the fractional right edge of a reversed row',
+      dir: 'rtl',
+      reverse: true,
+      // Chromium reports an 800px range but clamps scrollLeft to about 798.4px.
+      zoom: 1.25,
+      containerWidth: 200.4,
+      width: 999.5,
+      scrollLeft: 800,
+      tolerance: 2,
+      dx: -20,
+      open: true,
+    },
+    {
+      name: 'stays closed 2px before the right edge of a reversed row',
+      dir: 'rtl',
+      reverse: true,
+      scrollLeft: 798,
+      dx: -20,
+      open: false,
+    },
+    {
+      name: 'stays closed midway through a reversed row',
+      dir: 'rtl',
+      reverse: true,
+      scrollLeft: 400,
+      dx: -20,
+      open: false,
+    },
+    {
+      name: 'opens at the right edge of a reversed row',
+      dir: 'ltr',
+      reverse: true,
+      scrollLeft: 0,
+      dx: -20,
+      open: true,
+    },
+    {
+      name: 'stays closed midway through a reversed row',
+      dir: 'ltr',
+      reverse: true,
+      scrollLeft: -400,
+      dx: 20,
+      open: false,
+    },
+  ])(
+    '$name on a flick in a scroll container with dir="$dir"',
+    async ({
+      dir,
+      containerWidth = 200,
+      width = 1000,
+      reverse,
+      zoom,
+      scrollLeft,
+      tolerance = 0,
+      dx,
+      open,
+    }) => {
+      render(() => (
+        <Drawer.Root swipeDirection={dx > 0 ? 'left' : 'right'}>
+          <div
+            data-testid="scroll"
+            dir={dir as 'ltr' | 'rtl'}
+            style={{
+              width: `${containerWidth}px`,
+              'overflow-x': 'auto',
+              display: reverse ? 'flex' : 'block',
+              zoom,
+              'flex-direction': 'row-reverse',
+            }}
+          >
+            <div style={{ width: `${width}px`, 'flex-shrink': 0 }}>
+              <Drawer.SwipeArea data-testid="swipe-area" style={{ height: '200px' }} />
+            </div>
+          </div>
+        </Drawer.Root>
+      ));
+
+      const scroll = screen.getByTestId('scroll');
+      const swipeArea = screen.getByTestId('swipe-area');
+      emulateScrollContainer(scroll, {
+        width: containerWidth,
+        height: 200,
+        contentWidth: width,
+        // The scroll origin sits on the right in RTL, and flips again in a reversed row.
+        originOnRight: (dir === 'rtl') !== Boolean(reverse),
+      });
+      scroll.scrollLeft = scrollLeft;
+      expect(Math.abs(scroll.scrollLeft - scrollLeft)).toBeLessThanOrEqual(tolerance);
+      expect(swipeArea).not.toHaveAttribute('data-open');
+      expect(swipeArea.style.touchAction).toBe('pan-y');
+
+      const rect = scroll.getBoundingClientRect();
+      const x = rect.left + 100;
+      const y = rect.top + 100;
+      // A 20px flick stays below the 40px distance threshold, so only its velocity can open it.
+      await dispatchTimedTouch(swipeArea, 'touchstart', { clientX: x, clientY: y }, 1);
+      await dispatchTimedTouch(swipeArea, 'touchmove', { clientX: x + dx, clientY: y }, 17);
+      await dispatchTimedTouch(swipeArea, 'touchend', { clientX: x + dx, clientY: y }, 33);
+
+      expect(swipeArea.hasAttribute('data-open')).toBe(open);
+    },
+  );
 
   it('does not open on an in-place press-release without movement', async () => {
     const handleOpenChange = vi.fn();
