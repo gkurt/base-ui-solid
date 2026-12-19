@@ -8,7 +8,7 @@
 // - `positionerElement` is cleared when the positioner unmounts (Solid never calls refs with
 //   `null`).
 // - The component's `ref` stays in its element props.
-import { merge, onCleanup, onSettled, Show, untrack } from 'solid-js';
+import { merge, onCleanup, Show, untrack } from 'solid-js';
 import { signal } from '../../base-utils/signal';
 import type { JSX } from '@solidjs/web';
 import { inertValue } from '../../base-utils/inertValue';

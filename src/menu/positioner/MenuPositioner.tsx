@@ -8,7 +8,7 @@
 //   `CompositeList` from there. The positioner context forwards to its result (see the
 //   WORKAROUND below).
 // - Effects are two-phase `createEffect`s whose compute reads the dependencies.
-import { createEffect, onCleanup, onSettled, Show, untrack } from 'solid-js';
+import { createEffect, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { inertValue } from '../../base-utils/inertValue';
 import { useTimeout } from '../../base-utils/useTimeout';
