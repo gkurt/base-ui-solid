@@ -494,6 +494,12 @@ export function useListNavigation(
         }
 
         // Initial sync.
+        // Solid: an explicit `focusItemOnOpen` that changes in the same flush as `open` (a filterable
+        // select's `keyboardOpen`) may reach the effect above after this one; apply it here too.
+        const explicitFocusItemOnOpen = untrack(focusItemOnOpen);
+        if (explicitFocusItemOnOpen !== 'auto') {
+          focusItemOnOpenRef.current = explicitFocusItemOnOpen;
+        }
         if (
           (!previousOpenRef.current || !previousMountedRef.current) &&
           focusItemOnOpenRef.current &&
