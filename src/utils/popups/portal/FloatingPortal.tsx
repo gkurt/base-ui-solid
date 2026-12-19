@@ -4,6 +4,9 @@
 // - `ReactDOM.createPortal` becomes `<Portal mount>` from `@solidjs/web`. Solid's `Portal` inserts
 //   its children straight into the container (no wrapper), and moves them when `mount` changes, so
 //   the portal element survives a container change instead of remounting.
+// - The content is portaled into the portal element (`NodePortal`) in every case. Upstream clones
+//   it in as the last child when `render` returns a host element; a Solid `render` result can't be
+//   inspected before it renders, and appending gives the same DOM.
 // - `useFloatingPortalNode` returns accessors for `node` and `nodeId`; `subtree` is JSX.
 // - The context value is static with a `portalNode` getter. `FloatingPortal` hands the provider in
 //   as the children of the portal node, so `useFloatingPortalNode` still reads the parent portal.
@@ -11,7 +14,7 @@
 //   calls refs with `null`).
 import { createEffect, createContext, onCleanup, omit, Show, useContext } from 'solid-js';
 import type { Accessor } from 'solid-js';
-import { Portal } from '@solidjs/web';
+import { insert, installHostTagging, Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { isNode } from '@floating-ui/utils/dom';
 import { addEventListener } from '../../../base-utils/addEventListener';
@@ -72,8 +75,45 @@ const flushContainerUpdates = createFlushBeforePaint();
 function PortalContent(props: { node: HTMLElement | null; children: JSX.Element }) {
   // Solid: upstream skips a `node` present at mount, because a remounted React portal element
   // still holds the old, removed element. Solid's portal element is not remounted on a container
-  // change (see the file header), so the content renders whenever the node is set.
-  return <Show when={props.node}>{props.children}</Show>;
+  // change (see the file header), so the content renders whenever the node is set. Keyed, so a
+  // new portal element (a new `render`) remounts the content in it, as upstream's portal does.
+  return (
+    <Show when={props.node} keyed>
+      {(node) => <NodePortal node={node}>{props.children}</NodePortal>}
+    </Show>
+  );
+}
+
+/**
+ * Solid-only: `ReactDOM.createPortal(children, node)` for the portal element. Solid's `<Portal>`
+ * makes the content's logical parent (for delegated events) the place the `<Portal>` is rendered,
+ * so a `render` that drops `children` would cut the content off from the portal element, or drop
+ * it. This appends the content to `node` and makes `node` its logical parent, so events from the
+ * content reach the portal element and then its ancestors once, as React's portal does.
+ */
+function NodePortal(props: { node: HTMLElement; children: JSX.Element }) {
+  const { node } = props;
+  const ownerDocument = node.ownerDocument;
+  const start = ownerDocument.createTextNode('');
+  const end = ownerDocument.createTextNode('');
+  node.appendChild(start);
+  node.appendChild(end);
+  installHostTagging();
+  insert(node, () => props.children, end, undefined, { host: () => node });
+  onCleanup(() => {
+    let current: Node | null = start;
+    while (current) {
+      const next: Node | null = current.nextSibling;
+      if (current.parentNode === node) {
+        node.removeChild(current);
+      }
+      if (current === end) {
+        break;
+      }
+      current = next;
+    }
+  });
+  return null;
 }
 
 export interface UseFloatingPortalNodeProps {
@@ -178,20 +218,20 @@ export function useFloatingPortalNode(
             return uniqueId();
           },
           [attr]: '',
-          // Solid: the content is the portal element's child, after any children the `render`
-          // function renders itself.
-          get children() {
-            return <PortalContent node={portalNode()}>{props.children}</PortalContent>;
-          },
         },
         elementProps() ?? {},
       ],
     });
 
   const portalSubtree = (
-    <Show when={containerElement()}>
-      {(container) => <Portal mount={container() as HTMLElement}>{renderPortalElement()}</Portal>}
-    </Show>
+    <>
+      <Show when={containerElement()}>
+        {(container) => (
+          <Portal mount={container() as HTMLElement}>{renderPortalElement()}</Portal>
+        )}
+      </Show>
+      <PortalContent node={portalNode()}>{props.children}</PortalContent>
+    </>
   );
 
   return {
