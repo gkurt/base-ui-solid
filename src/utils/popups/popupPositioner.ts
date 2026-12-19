@@ -10,7 +10,10 @@
 // - `open` and `mounted` in the result are accessors; `positioning` is `useAnchorPositioning`'s
 //   result (getters).
 // - The state is a getter object, so upstream's memo over the part's state values is not needed.
-import { merge, omit, untrack, type Accessor } from 'solid-js';
+// - `positionerElement` is published once the positioner's subtree has settled (see PORTING.md):
+//   Solid runs the ref before the children exist, and readers such as `FloatingFocusManager` look
+//   for the popup inside it. Upstream's ref runs in the commit, with the popup attached.
+import { merge, omit, onSettled, untrack, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { ReactStore } from '../../base-utils/store';
 import { useAnchorPositioning } from '../../internals/useAnchorPositioning';
@@ -214,6 +217,22 @@ export function usePopupPositioner<State extends PopupPositionerState>(
     partState,
   ) as State;
 
+  const setPositionerElement = store.useStateSetter('positionerElement');
+  let pendingPositionerElement: HTMLElement | null = null;
+  let positionerSettled = false;
+  onSettled(() => {
+    positionerSettled = true;
+    if (pendingPositionerElement) {
+      setPositionerElement(pendingPositionerElement);
+    }
+  });
+  const positionerElementRef = (element: HTMLElement | null) => {
+    pendingPositionerElement = element;
+    if (positionerSettled) {
+      setPositionerElement(element);
+    }
+  };
+
   const element = usePositioner(componentProps, state, {
     get styles() {
       return positioning.positionerStyles;
@@ -222,7 +241,7 @@ export function usePopupPositioner<State extends PopupPositionerState>(
       return transitionStatus();
     },
     props: elementProps,
-    refs: [forwardedRef, store.useStateSetter('positionerElement')],
+    refs: [forwardedRef, positionerElementRef],
     get hidden() {
       return !mounted();
     },

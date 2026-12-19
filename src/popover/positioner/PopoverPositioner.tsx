@@ -30,46 +30,6 @@ import { usePopupPositioner } from '../../utils/popups/popupPositioner';
 import { useAnchoredPopupScrollLock } from '../../utils/popups/useAnchoredPopupScrollLock';
 
 /**
- * WORKAROUND(shared bug): `usePopupPositioner` publishes `positionerElement` from the element's ref,
- * which Solid runs before the positioner's children are created. `FloatingFocusManager` derives
- * the element it focuses from `positionerElement` once, so it settles on the positioner instead of
- * the popup inside it, and a modal focus trap then bounces between its own guards. Upstream sets
- * the ref in the commit, once the popup is attached. This publishes the element once the
- * positioner's subtree has settled.
- */
-function deferPositionerElement<S extends object>(store: S): S {
-  let element: HTMLElement | null = null;
-  let settled = false;
-  const target = store as S & { set(key: 'positionerElement', value: HTMLElement | null): void };
-  onSettled(() => {
-    settled = true;
-    if (element) {
-      target.set('positionerElement', element);
-    }
-  });
-  return new Proxy(store, {
-    get(obj, key) {
-      if (key === 'useStateSetter') {
-        return (stateKey: string) => {
-          const setter = (obj as any).useStateSetter(stateKey);
-          if (stateKey !== 'positionerElement') {
-            return setter;
-          }
-          return (value: HTMLElement | null) => {
-            element = value;
-            if (settled) {
-              setter(value);
-            }
-          };
-        };
-      }
-      const value = Reflect.get(obj, key, obj);
-      return typeof value === 'function' ? value.bind(obj) : value;
-    },
-  });
-}
-
-/**
  * Positions the popover against the trigger.
  * Renders a `<div>` element.
  *
@@ -115,7 +75,7 @@ export function PopoverPositioner(componentProps: PopoverPositioner.Props): JSX.
   };
 
   const { element, positioning, open, mounted } = usePopupPositioner(
-    deferPositionerElement(store),
+    store,
     merge(componentProps, {
       get children() {
         return (
