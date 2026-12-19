@@ -1238,6 +1238,8 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     }
   });
 
+  let syncHighlightRetryPending = false;
+
   function syncHighlight() {
     const currentOpen = open();
     const currentInline = inline();
@@ -1401,6 +1403,22 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
       return;
     }
 
+    // Solid: directly rendered items publish their indices after this effect runs (React: in the
+    // same commit's layout effects), so the active slot can be a hole mid-reindex. Re-sync once
+    // they have registered instead of reporting the hole as the highlighted item.
+    if (
+      !currentHasItemData &&
+      !Object.hasOwn(candidateItems, storeActiveIndex) &&
+      !syncHighlightRetryPending
+    ) {
+      syncHighlightRetryPending = true;
+      queueMicrotask(() => {
+        syncHighlightRetryPending = false;
+        untrack(syncHighlight);
+      });
+      return;
+    }
+
     if (lastHighlight.index !== storeActiveIndex || !isSameItem) {
       emitHighlight(itemValue, storeActiveIndex, REASONS.none);
     }
@@ -1529,8 +1547,26 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     });
   }
 
-  useValueChanged(query, handleQueryChanged);
-  useValueChanged(open, handleOpenChanged);
+  // Solid: upstream's `useValueChanged(query, handleQueryChanged)` and
+  // `useValueChanged(open, handleOpenChanged)` share one effect so they run in upstream's order when
+  // both change in one flush (separate effects would run the `open` one first, and its reopen
+  // handling would then be undone by the query handler).
+  const previousQueryAndOpen = untrack(() => ({ query: query(), open: open() }));
+  createEffect(
+    () => [query(), open()] as const,
+    ([nextQuery, nextOpen]) => {
+      const queryChanged = previousQueryAndOpen.query !== nextQuery;
+      const openChanged = previousQueryAndOpen.open !== nextOpen;
+      previousQueryAndOpen.query = nextQuery;
+      previousQueryAndOpen.open = nextOpen;
+      if (queryChanged) {
+        handleQueryChanged();
+      }
+      if (openChanged) {
+        handleOpenChanged();
+      }
+    },
+  );
 
   // Solid: `useValueChanged(selectedValue, handleSelectedValueChanged)`,
   // `useValueChanged(selectedLabelString, syncInputAfterItemsOrLabelChange)` and

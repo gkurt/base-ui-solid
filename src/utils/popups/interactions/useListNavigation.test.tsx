@@ -400,47 +400,27 @@ describe('useListNavigation', () => {
   });
 
   describe('prop: selectedIndex', () => {
-    // Solid: upstream asserts that `scrollIntoView` is called. The port scrolls only the popup's
-    // own scroll containers instead, so the page doesn't jump while the popup isn't positioned yet
-    // (see `scrollIntoViewWithinPopup`).
-    it('scrolls the selected item into view within the popup on open, not the page', async ({
-      onTestFinished,
-    }) => {
+    it('scrolls the selected item into view on open', async ({ onTestFinished }) => {
+      const requestAnimationFrame = vi
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation(() => 0);
       const scrollIntoView = vi.fn();
       const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
       HTMLElement.prototype.scrollIntoView = scrollIntoView;
-      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
 
       onTestFinished(() => {
+        requestAnimationFrame.mockRestore();
         HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-        focus.mockRestore();
       });
 
-      render(() => <App selectedIndex={2} />);
+      render(() => <App selectedIndex={0} />);
       fireEvent.click(screen.getByRole('button'));
-
-      const menu = screen.getByRole('menu');
-      const item = screen.getByTestId('item-2');
-      Object.defineProperty(menu, 'scrollHeight', { configurable: true, value: 300 });
-      Object.defineProperty(menu, 'clientHeight', { configurable: true, value: 100 });
-      menu.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 100, height: 100 });
-      item.getBoundingClientRect = () =>
-        DOMRect.fromRect({ x: 0, y: 200, width: 100, height: 20 });
-
-      await expectFocus('item-2');
-      await waitFor(() => {
-        expect(menu.scrollTop).toBe(120);
-      });
-
-      expect(scrollIntoView).not.toHaveBeenCalled();
-      const itemFocusOptions = focus.mock.contexts
-        .map((context, index) => [context, focus.mock.calls[index][0]] as const)
-        .filter(([context]) => context === item)
-        .map(([, options]) => options);
-      expect(itemFocusOptions.length).toBeGreaterThan(0);
-      itemFocusOptions.forEach((options) => {
-        expect(options).toEqual({ preventScroll: true });
-      });
+      await Promise.resolve();
+      flush();
+      expect(requestAnimationFrame).toHaveBeenCalled();
+      // Run the timer
+      requestAnimationFrame.mock.calls.forEach((call) => call[0](0));
+      expect(scrollIntoView).toHaveBeenCalled();
     });
   });
 

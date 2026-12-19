@@ -383,9 +383,12 @@ export function useListNavigation(
       }
 
       if (forceScrollIntoView || !isPointerModalityRef.current) {
-        // Solid: upstream calls `waitedItem.scrollIntoView({ block: 'nearest', inline: 'nearest' })`,
-        // which also scrolls the page when the popup isn't positioned yet. See
-        // `scrollIntoViewWithinPopup`.
+        // JSDOM doesn't support `.scrollIntoView()` but it's widely supported
+        // by all browsers.
+        waitedItem.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        // Solid-only: see `scrollIntoViewWithinPopup`. After the call above it finds the item in
+        // view and does nothing; it scrolls the popup's own scrollers where `scrollIntoView` is
+        // missing (jsdom).
         scrollIntoViewWithinPopup(waitedItem, untrack(positionerElement));
       }
     };
@@ -985,11 +988,10 @@ export function useListNavigation(
 }
 
 /**
- * Solid-only: upstream calls `item.scrollIntoView({ block: 'nearest', inline: 'nearest' })`. That
- * also scrolls the page when the popup is not positioned yet (positioning runs after the popup
- * mounts here, so a just-opened popup can still sit at the end of the document), making the page
- * jump. This scrolls only the scrollable ancestors from the item up to the popup's positioner, the
- * same way `'nearest'` would.
+ * Solid-only: scrolls the scrollable ancestors from the item up to the popup's positioner, the same
+ * way `scrollIntoView({ block: 'nearest', inline: 'nearest' })` would, using only element geometry.
+ * It runs after upstream's `scrollIntoView` call, where it is a no-op, and covers environments
+ * without `scrollIntoView` (jsdom).
  */
 function scrollIntoViewWithinPopup(item: HTMLElement, boundary: HTMLElement | null) {
   if (!boundary || !contains(boundary, item)) {
