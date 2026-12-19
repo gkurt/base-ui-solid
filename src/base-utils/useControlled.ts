@@ -34,15 +34,11 @@ export function useControlled<T = unknown>(
 export function useControlled<T = unknown>(
   props: UseControlledProps<T>,
 ): [Accessor<T | undefined>, (value: SetStateAction<T | undefined>) => void];
-export function useControlled<T = unknown>({
-  controlled,
-  default: defaultProp,
-  name,
-  state = 'value',
-}: UseControlledProps<T>): [
+export function useControlled<T = unknown>(props: UseControlledProps<T>): [
   Accessor<T | undefined>,
   (value: SetStateAction<T | undefined>) => void,
 ] {
+  const { controlled, default: defaultProp, name, state = 'value' } = props;
   // isControlled is fixed at setup, as it should never change.
   const isControlled = untrack(controlled) !== undefined;
   // Wrap the value so a function value is stored as-is instead of being called as an updater.
@@ -81,6 +77,28 @@ export function useControlled<T = unknown>({
         }
       },
     );
+
+    const defaultValue = defaultProp;
+
+    // Solid: `default` is read once above; a caller that passes it as a getter (as a prop) is
+    // tracked here, so a later change warns as upstream's `[defaultProp]` effect does.
+    createEffect(
+      () => props.default,
+      (nextDefault) => {
+        if (
+          !isControlled &&
+          serializeToDevModeString(defaultValue) !== serializeToDevModeString(nextDefault)
+        ) {
+          error(
+            [
+              `A component is changing the default ${state} state of an uncontrolled ${name} after being initialized. ` +
+                `To suppress this warning opt to use a controlled ${name}.`,
+            ].join('\n'),
+          );
+        }
+      },
+      { defer: true },
+    );
   }
 
   const setValueIfUncontrolled = (newValue: SetStateAction<T | undefined>) => {
@@ -99,4 +117,37 @@ export function useControlled<T = unknown>({
   };
 
   return [value, setValueIfUncontrolled];
+}
+
+function serializeToDevModeString(input: unknown) {
+  let nextId = 0;
+  const seen = new WeakMap<object, number>();
+
+  try {
+    const result = JSON.stringify(input, function replacer(key, value) {
+      if (key === '_owner' && this != null && typeof this === 'object' && '$$typeof' in this) {
+        return undefined;
+      }
+
+      if (typeof value === 'bigint') {
+        return `__bigint__:${value}`;
+      }
+
+      if (value !== null && typeof value === 'object') {
+        const id = seen.get(value);
+        if (id !== undefined) {
+          return `__object__:${id}`;
+        }
+
+        seen.set(value, nextId);
+        nextId += 1;
+      }
+
+      return value;
+    });
+
+    return result ?? `__top__:${typeof input}`;
+  } catch {
+    return '__unserializable__';
+  }
 }
