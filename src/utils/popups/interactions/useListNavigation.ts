@@ -13,7 +13,7 @@
 //   `aria-activedescendant`, and the whole result, which upstream empties while disabled) are live
 //   props objects (see `createLiveProps`).
 // - Scrolling the focused item into view: see `scrollIntoViewWithinPopup`.
-import { createEffect, createMemo, untrack } from 'solid-js';
+import { createEffect, untrack } from 'solid-js';
 import { useAnimationFrame } from '../../../base-utils/useAnimationFrame';
 import { ownerDocument } from '../../../base-utils/owner';
 import { activeElement, contains, getTarget } from '../../../base-utils/shadowDom';
@@ -424,15 +424,16 @@ export function useListNavigation(
   // element. Also, reset `activeIndex` upon closing the floating element.
   // Solid: effects re-run on every notification, while upstream's re-runs only when a dependency
   // changes. A re-run with unchanged values would re-highlight the selected item (e.g. when an
-  // inline Combobox reopens after its highlight was cleared), so the deps go through a memo
-  // compared field by field.
-  const openSyncDeps = createMemo(
-    () => [enabled(), open(), positionerElement(), selectedIndex()] as const,
-    { equals: (a, b) => a.every((value, index) => value === b[index]) },
-  );
+  // inline Combobox reopens after its highlight was cleared), so such a run is skipped.
+  let openSyncDeps: readonly unknown[] | undefined;
   createEffect(
-    openSyncDeps,
-    ([isEnabled, isOpen, positioner, currentSelectedIndex]) => {
+    () => [enabled(), open(), positionerElement(), selectedIndex()] as const,
+    (deps) => {
+      const [isEnabled, isOpen, positioner, currentSelectedIndex] = deps;
+      if (openSyncDeps && deps.every((value, index) => value === openSyncDeps![index])) {
+        return;
+      }
+      openSyncDeps = deps;
       if (!isEnabled) {
         return;
       }
