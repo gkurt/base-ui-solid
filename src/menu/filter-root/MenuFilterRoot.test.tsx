@@ -8,7 +8,6 @@
 // with signals and a stubbed `getAnimations` (two of them are `it.skip` there, with the reason).
 //
 // Dropped:
-// - `filterablePopupConformanceTests`, which this port doesn't have.
 // - React render counts: "does not rerender unaffected items when the highlight moves" and
 //   "renders the trigger as often as a plain menu on mount".
 // - Server rendering and React Server Components: "shows the empty state after hydration when no
@@ -20,6 +19,7 @@ import { For, Show, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
+import { filterablePopupConformanceTests } from '../../../test/filterablePopupConformanceTests';
 import { signal } from '../../base-utils/signal';
 import { DirectionProvider } from '../../direction-provider';
 import { Dialog } from '../../dialog';
@@ -37,6 +37,8 @@ vi.mock('../../base-utils/platform', async () => {
       ...actual.platform,
       engine: { ...actual.platform.engine, webkit: false },
       screenReader: { ...actual.platform.screenReader, voiceOver: false },
+      // Writable, so the shared filterable popup suite can turn the jsdom flag off.
+      env: { ...actual.platform.env },
     },
   };
 });
@@ -50,6 +52,29 @@ function wait(ms: number) {
 describe('<Menu.FilterProvider><Menu.Root/></Menu.FilterProvider>', () => {
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
+  filterablePopupConformanceTests({
+    itemRole: 'menuitem',
+    createComponent: (props) => (
+      <Menu.FilterProvider {...props.providerProps}>
+        <Menu.Root {...props.rootProps}>
+          <Menu.Trigger data-testid="trigger">Letters</Menu.Trigger>
+          <Menu.Portal container={props.portalContainer}>
+            <Menu.Positioner>
+              <Menu.Popup {...props.popupProps}>
+                <Menu.Input aria-label="Filter" onFocus={props.onInputFocus} />
+                <Menu.List {...props.listProps}>
+                  <Menu.Item onClick={props.onAlphaClick}>Alpha</Menu.Item>
+                  <Menu.Item>Beta</Menu.Item>
+                  <Menu.Item>Gamma</Menu.Item>
+                </Menu.List>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      </Menu.FilterProvider>
+    ),
   });
 
   describe('opening with a query', () => {

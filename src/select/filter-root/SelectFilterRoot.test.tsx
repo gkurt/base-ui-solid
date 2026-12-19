@@ -6,7 +6,6 @@
 // `getAnimations` on the closing popup (`stubExitAnimation`), and the scroll cases stub the list's
 // scroll geometry and the rows' rects. "drag to select" uses vitest's fake timers.
 // Dropped:
-// - the shared `filterablePopupConformanceTests` suite, which this port doesn't have.
 // - "ignores alignItemWithTrigger" (`skipIf(isJSDOM)`): jsdom never activates item alignment, so
 //   a plain select reports `data-side="bottom"` too and the case can't tell the difference.
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -18,6 +17,15 @@ import { REASONS } from '../../internals/reasons';
 import { Field } from '../../field';
 import { Dialog } from '../../dialog';
 import { Select } from '..';
+import { filterablePopupConformanceTests } from '../../../test/filterablePopupConformanceTests';
+
+// A writable copy of `env`, so the shared filterable popup suite can turn the jsdom flag off.
+vi.mock('../../base-utils/platform', async () => {
+  const actual = await vi.importActual<typeof import('../../base-utils/platform')>(
+    '../../base-utils/platform',
+  );
+  return { platform: { ...actual.platform, env: { ...actual.platform.env } } };
+});
 
 const countries = [
   { value: 'au', label: 'Australia' },
@@ -92,6 +100,34 @@ function stubExitAnimation() {
 describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => {
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
+  filterablePopupConformanceTests({
+    itemRole: 'option',
+    createComponent: (props) => (
+      <Select.FilterProvider {...props.providerProps}>
+        <Select.Root {...props.rootProps}>
+          <Select.Label>Letter</Select.Label>
+          <Select.Trigger data-testid="trigger">
+            <Select.Value />
+          </Select.Trigger>
+          <Select.Portal container={props.portalContainer}>
+            <Select.Positioner>
+              <Select.Popup {...props.popupProps}>
+                <Select.Input aria-label="Filter" onFocus={props.onInputFocus} />
+                <Select.List {...props.listProps}>
+                  <Select.Item value="alpha" onClick={props.onAlphaClick}>
+                    Alpha
+                  </Select.Item>
+                  <Select.Item value="beta">Beta</Select.Item>
+                  <Select.Item value="gamma">Gamma</Select.Item>
+                </Select.List>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      </Select.FilterProvider>
+    ),
   });
 
   it('resolves a function className on the list alongside scroll arrows', async () => {
