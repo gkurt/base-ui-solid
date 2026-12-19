@@ -1,6 +1,6 @@
 // Port of packages/react/src/index.ts
 // Solid: only the ported components are exported. Not ported yet: autocomplete, combobox,
-// drawer, listbox, navigation-menu, otp-field, password-field, toast.
+// drawer, listbox, navigation-menu, toast.
 // As upstream, `unstable-use-media-query` is not re-exported here: upstream ships it only as the
 // `@base-ui/react/unstable-use-media-query` subpath (import it from `./unstable-use-media-query`).
 export * from './accordion';
@@ -23,6 +23,8 @@ export * from './menubar';
 export * from './merge-props';
 export * from './meter';
 export * from './number-field';
+export * from './otp-field';
+export * from './password-field';
 export * from './popover';
 export * from './preview-card';
 export * from './progress';
