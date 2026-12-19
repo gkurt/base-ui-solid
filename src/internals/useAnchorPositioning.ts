@@ -12,7 +12,8 @@
 //   arguments of react-dom's middleware wrappers are dropped: `@floating-ui/dom`'s take none.
 // - Styles are `JSX.CSSProperties`: kebab-case names and explicit `px` units.
 // - `useValueAsRef` becomes `latest`, whose getter reads the params untracked.
-// - The `mountPlacement` reset that upstream does during render is a writable derived signal.
+// - `mountPlacement` is a memo over the rendered placement (see where it is defined), where upstream
+//   sets state from a layout effect and resets it during render once the popup unmounts.
 // - Solid never calls refs with `null`: a component that renders the arrow calls
 //   `arrowRef(null)` when the arrow unmounts.
 import { createEffect, createMemo, createSignal, untrack } from 'solid-js';
@@ -209,11 +210,13 @@ export function useAnchorPositioning(
   const direction = useDirection();
   const isRtl = () => direction() === 'rtl';
 
-  // Solid: upstream resets `mountPlacement` during render once the popup unmounts.
-  const [mountPlacement, setMountPlacement] = createSignal<Placement | null>(
-    (prev) => (mounted() ? (prev ?? null) : null),
-    { ownedWrite: true },
-  );
+  // Solid: `mountPlacement` is derived from the rendered placement once Floating UI exists (see
+  // `lockedPlacement` below). Upstream sets it from a layout effect whose inputs include `side`,
+  // which reads it back: here that is a memo, so the lock lands in the same flush.
+  const [lockedPlacementSource, setLockedPlacementSource] = createSignal<
+    (() => Placement | null) | undefined
+  >(undefined, { ownedWrite: true });
+  const mountPlacement = () => lockedPlacementSource()?.() ?? null;
 
   const lockAlign = () => lazyFlip() === 'placement';
   const mountSide = () => {
@@ -613,30 +616,25 @@ export function useAnchorPositioning(
 
   // Locks the flipped side, and the alignment too when the consumer opts in, while filtering
   // resizes the popup.
-  createEffect(
-    () => ({
-      lazyFlip: lazyFlip(),
-      lockAlign: lockAlign(),
-      mounted: mounted(),
-      isPositioned: floating.isPositioned,
-      renderedPlacement: floating.placement,
-      renderedSide: renderedSide(),
-      renderedAlign: renderedAlign(),
-      side: side(),
-      placementAlign: placementAlign(),
-    }),
-    (deps) => {
-      if (
-        deps.lazyFlip &&
-        deps.mounted &&
-        deps.isPositioned &&
-        (deps.renderedSide !== deps.side ||
-          (deps.lockAlign && deps.renderedAlign !== deps.placementAlign))
-      ) {
-        setMountPlacement(deps.renderedPlacement);
-      }
-    },
-  );
+  // Solid: computed from the previous lock instead of reading `side`/`placementAlign`, which read
+  // the lock back. Reset once the popup unmounts.
+  const lockedPlacement = createMemo<Placement | null>((prev) => {
+    if (!mounted()) {
+      return null;
+    }
+    const current = prev ?? null;
+    if (!lazyFlip() || !floating.isPositioned) {
+      return current;
+    }
+    const currentSide = current ? getSide(current) : getPhysicalSide(sideParam(), isRtl());
+    const currentAlign =
+      (current && lockAlign() ? getAlignment(current) || 'center' : null) || align();
+    if (renderedSide() !== currentSide || (lockAlign() && renderedAlign() !== currentAlign)) {
+      return floating.placement;
+    }
+    return current;
+  });
+  setLockedPlacementSource(() => lockedPlacement);
 
   const arrowStyles = createMemo<JSX.CSSProperties>(() => {
     const arrowData = floating.middlewareData.arrow;

@@ -64,7 +64,7 @@ Each is commented where it shows, and skipped tests say why in the test file:
 
 Solid dev diagnostics the playground can still show, from upstream's two-pass layout-effect patterns that React tolerates:
 
-- `useListNavigation` sets the highlighted index from an effect that reads it (Menu, Select, filterable menus: `EFFECT_WRITES_OWN_SOURCE` / `EFFECT_RELAY_TEAR`).
-- Select's align-item-with-trigger fallback turns itself off from the effect that reads it.
-- `useAnchorPositioning` with `lazyFlip` (Combobox) writes `mountPlacement` from the effect that reads it when the popup flips.
+- Menu keyboard navigation occasionally logs `EFFECT_WRITES_OWN_SOURCE` for `store.activeIndex` from `useListNavigation`'s sync effect. Seen once in a real browser after mixed pointer and keyboard use; not reproduced since, nor in jsdom.
+- `MenuRoot` re-enables `hoverEnabled` from an effect that reads it (`EFFECT_WRITES_OWN_SOURCE`, seen with Menubar submenus).
+- Relay tears (`EFFECT_RELAY_TEAR`) where a store element key is synced from an effect: `useFloatingRootStore`'s `positionerElement` (NavigationMenu), `FloatingFocusManager`'s `anchorElement` (filterable Select), and NavigationMenu.Content's transition status.
 - Callbacks upstream fires after commit (e.g. `onValueComplete`) run in an effect, so a signal the app writes in them is relayed one flush late.

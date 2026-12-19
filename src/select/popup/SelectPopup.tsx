@@ -420,7 +420,12 @@ export function SelectPopupPlain(componentProps: SelectPopupPlainProps): JSX.Ele
 
           if (fallbackToAlignPopupToTrigger || isPinchZoomed) {
             clearStyles(currentPositionerElement, originalPositionerStylesRef.current);
-            positionerContext.setControlledAlignItemWithTrigger(false);
+            // Solid: the switch is decided from layout and turns off a value this effect reads, so
+            // it is written after the flush (still before paint) instead of from the effect itself
+            // (`EFFECT_WRITES_OWN_SOURCE`). Upstream sets the state from its layout effect.
+            queueMicrotask(() => {
+              positionerContext.setControlledAlignItemWithTrigger(false);
+            });
             return;
           }
 
