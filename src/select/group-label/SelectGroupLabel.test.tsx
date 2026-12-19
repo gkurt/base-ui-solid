@@ -1,5 +1,7 @@
 // Port of packages/react/src/select/group-label/SelectGroupLabel.test.tsx
-// Dropped: 'replaces and unregisters its label in Strict Mode' (React-only); the `prop: render`
+// 'replaces and unregisters its label in Strict Mode' runs without `React.StrictMode` (Solid has
+// none); the keyed remount becomes `<Show keyed>`.
+// Dropped: the `prop: render`
 // cases ('labels the group with the id of the render element', 'does not reference a missing id
 // when the render element removes it'): a Solid `render` is a tag name or an opaque callback, never
 // an element whose `id` prop could be read (see internals/resolveRenderedId.ts). `rerender` becomes
@@ -148,5 +150,32 @@ describe('<Select.GroupLabel />', () => {
     setId(undefined);
     flush();
     expect(group).toHaveAttribute('aria-labelledby', generatedId);
+  });
+  it('replaces and unregisters its label in Strict Mode', () => {
+    const [labelId, setLabelId] = signal<string | undefined>('first-label');
+    render(() => (
+      <Select.Root open>
+        <Select.Group>
+          <Show when={labelId()} keyed>
+            {(id) => (
+              <Select.GroupLabel id={id}>
+                {id}
+              </Select.GroupLabel>
+            )}
+          </Show>
+        </Select.Group>
+      </Select.Root>
+    ));
+
+    const group = screen.getByRole('group');
+    expect(group).toHaveAttribute('aria-labelledby', 'first-label');
+
+    setLabelId('second-label');
+    flush();
+    expect(group).toHaveAttribute('aria-labelledby', 'second-label');
+
+    setLabelId(undefined);
+    flush();
+    expect(group).not.toHaveAttribute('aria-labelledby');
   });
 });
