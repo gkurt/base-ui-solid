@@ -13,7 +13,7 @@
 //   read once and is an opaque function, so there is no new element to observe.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal, omit } from 'solid-js';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, screen, wait, waitFor } from 'test-utils';
 import { Avatar } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 import { isJSDOM } from '../../base-utils/testUtils';
@@ -704,6 +704,14 @@ describe('<Avatar.Image />', () => {
     it.skipIf(isJSDOM)('resets the status when the source changes to an unloaded one', async () => {
       restoreImage();
       restoreImage = () => {};
+      // Solid: upstream's 'renders the image in the server HTML…' case (dropped here: React SSR)
+      // preloads this source earlier in the file, so it is cached by now; preload it the same way.
+      await new Promise<void>((resolve, reject) => {
+        const img = new window.Image();
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Failed to preload test image'));
+        img.src = TRANSPARENT_IMAGE_DATA_URI;
+      });
       const onLoadingStatusChange = vi.fn();
       const [src, setSrc] = createSignal(TRANSPARENT_IMAGE_DATA_URI);
 
@@ -718,6 +726,10 @@ describe('<Avatar.Image />', () => {
           <Avatar.Fallback>JD</Avatar.Fallback>
         </Avatar.Root>
       ));
+
+      // Solid: upstream's `await render` yields to the event loop, so the element's own `load`
+      // event for the first source has fired before the swap; ours returns synchronously.
+      await wait(0);
 
       await waitFor(() => {
         expect(screen.queryByText('JD')).toBe(null);

@@ -121,6 +121,18 @@ function createTouch(target: EventTarget, point: { clientX: number; clientY: num
   return point;
 }
 
+const canCreateTouchEvents = (() => {
+  if (typeof TouchEvent === 'undefined') {
+    return false;
+  }
+  try {
+    createTouch(document.body, { clientX: 0, clientY: 0 });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
 describe('useDismiss', () => {
   describe('escapeKey', () => {
     it('closes on Escape from the floating element', () => {
@@ -279,7 +291,9 @@ describe('useDismiss', () => {
       expect(screen.queryByTestId('a')).toBe(null);
     });
 
-    it('closes on touch only after the touch moves away (sloppy)', () => {
+    // Desktop Firefox and WebKit can't create touch events (no `TouchEvent`; WebKit's `Touch` is an
+    // illegal constructor), so `touches` never reaches the handler there, as in upstream's suites.
+    it.skipIf(!canCreateTouchEvents)('closes on touch only after the touch moves away (sloppy)', () => {
       render(() => (
         <>
           <Popup label="a" />
