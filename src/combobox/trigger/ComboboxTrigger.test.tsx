@@ -3,7 +3,7 @@
 // `<Show>`, `key`ed `.map` lists become `<For>`, `useIsoLayoutEffect` becomes `onSettled`,
 // `render={<div />}` becomes `render="div"`, and `act(fn)` becomes the `act` helper. The
 // `{ strict }` render option (React StrictMode) has no counterpart, so both rows of that `it.each`
-// run the same render. The upstream `skipIf(isJSDOM)` cases pass in jsdom here, so they run.
+// run the same render.
 import { expect, vi, describe, it } from 'vitest';
 import { For, onSettled, Show } from 'solid-js';
 import { fireEvent, render, screen, waitFor } from '../../../test/utils';
@@ -16,6 +16,7 @@ import { REASONS } from '../../internals/reasons';
 import { act, flushMicrotasks, setupUser } from '../testUtils';
 import { useComboboxRootContext } from '../root/ComboboxRootContext';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Combobox.Trigger />', () => {
   describeConformance((props) => <Combobox.Trigger {...props} />, () => ({
@@ -537,7 +538,7 @@ describe('<Combobox.Trigger />', () => {
       expect(onOpenChange.mock.lastCall?.[1].reason).toBe(REASONS.triggerPress);
     });
 
-    it('keeps focus on the input after a screen reader press', async () => {
+    it.skipIf(isJSDOM)('keeps focus on the input after a screen reader press', async () => {
       render(() =>
         <Combobox.Root items={['Apple', 'Banana']}>
           <Combobox.Input />
@@ -645,7 +646,7 @@ describe('<Combobox.Trigger />', () => {
       expect(handleValueChange.mock.calls[0][0]).toBe('beta');
     });
 
-    it(
+    it.skipIf(isJSDOM)(
       'does not double-commit when a non-primary touch lands on another item',
       async () => {
         const handleValueChange = vi.fn();
@@ -695,7 +696,7 @@ describe('<Combobox.Trigger />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM)(
       'commits a later drag-select onto an item whose earlier pointerdown never released',
       async () => {
         const handleValueChange = vi.fn();
@@ -1248,7 +1249,7 @@ describe('<Combobox.Trigger />', () => {
   });
 
   describe('data state attributes', () => {
-    it('sets data-popup-side to the current popup side', async () => {
+    it.skipIf(isJSDOM)('sets data-popup-side to the current popup side', async () => {
       const user = setupUser();
       render(() =>
         <Combobox.Root items={['apple']}>

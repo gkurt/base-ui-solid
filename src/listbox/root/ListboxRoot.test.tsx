@@ -1,12 +1,4 @@
 // Port of packages/react/src/listbox/root/ListboxRoot.test.tsx
-// Dropped:
-// - 'highlights the item that receives focus when pressing a group label' (`skipIf(isJSDOM)`: needs
-//   real browser pointer clicks via `vitest/browser`).
-// - 'skips a scrollable disabled list with Shift+Tab and Tab' (`skipIf(isJSDOM)`: needs real layout
-//   and browser tabbing).
-// - 'scroll position' (`describe.skipIf(isJSDOM)`: needs real layout).
-// - 'keeps focus, highlight and keyboard navigation in sync in a closed shadow root when $name'
-//   (`it.skipIf(isJSDOM)`: uses `vitest/browser` native keyboard input).
 // Skipped: 'shrinks a Shift+click range with Shift+Arrow after its members move' (see the case).
 // `setProps` re-renders through a props signal (`render(App, props)` from `../testUtils`); `act`
 // becomes `flush`/`flushMicrotasks`; React `key` lists become `<For>` (`key={index}` becomes
@@ -25,6 +17,8 @@ import { DirectionProvider } from '../../direction-provider';
 import { ListboxPreview as Listbox } from '..';
 import { ListboxStore } from '../store';
 import { flushMicrotasks, render, setupUser } from '../testUtils';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 // The shortcuts differ on macOS, which `ListboxItem.mac.test.tsx` covers.
 vi.mock('../../base-utils/platform', async () => {
@@ -728,6 +722,36 @@ describe('<Listbox.Root />', () => {
       expect(itemB).toHaveFocus();
       expect(screen.getAllByRole('option', { selected: true })).toEqual([itemA, itemB]);
     });
+
+    it.skipIf(isJSDOM)(
+      'highlights the item that receives focus when pressing a group label',
+      async () => {
+        const { userEvent } = await import('vitest/browser');
+        onTestFinished(resetBrowserPointer);
+        const handleItemHighlighted = vi.fn();
+        render(() => (
+          <Listbox.Root onItemHighlighted={handleItemHighlighted}>
+            <Listbox.List>
+              <Listbox.Group>
+                <Listbox.GroupLabel>Fruits</Listbox.GroupLabel>
+                <Listbox.Item value="apple">Apple</Listbox.Item>
+                <Listbox.Item value="banana">Banana</Listbox.Item>
+              </Listbox.Group>
+            </Listbox.List>
+          </Listbox.Root>
+        ));
+        const apple = screen.getByRole('option', { name: 'Apple' });
+        expect(apple).not.toHaveFocus();
+        await userEvent.click(screen.getByText('Fruits'));
+        await flushMicrotasks();
+        expect(apple).toHaveFocus();
+        expect(apple).toHaveAttribute('data-highlighted');
+        expect(handleItemHighlighted).toHaveBeenCalledTimes(1);
+        fireEvent.keyDown(apple, { key: 'ArrowDown' });
+        await flushMicrotasks();
+        expect(screen.getByRole('option', { name: 'Banana' })).toHaveAttribute('data-highlighted');
+      },
+    );
 
     it('removes the highlight when focus leaves the list and restores it when focus returns', async () => {
       const { user } = renderListWithOutsideButton({ defaultValue: 'b' });
@@ -2655,6 +2679,37 @@ describe('<Listbox.Root />', () => {
       expect(options.map((option) => option.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
     });
 
+    it.skipIf(isJSDOM)('skips a scrollable disabled list with Shift+Tab and Tab', async () => {
+      const { userEvent } = await import('vitest/browser');
+      render(() => (
+        <div>
+          <input />
+          <Listbox.Root disabled>
+            <Listbox.List style={{ height: '20px', overflow: 'auto' }}>
+              <Listbox.Item value="a" style={{ height: '20px' }}>
+                a
+              </Listbox.Item>
+              <Listbox.Item value="b" style={{ height: '20px' }}>
+                b
+              </Listbox.Item>
+            </Listbox.List>
+          </Listbox.Root>
+          <input />
+        </div>
+      ));
+
+      const list = screen.getByRole('listbox');
+      expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+      const [before, after] = screen.getAllByRole('textbox');
+      after.focus();
+      expect(after).toHaveFocus();
+
+      await userEvent.tab({ shift: true });
+      expect(before).toHaveFocus();
+      await userEvent.tab();
+      expect(after).toHaveFocus();
+    });
+
     it('keeps focus on the disabled list when focused by script', async () => {
       renderDisabledList();
       const list = screen.getByRole('listbox');
@@ -3463,6 +3518,40 @@ describe('<Listbox.Root />', () => {
     });
   });
 
+  describe.skipIf(isJSDOM)('scroll position', () => {
+    it('scrolls by one item when an arrow key moves past the visible items', async () => {
+      const names = Array.from({ length: 40 }, (_, index) => `item ${index}`);
+      const { user } = render(() => (
+        <Listbox.Root defaultValue="item 0">
+          <Listbox.List style={{ height: '100px', overflow: 'auto' }}>
+            <For each={names}>
+              {(name) => (
+                <Listbox.Item value={name} style={{ height: '20px' }}>
+                  {name}
+                </Listbox.Item>
+              )}
+            </For>
+          </Listbox.List>
+        </Listbox.Root>
+      ));
+
+      const list = screen.getByRole('listbox');
+      await focus(screen.getByRole('option', { name: 'item 0' }));
+
+      // The first five items fit, so the list stays where it is until the sixth.
+      await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+      expect(screen.getByRole('option', { name: 'item 4' })).toHaveFocus();
+      expect(list.scrollTop).toBe(0);
+
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getByRole('option', { name: 'item 5' })).toHaveFocus();
+      expect(list.scrollTop).toBe(20);
+
+      await user.keyboard('{ArrowDown}');
+      expect(list.scrollTop).toBe(40);
+    });
+  });
+
   describe('range selection when the items change', () => {
     function ChangingList(props: {
       names: string[];
@@ -3686,6 +3775,50 @@ describe('<Listbox.Root />', () => {
         </Listbox.Root>
       );
     }
+
+    it.skipIf(isJSDOM).each([
+      { name: 'an earlier item is removed', next: ['b', 'c', 'd'], focused: 'b', down: 'c' },
+      { name: 'the focused item is removed', next: ['a', 'c', 'd'], focused: 'c', down: 'd' },
+      {
+        name: 'the items remount',
+        next: ['a', 'b', 'c', 'd'],
+        keyPrefix: 'new-',
+        focused: 'b',
+        down: 'c',
+      },
+    ])(
+      'keeps focus, highlight and keyboard navigation in sync in a closed shadow root when $name',
+      async ({ next, keyPrefix, focused, down }) => {
+        const { userEvent } = await import('vitest/browser');
+        const host = document.body.appendChild(document.createElement('div'));
+        const root = host.attachShadow({ mode: 'closed' });
+        const container = root.appendChild(document.createElement('div'));
+        onTestFinished(() => host.remove());
+        const [props, setProps] = signal<{ names: string[]; keyPrefix?: string }>({
+          names: ['a', 'b', 'c', 'd'],
+        });
+        baseRender(() => <NamedList names={props().names} keyPrefix={props().keyPrefix} />, {
+          container: container as HTMLElement,
+        });
+        const option = (name: string) => within(container).getByRole('option', { name });
+        const itemB = option('b');
+        await focus(itemB);
+        expect(root.activeElement).toBe(itemB);
+
+        setProps({ names: next, keyPrefix });
+        await flushMicrotasks();
+
+        const current = option(focused);
+        expect(root.activeElement).toBe(current);
+        expect(current).toHaveAttribute('data-highlighted');
+        expect(current.tabIndex).toBe(0);
+
+        // Native keyboard input reaches the focused option inside the closed root.
+        await userEvent.keyboard('{ArrowDown}');
+        await flushMicrotasks();
+        expect(root.activeElement).toBe(option(down));
+      },
+    );
 
     it('keeps the highlight and tab stop on a focused slotted item when an earlier item is removed', async () => {
       const host = document.body.appendChild(document.createElement('div'));
