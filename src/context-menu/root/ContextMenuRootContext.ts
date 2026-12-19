@@ -1,11 +1,9 @@
 // Port of packages/react/src/context-menu/root/ContextMenuRootContext.ts
 //
-// Solid: only this context file is ported, for the menu's `MenuParent` type and its context-menu
-// branches. `ContextMenuRoot` is not ported yet, so its change event details are typed through
-// `MenuRoot`'s (upstream: `ContextMenuRoot.ChangeEventDetails`, an alias of them). The context
-// defaults to `null` (see PORTING.md); `anchor` is a getter on a static object.
+// Solid: the context defaults to `null` (see PORTING.md). The provider's value is a static object;
+// `anchor` is a getter.
 import { createContext, useContext } from 'solid-js';
-import type { MenuRoot } from '../../menu/root/MenuRoot';
+import type { ContextMenuRoot } from './ContextMenuRoot';
 
 export interface ContextMenuRootContext {
   anchor: { getBoundingClientRect: () => DOMRect };
@@ -18,7 +16,7 @@ export interface ContextMenuRootContext {
   internalBackdropRef: { current: HTMLDivElement | null };
   actionsRef: {
     current: {
-      setOpen: (nextOpen: boolean, eventDetails: MenuRoot.ChangeEventDetails) => void;
+      setOpen: (nextOpen: boolean, eventDetails: ContextMenuRoot.ChangeEventDetails) => void;
     } | null;
   };
   positionerRef: { current: HTMLElement | null };

@@ -3861,12 +3861,7 @@ describe('<Popover.Root />', () => {
         expect(parentTrigger).toHaveFocus();
       });
 
-      // SKIP(shared bug): React propagates the nested popup's `pointerdown` through the React tree to
-      // the parent popup's `onPointerDownCapture`, which marks the press as inside. The Solid
-      // `useDismiss` (utils/popups/interactions/useDismiss.ts) listens on the parent's positioner DOM
-      // subtree only, so the portaled child's press is unseen and the outside `click` closes the
-      // parent.
-      it.skip('keeps the parent popover open when press starts in nested popover and ends outside', async () => {
+      it('keeps the parent popover open when press starts in nested popover and ends outside', async () => {
         function Test() {
           return (
             <div>
@@ -3960,10 +3955,10 @@ describe('<Popover.Root />', () => {
     });
   });
 
-  // SKIP(shared bug): same cause as 'keeps the parent popover open when press starts in nested
-  // popover and ends outside': the press on the nested Dialog's (portaled) backdrop reaches the
-  // popover's capture handlers through the React tree upstream, but not here, so the popover's
-  // `useDismiss` treats it as an outside press and closes (taking the dialog with it).
+  // SKIP(shared gap): upstream relies on React propagating the press on the nested Dialog's portaled
+  // backdrop through the React tree to the popover's capture handlers. `useDismiss` covers popup
+  // tree descendants (nested popovers, menus), but Dialog has no popup tree node, so its press
+  // counts as outside and closes the popover (taking the dialog with it).
   it.skip('keeps the popover open when Escape closes a nested dialog after a backdrop press', async () => {
     const onPopoverOpenChange = vi.fn();
     const user = userEvent.setup();
