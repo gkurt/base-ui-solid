@@ -1,0 +1,13 @@
+/* Port of packages/react/test/floating-ui-tests/ComplexGrid.module.css (verbatim) */
+.Grid {
+  display: grid;
+  gap: 8px;
+}
+
+.Item {
+  border: 1px solid #000;
+}
+
+.Item:disabled {
+  opacity: 0.2;
+}
