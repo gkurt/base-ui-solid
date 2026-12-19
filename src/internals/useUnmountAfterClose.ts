@@ -171,6 +171,46 @@ export function useUnmountAfterClose(parameters: UseUnmountAfterCloseParameters)
     },
   );
 
+  // Solid-only (upstream needs no counterpart): the element attaches from its ref, mid-render,
+  // and a close can land in the same flush (the portal renders the popup while a layout effect
+  // closes it). Upstream's completion is a passive effect that runs after the attaching commit,
+  // once the popup's refs and layout effects have run: the positioner has published its element
+  // and `FloatingFocusManager` has armed its return focus. Solid runs the Root's effect before the
+  // popup's, and the positioner publishes in `onSettled`, so a completion in the flush in which
+  // the element attached waits a microtask (see PORTING: passive effects that rely on children's
+  // layout effects). An attach is a notification in which the ref goes from `null` to an element;
+  // notifications are synchronous, so it is recorded as it happens, and the effect after
+  // `useOpenChangeComplete` below clears it once that flush's effects have run.
+  let attachingElement: HTMLElement | null = null;
+  let lastAttachedElement: HTMLElement | null = null;
+  const [attachVersion, setAttachVersion] = signal(0);
+  // Subscribed from an effect: hosts can pass a `ref` that is only readable once they are set up.
+  createEffect(
+    () => parameters.subscribeToAttach,
+    (subscribeToAttach) => {
+      lastAttachedElement = ref.current ?? null;
+      return subscribeToAttach?.(() => {
+        const element = ref.current ?? null;
+        if (element === lastAttachedElement) {
+          return;
+        }
+        const attached = lastAttachedElement === null && element != null;
+        lastAttachedElement = element;
+        if (attached) {
+          attachingElement = element;
+          setAttachVersion((version) => version + 1);
+        }
+      });
+    },
+  );
+
+  const completeClose = () => {
+    // Read when the completion fires, which can be synchronously inside the effect.
+    if (!untrack(open)) {
+      forceUnmount();
+    }
+  };
+
   useOpenChangeComplete({
     get enabled() {
       return waitsForClose();
@@ -183,11 +223,18 @@ export function useUnmountAfterClose(parameters: UseUnmountAfterCloseParameters)
       return attachCount();
     },
     onComplete() {
-      // Read when the completion fires, which can be synchronously inside the effect.
-      if (!untrack(open)) {
-        forceUnmount();
+      if (ref.current != null && ref.current === attachingElement) {
+        queueMicrotask(completeClose);
+        return;
       }
+      completeClose();
     },
+  });
+
+  // Created after `useOpenChangeComplete` so that it runs after the completion's effect in the same
+  // flush (see above).
+  createEffect(attachVersion, () => {
+    attachingElement = null;
   });
 
   return { mounted, transitionStatus, preventUnmountingOnClose, forceUnmount };
