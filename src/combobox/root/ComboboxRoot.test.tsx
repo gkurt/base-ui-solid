@@ -32,7 +32,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { action, createEffect, createMemo, For, omit, onCleanup, onSettled, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
-import { cleanup, fireEvent, flush, render, screen, waitFor } from '../../../test/utils';
+import { cleanup, fireEvent, flush, render, screen, waitFor, waitSingleFrame } from '../../../test/utils';
 import { signal } from '../../base-utils/signal';
 import { useTimeout } from '../../base-utils/useTimeout';
 import { isJSDOM } from '../../base-utils/testUtils';
@@ -1240,6 +1240,10 @@ describe('<Combobox.Root />', () => {
         </Combobox.Portal>
       </Combobox.Root>
     ));
+
+    // Solid: upstream's `await render` resolves after the modal popup's initial focus has run; ours
+    // returns synchronously, so wait for that frame before Tab moves focus.
+    await waitSingleFrame();
 
     const input = screen.getByRole('combobox');
     const extraControl = screen.getByRole('button', { name: 'Extra control' });
