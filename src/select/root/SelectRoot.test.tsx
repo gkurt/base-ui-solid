@@ -2466,9 +2466,6 @@ describe('<Select.Root />', () => {
         pressWithTouch(trigger);
 
         const popup = await screen.findByRole('listbox');
-        // Upstream's `findByRole` runs in React Testing Library's async `act` wrapper, which drains
-        // a macrotask before it resolves; the first positioning pass lands there.
-        await wait(0);
         const positioner = popup.parentElement as HTMLElement;
 
         expect(getComputedStyle(positioner).position).toBe('absolute');
@@ -2636,8 +2633,6 @@ describe('<Select.Root />', () => {
         await waitFor(() => {
           expect(screen.queryByRole('listbox')).not.toBe(null);
         });
-        // Upstream's `waitFor` drains a macrotask in its async `act` wrapper.
-        await wait(0);
 
         const initialPositioner = screen.getByTestId('positioner');
 
