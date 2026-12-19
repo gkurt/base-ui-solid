@@ -328,7 +328,8 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
     const MenubarTrigger = menubar.Trigger;
     return (
       <MenubarTrigger
-        store={store}
+        // Solid: the store view (upstream: `store`), as `useFocus` keeps the store it gets.
+        store={storeView}
         focusEnabled={!disabled() && parentMenubarHasSubmenuOpen()}
         render={componentProps.render}
         class={componentProps.class}

@@ -3,13 +3,14 @@
 // Solid: rewritten against `test-utils`. `act(...)` becomes `flush()`; the `clock` cases use vi fake
 // timers. Dropped: the conformance suite (`describeConformance`), the browser-only cases
 // (`skipIf(isJSDOM)`: native Shift+Tab out of the trigger, the mouseup within the trigger's bounds
-// but outside its DOM), and the composed `Menubar` trigger case (`Menubar` is not ported yet).
+// but outside its DOM).
 // `render={<X />}` element render props become `render={(props) => <X {...props} />}`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { Menubar } from '../../menubar';
 import { Popover } from '../../popover';
 import { Toggle } from '../../toggle';
 import { ToggleGroup } from '../../toggle-group';
@@ -34,6 +35,69 @@ describe('<Menu.Trigger />', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('allows a composed menubar trigger to prevent a press without losing its tab stop', async () => {
+    const onOpenChange = vi.fn();
+    let ref: HTMLElement | undefined;
+    let renderRef: HTMLElement | undefined;
+    let prevent = true;
+    const user = userEvent.setup();
+    render(() => (
+      <Menubar>
+        <Menu.Root onOpenChange={onOpenChange}>
+          <Menu.Trigger
+            ref={(element: HTMLElement) => {
+              ref = element;
+            }}
+            render={(props: any) => (
+              <button
+                {...props}
+                ref={(element: HTMLButtonElement) => {
+                  props.ref?.(element);
+                  renderRef = element;
+                }}
+                type="button"
+              />
+            )}
+            onMouseDown={(event: any) => {
+              if (prevent) {
+                event.preventBaseUIHandler();
+              }
+            }}
+          >
+            File
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.Item>New</Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      </Menubar>
+    ));
+
+    const trigger = screen.getByRole('menuitem', { name: 'File' });
+    expect(ref).toBe(trigger);
+    expect(renderRef).toBe(trigger);
+    expect(trigger).toHaveAttribute('tabindex', '0');
+
+    await user.click(trigger);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    flush();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(trigger).toHaveAttribute('tabindex', '0');
+
+    prevent = false;
+    await user.click(trigger);
+    const menu = await screen.findByRole('menu');
+    await waitFor(() => {
+      expect(menu).toBeVisible();
+    });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(ref).toBe(trigger);
   });
 
   describe('prop: disabled', () => {
