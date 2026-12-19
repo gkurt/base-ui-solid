@@ -1,4 +1,7 @@
-// Port of packages/react/src/internals/useTransitionStatus.test.tsx (rewritten for Solid rendering).
+// Port of packages/react/src/internals/useTransitionStatus.test.tsx
+// Solid-only cases at the end: 'keeps the element mounted while ending and settles after
+// setMounted(false)', 're-mounts when setMounted(false) is called while open', 'goes through
+// starting and idle with enableIdleState'.
 import { expect, describe, it, vi, afterEach } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, flush } from 'test-utils';

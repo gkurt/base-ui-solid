@@ -1,5 +1,6 @@
-// Port of packages/react/src/internals/useItemRegistry.test.tsx (rewritten for Solid rendering).
-// The StrictMode double-effect case has no Solid counterpart.
+// Port of packages/react/src/internals/useItemRegistry.test.tsx 
+// Solid: a commit is a flush; the snapshots are read from an effect on `items`.
+// Dropped: 'publishes every registration under StrictMode double effects' (React StrictMode).
 import { expect, describe, it } from 'vitest';
 import { createEffect, createSignal, For } from 'solid-js';
 import { render, flush } from 'test-utils';
@@ -40,7 +41,7 @@ describe('useItemRegistry', () => {
     };
   }
 
-  it('publishes one immutable snapshot for all registrations in a flush', () => {
+  it('publishes one immutable snapshot for all registrations in a commit', () => {
     const { snapshots, setItems } = setup(['a', 'b', 'c']);
 
     expect(snapshots.map((snapshot) => Array.from(snapshot.keys()))).toEqual([[], ['a', 'b', 'c']]);
@@ -48,7 +49,7 @@ describe('useItemRegistry', () => {
 
     setItems(['b', 'd']);
 
-    expect(Array.from(snapshots.at(-1)?.keys() ?? []).sort()).toEqual(['b', 'd']);
+    expect(Array.from(snapshots.at(-1)?.keys() ?? [])).toEqual(['b', 'd']);
     expect(snapshots.at(-1)?.get('d')).toBe('value-d');
     expect(Array.from(snapshots[1].keys())).toEqual(['a', 'b', 'c']);
   });

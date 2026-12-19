@@ -1,5 +1,7 @@
-// Port of packages/react/src/internals/useInitialLiveRegionTextMutation.test.tsx (rewritten for Solid rendering).
-import { expect, describe, it, vi, afterEach } from 'vitest';
+// Port of packages/react/src/internals/useInitialLiveRegionTextMutation.test.tsx 
+// Solid: refs are callbacks that set `ref.current`; `clock` is vitest's fake timers.
+// Solid-only case: 'restores the text after the reset delay'.
+import { expect, describe, it, vi, afterEach, beforeEach } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { render, screen, flush } from 'test-utils';
 import {
@@ -8,10 +10,6 @@ import {
 } from './useInitialLiveRegionTextMutation';
 
 describe('useInitialLiveRegionTextMutation', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it('does nothing when its ref is not attached', () => {
     function Unattached() {
       useInitialLiveRegionTextMutation();
@@ -20,7 +18,7 @@ describe('useInitialLiveRegionTextMutation', () => {
 
     render(() => <Unattached />);
 
-    expect(screen.getByTestId('status').firstChild).toHaveProperty('nodeValue', 'Status');
+    expect(screen.getByTestId('status')).toHaveTextContent('Status');
   });
 
   it('marks the text when the element appears after mount', () => {
@@ -71,43 +69,52 @@ describe('useInitialLiveRegionTextMutation', () => {
     expect(empty.data).toBe('');
   });
 
-  it('restores the text after the reset delay', () => {
-    vi.useFakeTimers();
-    function Status() {
-      const ref = useInitialLiveRegionTextMutation<HTMLDivElement>();
-      return (
-        <div ref={(el) => (ref.current = el)} data-testid="status">
-          Status
-        </div>
-      );
-    }
+  describe('with fake timers', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
 
-    render(() => <Status />);
-    const status = screen.getByTestId('status');
-    expect(status.firstChild).toHaveProperty('nodeValue', 'Status\u2060');
+    afterEach(async () => {
+      await vi.runOnlyPendingTimersAsync();
+      vi.useRealTimers();
+    });
 
-    vi.advanceTimersByTime(INITIAL_LIVE_REGION_TEXT_MUTATION_RESET_DELAY);
+    it('does not overwrite text that changes before the reset', () => {
+      function Status() {
+        const ref = useInitialLiveRegionTextMutation<HTMLDivElement>();
+        return (
+          <div ref={(el) => (ref.current = el)} data-testid="status">
+            Status
+          </div>
+        );
+      }
 
-    expect(status.firstChild).toHaveProperty('nodeValue', 'Status');
-  });
+      render(() => <Status />);
+      const status = screen.getByTestId('status');
+      status.firstChild!.nodeValue = 'Updated';
 
-  it('does not overwrite text that changes before the reset', () => {
-    vi.useFakeTimers();
-    function Status() {
-      const ref = useInitialLiveRegionTextMutation<HTMLDivElement>();
-      return (
-        <div ref={(el) => (ref.current = el)} data-testid="status">
-          Status
-        </div>
-      );
-    }
+      vi.advanceTimersByTime(INITIAL_LIVE_REGION_TEXT_MUTATION_RESET_DELAY);
 
-    render(() => <Status />);
-    const status = screen.getByTestId('status');
-    status.firstChild!.nodeValue = 'Updated';
+      expect(status).toHaveTextContent('Updated');
+    });
 
-    vi.advanceTimersByTime(INITIAL_LIVE_REGION_TEXT_MUTATION_RESET_DELAY);
+    it('restores the text after the reset delay', () => {
+      function Status() {
+        const ref = useInitialLiveRegionTextMutation<HTMLDivElement>();
+        return (
+          <div ref={(el) => (ref.current = el)} data-testid="status">
+            Status
+          </div>
+        );
+      }
 
-    expect(status).toHaveTextContent('Updated');
+      render(() => <Status />);
+      const status = screen.getByTestId('status');
+      expect(status.firstChild).toHaveProperty('nodeValue', 'Status\u2060');
+
+      vi.advanceTimersByTime(INITIAL_LIVE_REGION_TEXT_MUTATION_RESET_DELAY);
+
+      expect(status.firstChild).toHaveProperty('nodeValue', 'Status');
+    });
   });
 });
