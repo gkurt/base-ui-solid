@@ -4,8 +4,18 @@ import { screen, fireEvent, flush, waitFor } from 'test-utils';
 import { render, act, createClock, pasteText } from '../test-utils';
 import { NumberField } from '../index';
 import { expect, describe, it } from 'vitest';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<NumberField.Decrement />', () => {
+  describeConformance((props) => <NumberField.Decrement {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render(node) {
+      return render(() => <NumberField.Root>{node()}</NumberField.Root>);
+    },
+  }));
+
   
 
   describe('prop: snapOnStep', () => {

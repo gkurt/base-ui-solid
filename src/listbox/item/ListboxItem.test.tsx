@@ -1,7 +1,5 @@
 // Port of packages/react/src/listbox/item/ListboxItem.test.tsx
-// Dropped:
-// - `describeConformance` (React conformance suite).
-// - 'text selection' (`describe.skipIf(isJSDOM)`: real browser input via `vitest/browser`).
+// Dropped: 'text selection' (`describe.skipIf(isJSDOM)`: real browser input via `vitest/browser`).
 // `setProps` re-renders through a props signal (`render(App, props)` from `../testUtils`); `act`
 // becomes `flush`/`flushMicrotasks`; `ReactDOM.createPortal` becomes `<Portal mount>`; a React
 // element in `render` becomes a render function; React `key={index}` rows become
@@ -15,6 +13,7 @@ import { reset as resetBuiltError } from '../../base-utils/error';
 import { signal } from '../../base-utils/signal';
 import { ListboxPreview as Listbox } from '..';
 import { flushMicrotasks, render } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 /** Upstream `act(async () => element.focus())`. */
 async function focus(element: HTMLElement) {
@@ -23,6 +22,17 @@ async function focus(element: HTMLElement) {
 }
 
 describe('<Listbox.Item />', () => {
+  describeConformance((props) => <Listbox.Item value="a" {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Listbox.Root>
+          <Listbox.List>{node()}</Listbox.List>
+        </Listbox.Root>
+      ));
+    },
+  }));
+
   afterEach(() => {
     resetBuiltError();
   });

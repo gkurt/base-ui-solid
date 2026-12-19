@@ -1,5 +1,5 @@
 // Port of packages/react/src/fieldset/legend/FieldsetLegend.test.tsx (rewritten for Solid rendering)
-// `describeConformance` has no port: a few direct checks replace it.
+// A few direct checks stay alongside `describeConformance`.
 // Dropped:
 // - SSR (skipped in jsdom upstream as well): 'does not set `aria-labelledby` during SSR when legend
 //   is absent', 'sets `aria-labelledby` after hydration without a custom legend id'.
@@ -10,8 +10,16 @@ import { expect, vi, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { render, screen, fireEvent } from 'test-utils';
 import { Fieldset } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Fieldset.Legend />', () => {
+  describeConformance((props) => <Fieldset.Legend {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Fieldset.Root>{node()}</Fieldset.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a div and forwards the ref', () => {
       let element: HTMLElement | undefined;

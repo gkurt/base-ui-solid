@@ -1,13 +1,14 @@
 // Port of packages/react/src/navigation-menu/list/NavigationMenuList.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The direct 'conformance' checks (element, ref, class,
+// style, render function) stay alongside `describeConformance`.
 // `setProps` becomes a signal. Composite roots move focus in a microtask, so keyboard steps await
 // one before checking focus.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { NavigationMenu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -16,6 +17,13 @@ async function flushMicrotasks() {
 }
 
 describe('<NavigationMenu.List />', () => {
+  describeConformance((props) => <NavigationMenu.List {...props} />, () => ({
+    refInstanceof: window.HTMLUListElement,
+    render(node) {
+      return render(() => <NavigationMenu.Root>{node()}</NavigationMenu.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a ul and forwards the ref', () => {
       const ref = vi.fn();

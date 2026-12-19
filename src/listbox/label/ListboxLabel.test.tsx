@@ -1,15 +1,23 @@
 // Port of packages/react/src/listbox/label/ListboxLabel.test.tsx
-// Dropped: `describeConformance` (React conformance suite); 'labels the list with the id of a
-// custom rendered element' (reads the id from a React element's props in `render`, which has no
-// Solid counterpart; see PORTING.md). `setProps` re-renders through a props signal.
+// Dropped: 'labels the list with the id of a custom rendered element' (reads the id from a React
+// element's props in `render`, which has no Solid counterpart; see PORTING.md). `setProps`
+// re-renders through a props signal.
 import { expect, describe, it } from 'vitest';
 import { Show } from 'solid-js';
 import { fireEvent, screen } from 'test-utils';
 import { ListboxPreview as Listbox } from '..';
 import { Field } from '../../field';
 import { render } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Listbox.Label />', () => {
+  describeConformance((props) => <Listbox.Label {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Listbox.Root>{node()}</Listbox.Root>);
+    },
+  }));
+
   it('should wire aria-labelledby from Listbox.Label to Listbox.List', () => {
     render(() => (
       <Listbox.Root>

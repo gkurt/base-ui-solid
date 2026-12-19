@@ -1,6 +1,5 @@
 // Port of packages/react/src/menu/submenu-trigger/MenuSubmenuTrigger.test.tsx
 // Dropped:
-// - `describeConformance` (React conformance suite).
 // - Browser-only cases (`skipIf(isJSDOM)`): "keeps a hover-opened submenu open when pressing
 //   Enter/Space", "closes a touch-opened submenu on a second tap", "closes a submenu when its focus
 //   guard is in a shadow-root portal".
@@ -17,6 +16,7 @@ import { DirectionProvider } from '../../direction-provider';
 import { useMenuRootContext } from '../root/MenuRootContext';
 import type { MenuStore } from '../store/MenuStore';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 type TextDirection = 'ltr' | 'rtl';
 
@@ -48,6 +48,24 @@ function renderError(element: () => any) {
 }
 
 describe('<Menu.SubmenuTrigger />', () => {
+  describeConformance((props) => <Menu.SubmenuTrigger {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    button: true,
+    render(node) {
+      return render(() => (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.SubmenuRoot>{node()}</Menu.SubmenuRoot>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

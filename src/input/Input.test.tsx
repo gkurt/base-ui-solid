@@ -1,11 +1,17 @@
 // Port of packages/react/src/input/Input.test.tsx (rewritten for Solid rendering)
-// `describeConformance` has no port: a few direct checks replace it.
+// A few direct checks stay alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Input } from '.';
 import { fieldControlConformanceTests } from '../../test/fieldControlConformanceTests';
+import { describeConformance } from '../../test/describeConformance';
 
 describe('<Input />', () => {
+  describeConformance((props) => <Input {...props} />, () => ({
+    refInstanceof: window.HTMLInputElement,
+    render,
+  }));
+
   describe('conformance', () => {
     it('renders an input element', () => {
       render(() => <Input data-testid="input" />);

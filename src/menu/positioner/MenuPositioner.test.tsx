@@ -1,7 +1,7 @@
 // Port of packages/react/src/menu/positioner/MenuPositioner.test.tsx
 // Dropped:
-// - `describeConformance` and `positionerConformanceTests` (React conformance suites). The ref is
-//   checked directly instead.
+// - `positionerConformanceTests` (React conformance suite). The direct ref check stays alongside
+//   `describeConformance`.
 // - `prop: anchor`, `prop: keepMounted` and `Menubar parent` are browser-only upstream
 //   (`skipIf(isJSDOM)`).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +19,7 @@ import type { MenuNodeOpenChangeDetails } from '../utils/menuTreeEvents';
 import { Menu } from '..';
 import { ContextMenu } from '../../context-menu';
 import { Menubar } from '../../menubar';
+import { describeConformance } from '../../../test/describeConformance';
 
 const useAnchorPositioningSpy = vi.hoisted(() => vi.fn());
 
@@ -37,6 +38,17 @@ vi.mock('../../internals/useAnchorPositioning', async () => {
 });
 
 describe('<Menu.Positioner />', () => {
+  describeConformance((props) => <Menu.Positioner {...props} />, () => ({
+    render: (node) => {
+      return render(() => (
+        <Menu.Root open>
+          <Menu.Portal>{node()}</Menu.Portal>
+        </Menu.Root>
+      ));
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   beforeEach(() => {
     useAnchorPositioningSpy.mockClear();
   });

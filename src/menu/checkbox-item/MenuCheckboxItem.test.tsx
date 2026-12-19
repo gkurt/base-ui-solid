@@ -2,13 +2,13 @@
 //
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`, and the fake clock
 // (`shouldAdvanceTime`) becomes real timers with `waitFor`. Upstream's browser-only cases for Enter
-// and for Space during typeahead run here in JSDOM too. Dropped: the shared conformance suite and
-// the React-only render-count case.
+// and for Space during typeahead run here in JSDOM too. Dropped: the React-only render-count case.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 function TestMenu(props: {
   rootProps?: Record<string, any>;
@@ -33,6 +33,13 @@ async function openWithClick(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('<Menu.CheckboxItem />', () => {
+  describeConformance((props) => <Menu.CheckboxItem {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Menu.Root open>{node()}</Menu.Root>);
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   describe('state management', () => {
     it.each([
       { checked: true, ariaChecked: 'true', dataState: 'checked' },

@@ -1,11 +1,12 @@
 // Port of packages/react/src/navigation-menu/link/NavigationMenuLink.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The direct 'conformance' checks (element, ref, class,
+// render function) stay alongside `describeConformance`.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { NavigationMenu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 function MenuWithLink(props: { linkProps?: NavigationMenu.Link.Props }) {
   return (
@@ -33,6 +34,17 @@ function MenuWithLink(props: { linkProps?: NavigationMenu.Link.Props }) {
 }
 
 describe('<NavigationMenu.Link />', () => {
+  describeConformance((props) => <NavigationMenu.Link {...props} />, () => ({
+    refInstanceof: window.HTMLAnchorElement,
+    render(node) {
+      return render(() => (
+        <NavigationMenu.Root>
+          <NavigationMenu.List>{node()}</NavigationMenu.List>
+        </NavigationMenu.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderLink(props: NavigationMenu.Link.Props) {
       return render(() => (

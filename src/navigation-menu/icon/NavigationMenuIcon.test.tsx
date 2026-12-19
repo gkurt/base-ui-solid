@@ -1,13 +1,25 @@
 // Port of packages/react/src/navigation-menu/icon/NavigationMenuIcon.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The direct 'conformance' checks (element, ref, class,
+// style, render function) stay alongside `describeConformance`.
 import { describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
 import { render, screen } from 'test-utils';
 import { NavigationMenu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<NavigationMenu.Icon />', () => {
+  describeConformance((props) => <NavigationMenu.Icon {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => (
+        <NavigationMenu.Root>
+          <NavigationMenu.Item>{node()}</NavigationMenu.Item>
+        </NavigationMenu.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderIcon(props: NavigationMenu.Icon.Props, rootValue?: string) {
       return render(() => (

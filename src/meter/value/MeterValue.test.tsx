@@ -1,11 +1,19 @@
 // Port of packages/react/src/meter/value/MeterValue.test.tsx
-// Dropped: describeConformance and the server-side rendering cases (React hydration/Suspense).
+// Dropped: the server-side rendering cases (React hydration/Suspense).
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, flush } from 'test-utils';
 import { Meter } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Meter.Value />', () => {
+  describeConformance((props) => <Meter.Value {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Meter.Root value={30}>{node()}</Meter.Root>);
+    },
+    refInstanceof: window.HTMLSpanElement,
+  }));
+
   describe('prop: children', () => {
     it('renders the value when children is not provided', () => {
       render(() => (

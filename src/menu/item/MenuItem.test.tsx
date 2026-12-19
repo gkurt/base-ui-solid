@@ -1,16 +1,24 @@
 // Port of packages/react/src/menu/item/MenuItem.test.tsx
 //
-// Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`. Dropped: the shared
-// conformance suite, the browser-only cases (`it.skipIf(isJSDOM)`: native press focus, the modal
-// `<dialog>` focus return), and the React-only cases (render counts, the Strict Mode effect replay
-// of a focus-trap dialog).
+// Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`. Dropped: the browser-only
+// cases (`it.skipIf(isJSDOM)`: native press focus, the modal `<dialog>` focus return), and the
+// React-only cases (render counts, the Strict Mode effect replay of a focus-trap dialog).
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, Errored, onCleanup, onSettled, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Menu.Item />', () => {
+  describeConformance((props) => <Menu.Item {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    button: true,
+    render: (node) => {
+      return render(() => <Menu.Root open>{node()}</Menu.Root>);
+    },
+  }));
+
   // Solid: the error is caught by an `Errored` boundary instead of rejecting the render call.
   // `Menu.Item` renders `MenuItemPlain` from JSX, so without a boundary the error escapes that
   // inner component's computation as an uncaught exception as well as failing `render`.

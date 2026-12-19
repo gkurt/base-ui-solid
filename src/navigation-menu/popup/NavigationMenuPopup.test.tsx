@@ -1,8 +1,7 @@
 // Port of packages/react/src/navigation-menu/popup/NavigationMenuPopup.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes a signal. `describeConformance` is
-// ported as the 'conformance' block (element, ref, class, render function); its React element
-// `render` cases are dropped.
+// Solid: rewritten against `test-utils`; `setProps` becomes a signal. The direct 'conformance'
+// checks (element, ref, class, render function) stay alongside `describeConformance`.
 // The 'size transitions' block is `skipIf(isJSDOM)` upstream (it needs layout). It runs here with
 // stubs: the popup's `offsetWidth`/`offsetHeight` follow its open content (700x400 for 'wide',
 // 300x200 for 'narrow'), and `ResizeObserver` reports the popup's size when it starts observing.
@@ -13,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { NavigationMenu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 function TestSizedNavigationMenu(
   props: NavigationMenu.Root.Props & { keepMountedPortal?: boolean },
@@ -103,6 +103,19 @@ function stubPopupLayout() {
 }
 
 describe('<NavigationMenu.Popup />', () => {
+  describeConformance((props) => <NavigationMenu.Popup {...props} />, () => ({
+    refInstanceof: window.HTMLElement,
+    render(node) {
+      return render(() => (
+        <NavigationMenu.Root value="test">
+          <NavigationMenu.Portal>
+            <NavigationMenu.Positioner>{node()}</NavigationMenu.Positioner>
+          </NavigationMenu.Portal>
+        </NavigationMenu.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderPopup(props: NavigationMenu.Popup.Props) {
       return render(() => (

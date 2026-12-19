@@ -6,8 +6,8 @@
 // `vi.advanceTimersByTime` + `flush()`, `act(fn)` becomes `fn(); flush()`, and `setProps` /
 // `rerender` become signals. `user-event` advances the fake clock. `React.createRef` becomes a
 // `{ current }` object.
-// `describeConformance` is ported as the 'conformance' block (element, ref, class, render
-// function); its React element `render` cases are dropped.
+// The direct 'conformance' checks (element, ref, class, render function) stay alongside
+// `describeConformance`.
 // Dropped:
 // - `skipIf(isJSDOM)` cases that need a real browser pointer (`user.hover` that moves through
 //   real layout): 'blocks pointer events on sibling top-level triggers when opened through real
@@ -26,6 +26,7 @@ import { Popover } from '../../popover';
 import { PreviewCard } from '../../preview-card';
 import { PATIENT_CLICK_THRESHOLD } from '../../internals/constants';
 import { OPEN_DELAY } from '../utils/constants';
+import { describeConformance } from '../../../test/describeConformance';
 
 type FalsyNavigationMenuValue = 0 | '' | false;
 
@@ -289,6 +290,13 @@ function renderControlled(
 }
 
 describe('<NavigationMenu.Root />', () => {
+  describeConformance((props) => <NavigationMenu.Root {...props} />, () => ({
+    refInstanceof: window.HTMLElement,
+    render(node) {
+      return render(node);
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

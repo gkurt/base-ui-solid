@@ -2,15 +2,22 @@
 //
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`. Upstream's cases are
 // browser-only (`it.skipIf(isJSDOM)`) and use react-router. They run here in JSDOM with plain links
-// whose click handler records the navigation instead of a router. Dropped: the shared conformance
-// suite.
+// whose click handler records the navigation instead of a router.
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Menu.LinkItem />', () => {
+  describeConformance((props) => <Menu.LinkItem {...props} />, () => ({
+    refInstanceof: window.HTMLAnchorElement,
+    render: (node) => {
+      return render(() => <Menu.Root open>{node()}</Menu.Root>);
+    },
+  }));
+
   it('renders an anchor with the `menuitem` role', () => {
     render(() => (
       <Menu.Root open>
