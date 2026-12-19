@@ -1,11 +1,13 @@
 // Port of packages/react/src/menu/list/MenuList.test.tsx
 //
 // Solid: rewritten against `test-utils`; `setProps` becomes signals, `act(...)` becomes `flush()`
-// and `useRefWithInit` a plain value. Dropped: the shared conformance suite (`describeConformance`).
+// and `useRefWithInit` a plain value. `describeConformance` takes the minimal element as a
+// component and `render` an accessor.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
+import { describeConformance } from '../../../test/describeConformance';
 import { Menu } from '..';
 
 describe('<Menu.List />', () => {
@@ -420,6 +422,20 @@ describe('<Menu.List /> in a plain menu', () => {
       </Menu.Root>
     );
   }
+
+  describeConformance((props) => <Menu.List {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) =>
+      render(() => (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>{node()}</Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      )),
+  }));
 
   it('takes the menu role and label from the popup', async () => {
     const user = userEvent.setup();
