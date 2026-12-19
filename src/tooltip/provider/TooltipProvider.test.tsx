@@ -3,7 +3,6 @@
 // Solid: rewritten against `test-utils`; `advanceReactClock` becomes `vi.advanceTimersByTime` +
 // `flush()`, `setProps` / `rerender` become signals and `key`ed lists become `<For>`.
 // Dropped / changed:
-// - `beforeEach(resetBrowserPointer)`: a real-browser helper.
 // - 'waits for the opening delay after an Activity hides the provider during its timeout':
 //   `React.Activity` has no Solid counterpart.
 // - 'marks a tooltip opened from an adjacent one as instant until the group resets in Strict
@@ -13,7 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, For, Show } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, render, resetBrowserPointer, screen } from 'test-utils';
 import { Tooltip } from '..';
 import { OPEN_DELAY } from '../utils/constants';
 
@@ -35,6 +34,10 @@ const clock = {
 };
 
 describe('<Tooltip.Provider />', () => {
+  // These tests drive hover with synthetic events, so a real pointer left resting on a trigger by
+  // an earlier test would open a tooltip the fake clock never accounts for.
+  beforeEach(resetBrowserPointer);
+
   async function tick(ms: number) {
     vi.advanceTimersByTime(ms);
     flush();
