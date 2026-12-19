@@ -4,18 +4,15 @@
 // functions. Each case clears the document selection afterwards (a selection left by an earlier
 // case makes touch swipes yield to text selection). The 'touch starts outside the popup' case stamps
 // its touch events so its velocity doesn't depend on real timing.
-// Upstream `skipIf(isJSDOM)` cases that run here with stubbed overflow sizes: 'does not block
-// vertical scrolling in right/left drawers ...' and 'does not block horizontal scrolling in down/up
-// drawers ...'.
+// Upstream `skipIf(isJSDOM)` cases run here with layout stand-ins: stubbed overflow sizes ('does
+// not block vertical scrolling in right/left drawers ...', 'does not block horizontal scrolling in
+// down/up drawers ...', 'does not hijack cross-axis gestures from mixed-axis scroll containers',
+// the combobox listbox and the body scroll container), and an emulated browser hit test that
+// retargets shadow content to its host ('starts a swipe inside a shadow root using real hit
+// testing').
 // Changed: the four '... before descendant layout effects' / '... during layout teardown' cases
 // assert React's layout-vs-passive effect timing; they keep only their final-state assertions.
-// Dropped:
-// - `describeConformance` (React conformance suite).
-// - Browser-only (real hit testing or layout): 'starts a swipe inside a shadow root using real hit
-//   testing', 'starts a swipe away from the page scroll edge when the body is a scroll container',
-//   'does not hijack cross-axis gestures from mixed-axis scroll containers'.
-// - 'allows touch gestures on a portaled combobox popup without starting drawer swipe': Combobox is
-//   not ported (and the case is browser-only upstream).
+// Dropped: `describeConformance` (React conformance suite).
 // Skipped: 'falls back to the viewport when a touch event has no element target' (see the case).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -27,6 +24,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
 import { signal } from '../../base-utils/signal';
 import { Drawer } from '..';
+import { Combobox } from '../../combobox';
 import { Slider } from '../../slider';
 import { useDrawerProviderContext } from '../provider/DrawerProviderContext';
 import { useDrawerRootContext } from '../root/DrawerRootContext';
@@ -409,6 +407,71 @@ describe('<Drawer.Viewport />', () => {
       await flushMicrotasks();
 
       expect(backdrop).toHaveAttribute('data-swiping', '');
+    } finally {
+      document.elementFromPoint = originalDocumentElementFromPoint;
+      shadowRoot.elementFromPoint = originalShadowElementFromPoint;
+      host.remove();
+    }
+  });
+
+  it('starts a swipe inside a shadow root using real hit testing', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    const originalDocumentElementFromPoint = document.elementFromPoint;
+    const originalShadowElementFromPoint = shadowRoot.elementFromPoint;
+
+    try {
+      render(() => (
+        <Drawer.Root open swipeDirection="down">
+          <Drawer.Portal container={shadowRoot}>
+            <Drawer.Backdrop data-testid="backdrop" />
+            <Drawer.Viewport>
+              <Drawer.Popup
+                data-testid="popup"
+                style={{ position: 'fixed', top: '0px', left: '0px', width: '200px', height: '200px' }}
+              >
+                Content
+              </Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      ));
+
+      const popup = shadowRoot.querySelector<HTMLElement>('[data-testid="popup"]');
+      const backdrop = shadowRoot.querySelector<HTMLElement>('[data-testid="backdrop"]');
+      expect(popup).not.toBeNull();
+      expect(backdrop).not.toBeNull();
+      if (!popup || !backdrop) {
+        return;
+      }
+
+      // jsdom has no hit testing: emulate a browser's. The document hit test retargets the popup
+      // content to the shadow host, which fails the `contains()` check in the swipe `canStart`
+      // guard, so this only engages when the hit test runs against the shadow root.
+      popup.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
+      const hitTestPopup = (x: number, y: number) => {
+        const rect = popup.getBoundingClientRect();
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+      };
+      document.elementFromPoint = (x: number, y: number) =>
+        hitTestPopup(x, y) ? host : document.body;
+      shadowRoot.elementFromPoint = (x: number, y: number) => (hitTestPopup(x, y) ? popup : null);
+
+      fireEvent.touchStart(popup, {
+        touches: [createTouch(popup, { clientX: 100, clientY: 100 })],
+      });
+
+      fireEvent.touchMove(popup, {
+        touches: [createTouch(popup, { clientX: 100, clientY: 125 })],
+      });
+
+      await waitFor(() => {
+        expect(backdrop).toHaveAttribute('data-swiping', '');
+      });
+
+      fireEvent.touchEnd(popup, {
+        changedTouches: [createTouch(popup, { clientX: 100, clientY: 125 })],
+      });
     } finally {
       document.elementFromPoint = originalDocumentElementFromPoint;
       shadowRoot.elementFromPoint = originalShadowElementFromPoint;
@@ -1199,6 +1262,97 @@ describe('<Drawer.Viewport />', () => {
     }
   });
 
+  it('allows touch gestures on a portaled combobox popup without starting drawer swipe', async () => {
+    const handleOpenChange = vi.fn();
+    render(() => (
+      <Drawer.Root open onOpenChange={handleOpenChange}>
+        <Drawer.Portal>
+          <Drawer.Backdrop data-testid="backdrop" />
+          <Drawer.Viewport>
+            <Drawer.Popup>
+              <Drawer.Content>
+                <Combobox.Root
+                  defaultOpen
+                  items={[
+                    'Apple',
+                    'Banana',
+                    'Cherry',
+                    'Date',
+                    'Elderberry',
+                    'Fig',
+                    'Grape',
+                    'Honeydew',
+                    'Kiwi',
+                    'Lime',
+                  ]}
+                >
+                  <Combobox.Input />
+                  <Combobox.Portal>
+                    <Combobox.Positioner>
+                      <Combobox.Popup>
+                        <Combobox.List style={{ 'max-height': '40px', overflow: 'auto' }}>
+                          {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+                        </Combobox.List>
+                      </Combobox.Popup>
+                    </Combobox.Positioner>
+                  </Combobox.Portal>
+                </Combobox.Root>
+              </Drawer.Content>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
+
+    const listbox = await screen.findByRole('listbox');
+    const backdrop = screen.getByTestId('backdrop');
+    // Solid: jsdom has no layout; stub the overflow the 40px max height produces in a browser.
+    stubOverflow(listbox, 'vertical');
+    listbox.getBoundingClientRect = () => new DOMRect(0, 100, 200, 40);
+    expect(listbox.scrollHeight).toBeGreaterThan(listbox.clientHeight);
+
+    const originalElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = () => listbox;
+
+    try {
+      const rect = listbox.getBoundingClientRect();
+
+      await user.pointer([
+        {
+          target: listbox,
+          coords: {
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height - 8,
+          },
+          keys: '[TouchA>]',
+        },
+        {
+          target: listbox,
+          coords: {
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2,
+          },
+          pointerName: 'TouchA',
+        },
+        {
+          target: listbox,
+          coords: {
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + 8,
+          },
+          pointerName: 'TouchA',
+        },
+        { keys: '[/TouchA]' },
+      ]);
+
+      expect(backdrop).not.toHaveAttribute('data-swiping');
+      expect(handleOpenChange).not.toHaveBeenCalled();
+      expect(listbox).toBeVisible();
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
+    }
+  });
+
   it('still allows touch swipes from elements with legacy data-swipe-ignore', async () => {
     const handleOpenChange = vi.fn();
 
@@ -1792,6 +1946,97 @@ describe('<Drawer.Viewport />', () => {
       expect(backdrop).toHaveAttribute('data-swiping');
     } finally {
       document.elementFromPoint = originalElementFromPoint;
+    }
+  });
+
+  it('starts a swipe away from the page scroll edge when the body is a scroll container', async () => {
+    const html = document.documentElement;
+    const { body } = document;
+    const previousHtmlStyle = html.style.cssText;
+    const previousBodyStyle = body.style.cssText;
+    // A common reset that turns `body` into a real scroll container instead of letting its
+    // overflow propagate to the viewport.
+    html.style.cssText = 'height: 100%; overflow-y: auto';
+    body.style.cssText = 'height: 100%; overflow-y: auto';
+    // Solid: jsdom has no layout; stub what the 5000px spacer gives the body in a browser.
+    Object.defineProperties(body, {
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 800 },
+    });
+    const originalElementFromPoint = document.elementFromPoint;
+
+    try {
+      render(() => (
+        <>
+          <div style={{ height: '5000px' }} />
+          <Drawer.Root open modal={false} swipeDirection="down" snapPoints={[300, 100]}>
+            <Drawer.Portal>
+              <Drawer.Backdrop data-testid="backdrop" />
+              <Drawer.Viewport
+                style={{ position: 'fixed', inset: '0px', 'pointer-events': 'none' }}
+                ref={(element: HTMLDivElement) => setHeight(element, 800)}
+              >
+                <Drawer.Popup
+                  data-testid="popup"
+                  style={{
+                    position: 'absolute',
+                    left: '0px',
+                    right: '0px',
+                    bottom: '0px',
+                    height: '300px',
+                    'pointer-events': 'auto',
+                    transform:
+                      'translateY(calc(var(--drawer-snap-point-offset) + var(--drawer-swipe-movement-y)))',
+                  }}
+                  ref={(element: HTMLDivElement) => setHeight(element, 300)}
+                >
+                  <div data-testid="drag" style={{ height: '100px' }}>
+                    Drag
+                  </div>
+                </Drawer.Popup>
+              </Drawer.Viewport>
+            </Drawer.Portal>
+          </Drawer.Root>
+        </>
+      ));
+
+      const popup = screen.getByTestId('popup');
+      const drag = screen.getByTestId('drag');
+      const backdrop = screen.getByTestId('backdrop');
+      drag.getBoundingClientRect = () => new DOMRect(0, 500, 320, 100);
+      document.elementFromPoint = () => drag;
+
+      await waitFor(() => {
+        expect(popup.style.getPropertyValue('--drawer-snap-point-offset')).toBe('0px');
+      });
+
+      // The old code refused swipes away from the page scroll edge, so being at the top
+      // with a scrollable body is the precondition that made the up-swipe fail.
+      expect(body.scrollTop).toBe(0);
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+
+      const rect = drag.getBoundingClientRect();
+      const clientX = rect.left + 20;
+      const clientY = rect.top + 80;
+
+      fireEvent.touchStart(drag, { touches: [createTouch(drag, { clientX, clientY })] });
+      fireEvent.touchMove(drag, {
+        touches: [createTouch(drag, { clientX, clientY: clientY - 30 })],
+      });
+
+      await waitFor(() => {
+        expect(backdrop).toHaveAttribute('data-swiping', '');
+      });
+
+      fireEvent.touchEnd(drag, {
+        changedTouches: [createTouch(drag, { clientX, clientY: clientY - 30 })],
+      });
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
+      html.style.cssText = previousHtmlStyle;
+      body.style.cssText = previousBodyStyle;
+      delete (body as unknown as { scrollHeight?: number }).scrollHeight;
+      delete (body as unknown as { clientHeight?: number }).clientHeight;
     }
   });
 
@@ -3279,6 +3524,61 @@ describe('<Drawer.Viewport />', () => {
       await flushMicrotasks();
 
       expect(backdrop).toHaveAttribute('data-swiping', '');
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
+    }
+  });
+
+  it('does not hijack cross-axis gestures from mixed-axis scroll containers', async () => {
+    render(() => (
+      <Drawer.Root open swipeDirection="down">
+        <Drawer.Portal>
+          <Drawer.Backdrop data-testid="backdrop" />
+          <Drawer.Viewport>
+            <Drawer.Popup>
+              <div data-testid="scroll" style={{ overflow: 'auto', width: '40px', height: '40px' }}>
+                <div style={{ width: '120px', height: '120px' }}>Scrollable content</div>
+              </div>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
+
+    const scroll = screen.getByTestId('scroll');
+    const backdrop = screen.getByTestId('backdrop');
+    Object.defineProperty(scroll, 'scrollHeight', { value: 120, configurable: true });
+    Object.defineProperty(scroll, 'clientHeight', { value: 40, configurable: true });
+    Object.defineProperty(scroll, 'scrollWidth', { value: 120, configurable: true });
+    Object.defineProperty(scroll, 'clientWidth', { value: 40, configurable: true });
+    scroll.scrollTop = 0;
+    scroll.scrollLeft = 40;
+
+    const originalElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = () => scroll;
+
+    try {
+      fireEvent.touchStart(scroll, {
+        touches: [
+          createTouch(scroll, {
+            clientX: 40,
+            clientY: 0,
+          }),
+        ],
+      });
+
+      fireEvent.touchMove(scroll, {
+        touches: [
+          createTouch(scroll, {
+            clientX: 10,
+            clientY: 20,
+          }),
+        ],
+      });
+
+      await flushMicrotasks();
+
+      expect(backdrop).not.toHaveAttribute('data-swiping');
     } finally {
       document.elementFromPoint = originalElementFromPoint;
     }
