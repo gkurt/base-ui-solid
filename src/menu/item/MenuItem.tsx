@@ -1,11 +1,12 @@
 // Port of packages/react/src/menu/item/MenuItem.tsx
 //
 // Solid: props are read lazily and the state is a getter object. `ref` stays in the element props
-// (see PORTING.md). The filter implementation is not ported, so `useMenuFilterItem` always reports
-// a visible item without a ref of its own.
-import { omit } from 'solid-js';
+// (see PORTING.md). A filtered-out item renders nothing through a
+// `<Show>` over `useMenuFilterItem`'s `visible` accessor.
+import { omit, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useMenuFilterItem } from '../filter-root/MenuFilterContext';
+import { mergeProps } from '../../merge-props';
 import { useRegularMenuItem } from './useMenuItem';
 import { useRenderElement } from '../../internals/useRenderElement';
 import type { BaseUIComponentProps, NonNativeButtonProps } from '../../internals/types';
@@ -66,11 +67,13 @@ function MenuItemPlain(componentProps: MenuItem.Props): JSX.Element {
 export function MenuItem(props: MenuItem.Props): JSX.Element {
   const filterItem = useMenuFilterItem(props);
 
-  if (!filterItem.visible) {
-    return null;
-  }
+  // Solid: the filter's ref goes in the last layer; a JSX `ref` after a spread loses to the
+  // spread's own `ref`.
+  const itemProps = mergeProps<MenuItem.Props>(props, { ref: filterItem.ref ?? undefined });
 
-  return <MenuItemPlain {...props} />;
+  const element = () => <MenuItemPlain {...itemProps} />;
+
+  return filterItem.filtered ? <Show when={filterItem.visible()}>{element()}</Show> : element();
 }
 
 export interface MenuItemState {

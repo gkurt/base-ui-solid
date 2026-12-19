@@ -1,5 +1,4 @@
 // Port of packages/react/src/menu/index.parts.ts
-// The filtering parts (`FilterProvider`, `Input`, `List`, `Clear`, `Empty`) are not ported yet.
 export { MenuArrow as Arrow } from './arrow/MenuArrow';
 export { MenuBackdrop as Backdrop } from './backdrop/MenuBackdrop';
 export { MenuCheckboxItem as CheckboxItem } from './checkbox-item/MenuCheckboxItem';
@@ -23,5 +22,9 @@ export { MenuSubmenuTrigger as SubmenuTrigger } from './submenu-trigger/MenuSubm
 export { MenuHandle as Handle, createMenuHandle as createHandle } from './store/MenuHandle';
 
 // Filtering. The provider is the only part that bundles the filter implementation.
-// Not ported yet: FilterProvider, Input, List, Clear, Empty.
+export { MenuFilterProvider as FilterProvider } from './filter-provider/MenuFilterProvider';
+export { MenuInput as Input } from './input/MenuInput';
+export { MenuList as List } from './list/MenuList';
+export { MenuClear as Clear } from './clear/MenuClear';
+export { MenuEmpty as Empty } from './empty/MenuEmpty';
 export { getFilter as useFilter } from '../internals/filter';

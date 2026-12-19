@@ -230,7 +230,7 @@ export function MenuPopupPlain(componentProps: MenuPopupPlainProps): JSX.Element
             event.stopPropagation();
           }
         },
-        onFocus: handleFocus,
+        onFocusIn: handleFocus,
       },
       createLiveProps(() => getDisabledMountTransitionStyles(transitionStatus())),
       elementProps,

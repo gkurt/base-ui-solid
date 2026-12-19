@@ -1,13 +1,14 @@
 // Port of packages/react/src/menu/checkbox-item/MenuCheckboxItem.tsx
 //
 // Solid: props are read lazily; the state is a getter object, which is also the context value.
-// `ref` stays in the element props (see PORTING.md). The filter implementation is not ported, so
-// `useMenuFilterItem` always reports a visible item without a ref of its own.
-import { omit } from 'solid-js';
+// `ref` stays in the element props (see PORTING.md). A filtered-out item renders nothing
+// through a `<Show>` over `useMenuFilterItem`'s `visible` accessor.
+import { omit, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../../base-utils/useControlled';
 import { NOOP } from '../../base-utils/empty';
 import { useMenuFilterItem } from '../filter-root/MenuFilterContext';
+import { mergeProps } from '../../merge-props';
 import { MenuCheckboxItemContext } from './MenuCheckboxItemContext';
 import { useRegularMenuItem } from '../item/useMenuItem';
 import { useRenderElement } from '../../internals/useRenderElement';
@@ -123,17 +124,21 @@ export function MenuCheckboxItem(props: MenuCheckboxItem.Props): JSX.Element {
     }
   }
 
-  if (!filterItem.visible) {
-    return null;
-  }
+  // Solid: the filter's ref goes in the last layer; a JSX `ref` after a spread loses to the
+  // spread's own `ref`.
+  const itemProps = mergeProps<MenuCheckboxItem.Props>(plainProps, {
+    get checked() {
+      return checked();
+    },
+    onCheckedChange: handleCheckedChange,
+    ref: filterItem.ref ?? undefined,
+  });
 
-  return (
-    <MenuCheckboxItemPlain
-      {...plainProps}
-      checked={checked()}
-      onCheckedChange={handleCheckedChange}
-    />
+  const element = () => (
+    <MenuCheckboxItemPlain {...itemProps} />
   );
+
+  return filterItem.filtered ? <Show when={filterItem.visible()}>{element()}</Show> : element();
 }
 
 export interface MenuCheckboxItemState {

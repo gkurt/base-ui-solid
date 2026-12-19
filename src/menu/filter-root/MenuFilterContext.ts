@@ -1,34 +1,43 @@
 // Port of packages/react/src/menu/filter-root/MenuFilterContext.ts
 //
 // Solid:
-// - The filter implementation (`MenuFilterPopup`, `MenuFilterList`, `MenuFilterGroup`, the item
-//   hooks) is not ported yet, so nothing provides `MenuFilterImplContext` and every part takes its
-//   plain path. Its component types are restated as components (upstream: `typeof X`).
 // - Contexts are read once, at setup, so the parts pick their implementation once, as upstream
 //   notes they may ("the result is fixed for a mounted part").
-// - `useMenuFilterItem` returns the merged ref; the plain path's ref is the forwarded one.
-import { createContext, useContext } from 'solid-js';
+// - `visible` is an accessor; the parts render their element in a `<Show>` over it.
+// - The component's own `ref` stays in its props (see PORTING.md): `useMenuFilterItem` merges it
+//   (read once, as upstream's forwarded ref) with the filter's ref.
+import { createContext, untrack, useContext, type Accessor } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import type { JSX } from '@solidjs/web';
 import { MenuRootContext } from '../root/MenuRootContext';
 import type { HTMLProps } from '../../internals/types';
 import type { MenuParent } from '../root/MenuRoot';
 import type { MenuStore } from '../store/MenuStore';
-
-type Ref<T> = ((instance: T) => void) | { current: T | null } | null | undefined;
+import type { MenuFilterPopup } from './MenuFilterPopup';
+import type { MenuFilterGroup, MenuFilterRadioGroup } from './MenuFilterGroup';
+import type { MenuFilterList } from './MenuFilterList';
 
 export interface MenuFilterItemParams {
   label?: string | undefined;
+  /** Solid: the part's own `ref` (upstream: the forwarded ref). */
+  ref?: unknown;
   children?: JSX.Element;
   render?: unknown;
 }
 
 export interface MenuFilterItemResult {
   /** Whether the item matches the query. A hidden item renders nothing. */
-  visible: boolean;
+  visible: Accessor<boolean>;
   /** Registers the element with the filter. */
-  ref: Ref<HTMLElement> | null;
+  ref: ((element: HTMLElement) => void) | null;
   /** Props the filter needs on the element, merged under the consumer's. */
   props?: HTMLProps | undefined;
+  /**
+   * Solid-only: whether a filter registers the item. A plain item renders its element directly
+   * rather than in a `<Show>`, so errors from its setup (such as a missing root) are thrown by the
+   * render that mounts it.
+   */
+  filtered?: boolean | undefined;
 }
 
 /**
@@ -38,10 +47,10 @@ export interface MenuFilterItemResult {
  * injected hook, so a menu that never renders them doesn't bundle a second implementation.
  */
 export interface MenuFilterImpl {
-  Popup: (props: any) => JSX.Element;
-  List: (props: any) => JSX.Element;
-  Group: (props: any) => JSX.Element;
-  RadioGroup: (props: any) => JSX.Element;
+  Popup: typeof MenuFilterPopup;
+  List: typeof MenuFilterList;
+  Group: typeof MenuFilterGroup;
+  RadioGroup: typeof MenuFilterRadioGroup;
   /** Registers an item with the filter and reports whether it matches the query. */
   useItem: (params: MenuFilterItemParams) => MenuFilterItemResult;
   /** Like `useItem` for a submenu trigger, which is an item of the parent list. */
@@ -102,7 +111,7 @@ export function useMenuFilterPart(part: string) {
   }
 }
 
-const UNFILTERED: MenuFilterItemResult = { visible: true, ref: null };
+const UNFILTERED: MenuFilterItemResult = { visible: () => true, ref: null };
 
 function useUnfilteredItem(): MenuFilterItemResult {
   return UNFILTERED;
@@ -111,9 +120,6 @@ function useUnfilteredItem(): MenuFilterItemResult {
 /**
  * Registers an item part with the filter of the menu it belongs to. A plain menu's items are
  * always visible.
- *
- * Solid: the component's own `ref` stays in its props (see PORTING.md), so this takes no forwarded
- * ref and returns the filter's ref alone, for the part to add to its refs.
  */
 export function useMenuFilterItem(
   props: MenuFilterItemParams,
@@ -135,5 +141,10 @@ export function useMenuFilterItem(
     },
   });
 
-  return { visible: item.visible, ref: item.ref, props: item.props };
+  const ref = useMergedRefs<HTMLElement>(
+    untrack(() => props.ref) as Parameters<typeof useMergedRefs<HTMLElement>>[0],
+    item.ref,
+  );
+
+  return { visible: item.visible, ref, props: item.props, filtered: item !== UNFILTERED };
 }
