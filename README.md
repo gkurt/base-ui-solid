@@ -6,7 +6,11 @@ The code mirrors upstream file by file: the same modules, part names, props, `da
 ```sh
 pnpm install
 pnpm dev        # playground at http://localhost:5199
-pnpm test       # vitest + jsdom
+pnpm test               # unit suite in Chromium (vitest browser mode), as upstream
+pnpm test:jsdom         # unit suite in jsdom; test:firefox / test:webkit also exist
+pnpm test:e2e           # Playwright e2e fixtures (test/e2e)
+pnpm test:regressions   # screenshots of the playground demos (test/regressions)
+pnpm test:screen-reader # VoiceOver/NVDA specs; needs `pnpm test:screen-reader:setup` first
 pnpm typecheck
 ```
 
@@ -26,7 +30,7 @@ Ported from Base UI at `37df60d` (2026-12-18). Each file starts with `// Port of
 | Layout | Accordion, Tabs, Progress, Meter, Avatar, Toolbar, ScrollArea, NavigationMenu, Menubar |
 | Overlays | Dialog, AlertDialog, Drawer, Popover, PreviewCard, Tooltip, Toast, Menu, ContextMenu, Select (handles, detached triggers, payloads, viewports, safe polygon, filtering via `filter-dropdown`), Listbox (`ListboxPreview`), Combobox, Autocomplete |
 
-Every component in upstream's `packages/react/src` is ported. Not ported anywhere: SSR/hydration (and React-only helpers such as `PrehydrationScript`). Each test file's header lists the upstream cases it dropped and why; upstream's shared suites (`describeConformance`, popup, dismiss, focus, list, portal, positioner, viewport, detached-trigger, filterable-popup, hidden-input and dialog-key suites) are ported to `test/` and run from every upstream call site.
+Every component in upstream's `packages/react/src` is ported. Not ported anywhere: SSR/hydration (and React-only helpers such as `PrehydrationScript`). Tests follow upstream's files case for case, including its `skipIf(isJSDOM)` browser-only and `skipIf(!isJSDOM)` jsdom-only gates, and run in both jsdom and Chromium. Each test file's header lists the upstream cases it dropped and why (React-only behaviour: StrictMode, render counts, SSR/hydration, `React.Activity`, React 17 branches); upstream's shared suites (`describeConformance`, popup, dismiss, focus, list, portal, positioner, viewport, detached-trigger, filterable-popup, hidden-input and dialog-key suites) are ported to `test/` and run from every upstream call site.
 
 ## Layout
 
@@ -54,16 +58,18 @@ Same as upstream's `packages/`:
 Each is commented where it shows, and skipped tests say why in the test file:
 
 - `useDismiss` and `useHoverPopupInteraction` take a fixed store; `NavigationMenu.List` re-creates them per store in a memo (`useClick`, `useFocus`, `useTriggerFocusGuards` and `useHoverTriggerInteraction` accept a store accessor).
-- `useDismiss` treats presses in popup-tree descendants as inside (standing in for React's portal event propagation), but not other portaled content: a press on a nested Dialog's backdrop closes an enclosing Popover (1 Popover test).
 - Which detached trigger claims an already-open popup follows effect order, not tree order.
 - Select: a close that lands in the same settle as the mount leaves no hidden listbox (upstream keeps it through return focus), and one SelectItem close case without `Select.Popup` is not traced yet (2 tests).
+- Tooltip: a pending rest timer from a nested trigger re-announces an already open outer tooltip (1 test; not traced yet).
+- A Combobox Input/Trigger is still disabled when a parent's effect runs in the same flush (1 test).
 - Listbox: reordering items around the focused one blurs it, since Solid's keyed `For` moves both nodes of a swap (1 test).
 - Text controls that mirror a value (NumberField.Input, OTPField.Input, Combobox and filter inputs) write the DOM value themselves, since Solid has no controlled inputs.
 - Toast `title`/`description` should be strings or other primitives: a DOM node moves into the hidden alert region the viewport renders for high-priority toasts.
-- Solid's delegated events don't reach an element inside a `<Portal>` that is the top-level content of another `<Portal>` (1 portal-suite case per exhaustive run), and a portal `render` that drops `children` drops the popup (FloatingPortal renders the popup as the portal element's child).
-- A popup part's `render` is read once at setup, so replacing the portal element's `render` doesn't remount the content (portal suite).
-- `autoFocus` inside a Dialog popup isn't focused by default: React focuses it during commit, before the focus manager runs; Solid has no commit-phase autofocus (2 focus-suite cases).
-- A menu item whose text changes while it is filtered out keeps the text it last rendered until it shows again (3 filter cases).
+- Solid's delegated events don't reach a portal element that a portal part's `render` returns inside its own `<Portal>` (1 portal-suite case per exhaustive run), and a portal container that an exit animation removes resolves before it is removed, since Solid refs attach during creation (1 case).
+- A `render` function can't expose a React element's props, so upstream cases that read an `id` or `aria-*` off the rendered React element are dropped (listed in each file's header).
+- `vite.config.ts` defines `process.env.NODE_ENV` at build time, so upstream's production-mode cases that flip it at runtime are skipped (4 `formatErrorMessage` cases, 1 NavigationMenu context case).
+- Native focus/blur events aren't cancelable, so a handler's `preventDefault()` leaves `defaultPrevented` false where React's synthetic events set it (2 NumberField and 2 OTPField cases).
+- Solid delegates events through `composedPath()`, so a touch whose path is only `window` never reaches the handler (1 Drawer case); a component body runs once, so cases that swap refs or parents on re-render don't apply (3 cases).
 
 Solid dev diagnostics the playground can still show, from upstream's two-pass layout-effect patterns that React tolerates:
 

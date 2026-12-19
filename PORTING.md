@@ -141,17 +141,14 @@ Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupS
 - Use `<For keyed>` in tests where upstream relies on React `key` for stable identity.
 
 - React's synthetic `preventDefault` on focus/blur has no native equivalent (native focus events can't be cancelled); tests that rely on it are dropped.
-- Upstream `skipIf(isJSDOM)` layout tests usually run here with stubbed `getBoundingClientRect` (and a minimal `Touch` polyfill for touch tests).
 - In test components strip `ref` with `omit`, not destructuring (STRICT_READ_UNTRACKED). Pass `which` explicitly in key events that rely on it.
 - `test/setup.ts` mirrors upstream's `setupVitest`: animations disabled, log-once and animation-frame state reset after each test, and rAF replaced by `setTimeout` (with real ids, so `cancelAnimationFrame` works).
 - A component that throws when its root context is missing is tested inside an `<Errored>` boundary; without one the error also escapes the inner component's computation as an uncaught exception.
 - Native `mouseenter`/`mouseleave` don't bubble, and React's `onPointerLeave` comes from `pointerout`: fire them on the element that has the handler.
-- jsdom touch tests can use plain touch-point objects with `fireEvent.touchStart/Move`; scroll-container gating runs with stubbed scroll and client sizes.
 - jsdom rejects `new PointerEvent(type, { view: window })` under vitest; tests whose code dispatches one replace `window.PointerEvent` with a subclass that drops `view`.
 - Moving a focused node in a keyed `<For>` blurs it, and Solid's swap moves both nodes, so upstream tests that reorder around the focused item can differ.
 - Tests run with `TZ=UTC` (`vite.config.ts`), as upstream's do.
 - `describeConformance(Part, () => options)` (`test/describeConformance.tsx`): pass a component that spreads its props onto the part and render `{node()}` in the `render` option; use `skip: [...]` with a comment for cases a part can't pass.
-- Upstream browser-only (`skipIf(isJSDOM)`) suites often run under jsdom: user-event for Tab and focus flows, a mocked `platform` for WebKit/VoiceOver/`env.jsdom`, `test/simulateCssTransitions` for code that waits on `getAnimations()`, and emulated scroll geometry (whole-pixel client/scroll sizes, scroll position clamped to the unrounded range). jsdom lacks `Element#scrollTo` and `isContentEditable`.
 
 ## useRenderElement
 
@@ -165,3 +162,8 @@ Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupS
 ## Not ported (React-only)
 
 `reactVersion`, `safeReact`, `fastHooks`, `getReactElementRef`, `useForcedRerendering`, `useOnMount` (use `onSettled`), `useIsoLayoutEffect` (use `createEffect`), `useStableCallback`, `useValueAsRef`, `useRefWithInit`, `useOnFirstRender`, `hydration`, `useIsHydrating`, `PrehydrationScript`, `StoreInspector` (dev tool).
+- Tests keep upstream's gates: `skipIf(isJSDOM)` cases run in Chromium (`pnpm test`), `skipIf(!isJSDOM)` cases in jsdom (`pnpm test:jsdom`). Don't rewrite a browser-only case against jsdom stubs; stub only what upstream stubs. Never let a case navigate the Chromium test page (links and form submits are jsdom-only upstream or `preventDefault`ed).
+- Touch tests build real `Touch` objects (`new Touch({ identifier, target, clientX, clientY })`); Chromium rejects plain objects in `TouchEventInit`. `test/setup.ts` polyfills `Touch` in jsdom, as upstream's `setupVitest` does.
+- Upstream's `await render(...)` resolves after mount effects; ours returns synchronously. When a case acts right after mounting an open popup, `await waitSingleFrame()` first so its initial-focus frame has run.
+- A signal write in an animation-frame callback lands before the browser styles that frame; see `requestAfterFrame` in `useTransitionStatus.ts`.
+- Importing `vitest/browser` loads its matcher types, whose `toHaveTextContent` lacks `RegExp`; `test/vitest-matchers.d.ts` restores jest-dom's signature.
