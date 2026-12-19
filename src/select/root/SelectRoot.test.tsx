@@ -7,8 +7,7 @@
 //   `renderToString` / hydration).
 // - 'clears scroll arrow visibility when manually unmounted (strict: %s)' runs for `strict: false`
 //   only: StrictMode is React-only.
-// Skipped (see the SKIP comments): 'finishes closing when a layout effect closes it on mount',
-// 'scrolls the first selected item into view on open'.
+// Skipped (see the SKIP comment): 'finishes closing when a layout effect closes it on mount'.
 // Adapted: `setProps` becomes signals read through getters, `act(fn)` becomes `fn(); flush()`,
 // `useIsoLayoutEffect` becomes `onSettled` / `createEffect`, `React.startTransition(set)` becomes
 // a microtask-deferred write (Solid has no transitions of that kind), `key`ed `.map` lists become
@@ -7088,11 +7087,7 @@ describe('<Select.Root />', () => {
       expect(screen.getByRole('option', { name: 'plum' })).not.toHaveAttribute('data-highlighted');
     });
 
-    // SKIP(shared layer): `utils/popups/interactions/useListNavigation.ts` replaces upstream's
-    // `item.scrollIntoView()` with `scrollIntoViewWithinPopup` (a deliberate deviation that the
-    // shared `test/popupListConformanceTests` stubbed layout relies on), so the spy never fires.
-    // The selected item is still scrolled into view.
-    it.skip(
+    it.skipIf(isJSDOM)(
       'scrolls the first selected item into view on open',
       async ({ onTestFinished }) => {
         const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
