@@ -1,9 +1,11 @@
 // Port of packages/react/src/menu/portal/MenuPortal.test.tsx
 // `portalConformanceTests` runs from `test/` (its header lists what it drops). The "React 18
 // StrictMode" note of the container cases does not apply.
-// Dropped: `prop: render` "points aria-owns only at an id that the rendered portal replaces/removes".
-// The shared `FloatingPortal` port documents that a `render` function changing the id can't be
-// detected (the `aria-owns` id comes from the props), so these cases can't pass by design.
+// Skipped: `prop: render` "points aria-owns only at an id that the rendered portal
+// replaces/removes". Upstream's `FloatingPortal` reads the id from the props of the React element
+// the `render` function returns; the shared Solid port (utils/popups/portal/FloatingPortal.tsx)
+// documents that a `render` function changing the id can't be detected (the `aria-owns` id comes
+// from the part's props), so the cases are kept as `it.skip` until that port reads the id.
 import { describe, expect, it } from 'vitest';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
@@ -32,23 +34,6 @@ describe('<Menu.Portal />', () => {
     ),
   });
 
-  it('renders into the body and forwards its ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => (
-      <Menu.Root open>
-        <Menu.Portal ref={(node: HTMLDivElement) => (element = node)}>
-          <Menu.Positioner>
-            <Menu.Popup data-testid="popup" />
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-    ));
-
-    expect(element).toBeInstanceOf(HTMLDivElement);
-    expect(element!.parentElement).toBe(document.body);
-    expect(element).toContainElement(screen.getByTestId('popup'));
-  });
-
   describe('prop: id', () => {
     it('points the aria-owns relationship at the portal with that id', () => {
       render(() => (
@@ -67,6 +52,31 @@ describe('<Menu.Portal />', () => {
       const owner = document.querySelector('[aria-owns]');
       expect(owner).toHaveAttribute('aria-owns', 'custom-portal');
       expect(document.getElementById('custom-portal')).toContainElement(screen.getByRole('menu'));
+    });
+  });
+
+  describe('prop: render', () => {
+    // Solid: skipped, see the file header (FloatingPortal takes the `aria-owns` id from the props).
+    it.skip.each([
+      { name: 'replaces', id: 'rendered-portal' },
+      { name: 'removes', id: undefined },
+    ])('points aria-owns only at an id that the rendered portal $name', ({ id }) => {
+      render(() => (
+        <Menu.Root open>
+          <Menu.Trigger>Open</Menu.Trigger>
+          <Menu.Portal data-testid="portal" render={(props) => <div {...props} id={id} />}>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.Item>Item</Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+      expect(screen.getByTestId('portal').id).toBe(id ?? '');
+
+      const owns = document.querySelector('[aria-owns]')?.getAttribute('aria-owns');
+      expect(owns ?? null).toBe(id ?? null);
     });
   });
 

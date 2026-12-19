@@ -1,8 +1,9 @@
 // Port of packages/react/src/menu/trigger/MenuTrigger.test.tsx
 //
 // Solid: rewritten against `test-utils`. `act(...)` becomes `flush()`; the `clock` cases use vi fake
-// timers. Dropped: the browser-only cases (`skipIf(isJSDOM)`: native Shift+Tab out of the
-// trigger, the mouseup within the trigger's bounds but outside its DOM).
+// timers. Cases gated `skipIf(isJSDOM)` upstream keep the gate and run in a real browser
+// (`VITEST_ENV=chromium`).
+// Not ported: MenuTrigger.react17.test.tsx (React 17 `useId` fallback and SSR hydration; React-only).
 // `render={<X />}` element render props become `render={(props) => <X {...props} />}`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -15,6 +16,7 @@ import { Toggle } from '../../toggle';
 import { ToggleGroup } from '../../toggle-group';
 import { Toolbar } from '../../toolbar';
 import { PATIENT_CLICK_THRESHOLD } from '../../internals/constants';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 
 async function settle() {
@@ -107,6 +109,49 @@ describe('<Menu.Trigger />', () => {
     });
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(ref).toBe(trigger);
+  });
+
+  describe.skipIf(isJSDOM)('tabbing backward from the open trigger', () => {
+    it.each([true, false])('focuses the preceding element when modal=%s', async (modal) => {
+      const { userEvent: nativeUser } = await import('vitest/browser');
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      render(() => (
+        <div>
+          <button>Before</button>
+          <Menu.Root modal={modal}>
+            <Menu.Trigger>Toggle</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <Menu.Item>Item</Menu.Item>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </div>
+      ));
+
+      const trigger = screen.getByRole('button', { name: 'Toggle' });
+      await nativeUser.click(trigger);
+      await waitFor(() => {
+        expect(screen.getByRole('menu')).toHaveFocus();
+      });
+
+      // Menu normally closes on Shift+Tab from its content. Focus the trigger while it stays open.
+      trigger.focus();
+      flush();
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+      await nativeUser.tab({ shift: true });
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Before' })).toHaveFocus();
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBe(null);
+      });
+    });
   });
 
   describe('prop: disabled', () => {
@@ -490,6 +535,43 @@ describe('<Menu.Trigger />', () => {
       expect(screen.getByText('Content')).not.toBe(null);
     });
   });
+
+  it.skipIf(isJSDOM)(
+    'keeps a hover-opened menu open when mouseup lands outside the trigger DOM but within its bounds',
+    async () => {
+      const user = userEvent.setup();
+      render(() => (
+        <Menu.Root>
+          <Menu.Trigger
+            openOnHover
+            delay={0}
+            style={{ width: '120px', height: '40px', display: 'block' }}
+          >
+            Open
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup />
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+
+      const trigger = screen.getByRole('button', { name: 'Open' });
+      await user.hover(trigger);
+      flush();
+      expect(screen.queryByRole('menu')).not.toBe(null);
+
+      const rect = trigger.getBoundingClientRect();
+      fireEvent.mouseUp(document.body, {
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+      });
+      flush();
+
+      expect(screen.queryByRole('menu')).not.toBe(null);
+    },
+  );
 
   // A portal container inside the toolbar puts the menu in the toolbar's DOM.
   it.each([

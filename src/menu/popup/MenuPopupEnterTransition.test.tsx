@@ -1,10 +1,6 @@
 // Port of packages/react/src/menu/popup/MenuPopupEnterTransition.test.tsx
-// Solid: upstream runs this suite in a real browser only (`describe.skipIf(isJSDOM)`); here it runs
-// under jsdom, where animation frames are timeouts (test/setup.ts) and `user-event` dispatches the
-// events. `act` becomes `flush`; `setProps` becomes a signal; `{showPopup && ...}` becomes
-// `<Show>`. In 'clears the inherited instant type when a controlled close interrupts the entry'
-// jsdom runs no CSS transition, so the close cannot interrupt a running one: the case still pins
-// that reopening carries no `data-instant`.
+// Solid: `act` becomes `flush`; `setProps` becomes a signal; `{showPopup && ...}` becomes `<Show>`.
+// Gated `skipIf(isJSDOM)` like upstream: it runs in a real browser (`VITEST_ENV=chromium`).
 import { expect, afterEach, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import userEvent from '@testing-library/user-event';
@@ -12,6 +8,7 @@ import { flush, render, screen, waitFor } from 'test-utils';
 import { AnimationFrame } from '../../base-utils/useAnimationFrame';
 import { Timeout } from '../../base-utils/useTimeout';
 import { Menu } from '..';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 const activeTrackers: Array<{ stop(): void }> = [];
 const activeTimeouts: Timeout[] = [];
@@ -76,7 +73,7 @@ const user = {
   },
 };
 
-describe('Menu enter transition', () => {
+describe.skipIf(isJSDOM)('Menu enter transition', () => {
   afterEach(() => {
     activeTrackers.splice(0).forEach((tracker) => tracker.stop());
     activeTimeouts.splice(0).forEach((timeout) => timeout.clear());

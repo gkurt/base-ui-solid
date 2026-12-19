@@ -1,16 +1,14 @@
 // Port of packages/react/src/menu/popup/MenuPopupTransitionState.test.tsx
-// Solid: upstream runs this suite in a real browser only (`describe.skipIf(isJSDOM)`). Here it runs
-// under jsdom with the CSS transition simulated by `test/simulateCssTransitions` (opacity toggled
-// by `[data-enter]`, as upstream's stylesheet does); `user-event` dispatches the events.
-// `useIsoLayoutEffect` becomes a two-phase `createEffect`; `React.useState` becomes a signal and
-// `React.useRef` a `{ current }` object; `forwardRef` becomes a `ref` prop.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Solid: `useIsoLayoutEffect` becomes a two-phase `createEffect`; `React.useState` becomes a signal
+// and `React.useRef` a `{ current }` object; `forwardRef` becomes a `ref` prop. Gated
+// `skipIf(isJSDOM)` like upstream: it runs in a real browser (`VITEST_ENV=chromium`).
+import { describe, expect, it, vi } from 'vitest';
 import { createEffect, createSignal, omit } from 'solid-js';
 import userEvent from '@testing-library/user-event';
 import { flush, render, screen, waitFor } from 'test-utils';
-import { simulateCssTransitions } from '../../../test/simulateCssTransitions';
 import { Menu } from '..';
 import type { HTMLProps } from '../../internals/types';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 type PopupState = Pick<Menu.Popup.State, 'open' | 'transitionStatus'>;
 
@@ -32,20 +30,7 @@ function TrackedPopup(
   return <div {...elementProps} data-enter={enter() || undefined} />;
 }
 
-describe('Menu popup transition state', () => {
-  let restoreTransitions: () => void;
-
-  beforeEach(() => {
-    restoreTransitions = simulateCssTransitions({
-      selector: '.transition-state-popup',
-      computeStyle: (element) => (element.hasAttribute('data-enter') ? '1' : '0'),
-    });
-  });
-
-  afterEach(() => {
-    restoreTransitions();
-  });
-
+describe.skipIf(isJSDOM)('Menu popup transition state', () => {
   it.each(
     [
       { controlled: false, keepMounted: false, defaultOpen: false },
@@ -86,6 +71,10 @@ describe('Menu popup transition state', () => {
             }}
             data-testid="container"
           >
+            <style>{`
+                .transition-state-popup { opacity: 0; transition: opacity 10s linear; }
+                .transition-state-popup[data-enter] { opacity: 1; }
+              `}</style>
             <Menu.Root
               open={controlled ? open() : undefined}
               defaultOpen={defaultOpen}

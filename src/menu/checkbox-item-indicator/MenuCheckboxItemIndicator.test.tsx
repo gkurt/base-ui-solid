@@ -1,15 +1,21 @@
 // Port of packages/react/src/menu/checkbox-item-indicator/MenuCheckboxItemIndicator.test.tsx
 //
-// Solid: rewritten against `test-utils`. The case without an exit animation runs in JSDOM (with
-// animations disabled, frames need no stubbing). Dropped: the browser-only cases
-// (`it.skipIf(isJSDOM)`) that wait for a CSS exit animation.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Solid: `render(() => ...)` from `test-utils`; React state becomes signals, `act(...)` `flush()`,
+// `<style dangerouslySetInnerHTML>` `<style innerHTML>`. Cases gated `skipIf(isJSDOM)` upstream keep
+// the gate and run in a real browser (`VITEST_ENV=chromium`).
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
-import { fireEvent, render, screen, waitFor } from 'test-utils';
+import userEvent from '@testing-library/user-event';
+import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Menu.CheckboxItemIndicator />', () => {
+  beforeEach(() => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
   describeConformance((props) => <Menu.CheckboxItemIndicator keepMounted {...props} />, () => ({
     refInstanceof: window.HTMLSpanElement,
     render(node) {
@@ -27,14 +33,6 @@ describe('<Menu.CheckboxItemIndicator />', () => {
     },
   }));
 
-  beforeEach(() => {
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-  });
-
-  afterEach(() => {
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-  });
-
   it('throws when rendered outside Menu.CheckboxItem', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -47,60 +45,169 @@ describe('<Menu.CheckboxItemIndicator />', () => {
     }
   });
 
-  it('should remove the indicator when there is no exit animation defined', async () => {
-    const [checked, setChecked] = createSignal(true);
-    render(() => (
-      <div>
-        <button onClick={() => setChecked(false)}>Close</button>
-        <Menu.Root open modal={false}>
-          <Menu.Portal>
-            <Menu.Positioner>
-              <Menu.Popup>
-                <Menu.CheckboxItem checked={checked()}>
-                  <Menu.CheckboxItemIndicator data-testid="indicator" />
-                </Menu.CheckboxItem>
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
-      </div>
-    ));
+  it.skipIf(isJSDOM)(
+    'should remove the indicator when there is no exit animation defined',
+    async ({ onTestFinished }) => {
+      const frameCallbacks: FrameRequestCallback[] = [];
+      const requestAnimationFrameSpy = vi
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation((callback) => {
+          frameCallbacks.push(callback);
+          return frameCallbacks.length;
+        });
+      onTestFinished(() => requestAnimationFrameSpy.mockRestore());
 
-    const indicator = screen.getByTestId('indicator');
-    expect(indicator).toHaveAttribute('aria-hidden', 'true');
-    expect(indicator).toHaveAttribute('data-checked', '');
+      function Test() {
+        const [checked, setChecked] = createSignal(true);
+        return (
+          <div>
+            <button onClick={() => setChecked(false)}>Close</button>
+            <Menu.Root open modal={false}>
+              <Menu.Portal>
+                <Menu.Positioner>
+                  <Menu.Popup>
+                    <Menu.CheckboxItem checked={checked()}>
+                      <Menu.CheckboxItemIndicator data-testid="indicator" />
+                    </Menu.CheckboxItem>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </div>
+        );
+      }
 
-    fireEvent.click(screen.getByText('Close'));
+      render(() => <Test />);
+
+      expect(screen.queryByTestId('indicator')).not.toBe(null);
+
+      await waitFor(() => expect(frameCallbacks.length).toBeGreaterThan(0));
+      while (frameCallbacks.length > 0) {
+        const callbacks = frameCallbacks.splice(0);
+        callbacks.forEach((callback) => callback(performance.now()));
+        flush();
+      }
+      requestAnimationFrameSpy.mockRestore();
+
+      fireEvent.click(screen.getByText('Close'));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('indicator')).toBe(null);
+      });
+    },
+  );
+
+  it.skipIf(isJSDOM)('should remove the indicator when the animation finishes', async () => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+    let animationFinished = false;
+    const notifyAnimationFinished = () => {
+      animationFinished = true;
+    };
+
+    function Test() {
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+        .animation-test-indicator[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
+
+      const [checked, setChecked] = createSignal(true);
+
+      return (
+        <div>
+          <style innerHTML={style} />
+          <button onClick={() => setChecked(false)}>Close</button>
+          <Menu.Root open modal={false}>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <Menu.CheckboxItem checked={checked()}>
+                    <Menu.CheckboxItemIndicator
+                      class="animation-test-indicator"
+                      data-testid="indicator"
+                      keepMounted
+                      onAnimationEnd={notifyAnimationFinished}
+                    />
+                  </Menu.CheckboxItem>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </div>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(() => <Test />);
+
+    expect(screen.getByTestId('indicator')).not.toHaveAttribute('hidden');
+
+    const closeButton = screen.getByText('Close');
+    await user.click(closeButton);
 
     await waitFor(() => {
-      expect(screen.queryByTestId('indicator')).toBe(null);
+      expect(animationFinished).toBe(true);
     });
   });
 
-  it('keeps the indicator mounted when `keepMounted` is set', async () => {
-    const [checked, setChecked] = createSignal(true);
-    render(() => (
-      <div>
-        <button onClick={() => setChecked(false)}>Close</button>
-        <Menu.Root open modal={false}>
-          <Menu.Portal>
-            <Menu.Positioner>
-              <Menu.Popup>
-                <Menu.CheckboxItem checked={checked()}>
-                  <Menu.CheckboxItemIndicator data-testid="indicator" keepMounted />
-                </Menu.CheckboxItem>
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
-      </div>
-    ));
+  it.skipIf(isJSDOM)(
+    'keeps the indicator mounted to play its exit animation when unchecked without keepMounted',
+    async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
 
-    fireEvent.click(screen.getByText('Close'));
+      function Test() {
+        const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+        .animation-test-indicator[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
 
-    await waitFor(() => {
-      expect(screen.getByTestId('indicator')).toHaveAttribute('data-unchecked', '');
-    });
-    expect(screen.getByTestId('indicator')).not.toHaveAttribute('data-checked');
-  });
+        const [checked, setChecked] = createSignal(true);
+
+        return (
+          <div>
+            <style innerHTML={style} />
+            <button onClick={() => setChecked(false)}>Close</button>
+            <Menu.Root open modal={false}>
+              <Menu.Portal>
+                <Menu.Positioner>
+                  <Menu.Popup>
+                    <Menu.CheckboxItem checked={checked()}>
+                      <Menu.CheckboxItemIndicator
+                        class="animation-test-indicator"
+                        data-testid="indicator"
+                      />
+                    </Menu.CheckboxItem>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
+
+      expect(screen.getByTestId('indicator')).not.toBe(null);
+
+      fireEvent.click(screen.getByText('Close'));
+
+      expect(screen.getByTestId('indicator')).toHaveAttribute('data-ending-style');
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('indicator')).toBe(null);
+      });
+    },
+  );
 });

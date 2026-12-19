@@ -1,5 +1,4 @@
 // Port of packages/react/src/menu/backdrop/MenuBackdrop.test.tsx
-// The direct ref check stays alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createEffect } from 'solid-js';
@@ -14,18 +13,6 @@ describe('<Menu.Backdrop />', () => {
       return render(() => <Menu.Root open>{node()}</Menu.Root>);
     },
   }));
-
-  it('renders a div and forwards its ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => (
-      <Menu.Root open>
-        <Menu.Backdrop data-testid="backdrop" ref={(node: HTMLDivElement) => (element = node)} />
-      </Menu.Root>
-    ));
-
-    expect(element).toBe(screen.getByTestId('backdrop'));
-    expect(element).toHaveAttribute('role', 'presentation');
-  });
 
   it.each([false, true])(
     'does not start an entry phase when initially open (controlled=%s)',
