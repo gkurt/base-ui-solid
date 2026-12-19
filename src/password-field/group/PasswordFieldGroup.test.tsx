@@ -1,6 +1,5 @@
 // Port of packages/react/src/password-field/group/PasswordFieldGroup.test.tsx
 // Solid: `act` becomes a direct call followed by `flush()`.
-// A few direct checks stay alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import { flush, render, screen } from 'test-utils';
 import { PasswordFieldPreview as PasswordField } from '..';
@@ -14,19 +13,6 @@ describe('<PasswordField.Group />', () => {
       return render(() => <PasswordField.Root>{node()}</PasswordField.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <PasswordField.Root>
-          <PasswordField.Group data-testid="group" ref={(el: HTMLElement) => (element = el)} />
-        </PasswordField.Root>
-      ));
-      expect(screen.getByTestId('group').tagName).toBe('DIV');
-      expect(element).toBe(screen.getByTestId('group'));
-    });
-  });
 
   it('reflects the revealed state through data-revealed and render callbacks', () => {
     render(() => (
