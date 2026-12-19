@@ -1,0 +1,46 @@
+// Port of packages/react/src/select/group/SelectGroup.test.tsx
+// Dropped: `describeConformance` (React conformance suite).
+import { beforeEach, describe, expect, it } from 'vitest';
+import { render, screen } from 'test-utils';
+import { Select } from '..';
+
+describe('<Select.Group />', () => {
+  beforeEach(() => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
+  it('should render group with label', () => {
+    render(() => (
+      <Select.Root open>
+        <Select.Positioner>
+          <Select.Group>
+            <Select.GroupLabel>Fruits</Select.GroupLabel>
+            <Select.Item value="apple">Apple</Select.Item>
+            <Select.Item value="banana">Banana</Select.Item>
+          </Select.Group>
+        </Select.Positioner>
+      </Select.Root>
+    ));
+
+    expect(screen.getByRole('group')).toHaveAttribute('aria-labelledby');
+    expect(screen.getByText('Fruits')).toBeVisible();
+  });
+
+  it('should associate label with group', () => {
+    render(() => (
+      <Select.Root open>
+        <Select.Positioner>
+          <Select.Group>
+            <Select.GroupLabel>Vegetables</Select.GroupLabel>
+            <Select.Item value="carrot">Carrot</Select.Item>
+            <Select.Item value="lettuce">Lettuce</Select.Item>
+          </Select.Group>
+        </Select.Positioner>
+      </Select.Root>
+    ));
+
+    const Group = screen.getByRole('group');
+    const label = screen.getByText('Vegetables');
+    expect(Group).toHaveAttribute('aria-labelledby', label.id);
+  });
+});
