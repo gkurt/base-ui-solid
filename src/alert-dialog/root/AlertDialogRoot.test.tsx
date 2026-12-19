@@ -10,6 +10,7 @@ import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { flush, render, screen, within } from 'test-utils';
 import { signal } from '../../base-utils/signal';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { AlertDialog } from '..';
 import { useDialogRootContext } from '../../dialog/root/DialogRootContext';
 import { dialogRootSharedTests } from '../../../test/dialogRootSharedTests';
@@ -63,6 +64,18 @@ describe('<AlertDialog.Root />', () => {
   });
 
   dialogRootSharedTests({ parts: AlertDialog, popupRole: 'alertdialog' });
+
+  detachedTriggersConformanceTests({
+    createHandle: AlertDialog.createHandle,
+    Root: AlertDialog.Root,
+    Trigger: AlertDialog.Trigger,
+    Portal: AlertDialog.Portal,
+    Popup: AlertDialog.Popup,
+    Close: AlertDialog.Close,
+    openInteractions: ['click'],
+    ariaExpanded: true,
+    throwOnMissingTrigger: false,
+  });
 
   it('ARIA attributes', () => {
     render(() => (
@@ -306,8 +319,7 @@ describe('<AlertDialog.Root />', () => {
     });
   });
 
-  // Upstream skips this in jsdom; it only checks the internal backdrop, which jsdom renders too.
-  describe('modality', () => {
+  describe.skipIf(isJSDOM)('modality', () => {
     it('makes other interactive elements on the page inert when a modal dialog is open', () => {
       render(() => (
         <AlertDialog.Root defaultOpen>
@@ -322,18 +334,6 @@ describe('<AlertDialog.Root />', () => {
 
       expect(screen.getByRole('presentation', { hidden: true })).not.toBe(null);
     });
-  });
-
-  detachedTriggersConformanceTests({
-    createHandle: AlertDialog.createHandle,
-    Root: AlertDialog.Root,
-    Trigger: AlertDialog.Trigger,
-    Portal: AlertDialog.Portal,
-    Popup: AlertDialog.Popup,
-    Close: AlertDialog.Close,
-    openInteractions: ['click'],
-    ariaExpanded: true,
-    throwOnMissingTrigger: false,
   });
 });
 
