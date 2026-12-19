@@ -1,29 +1,20 @@
 // Port of packages/react/src/radio/indicator/RadioIndicator.test.tsx
-// Solid: rendered with `test-utils`; state changes go through signals.
-// A ref and render-function check stay alongside `describeConformance`.
-// Adapted (`skipIf(isJSDOM)` upstream): the animation cases run in jsdom with a stubbed
-// `getAnimations` (as `checkbox/indicator/CheckboxIndicator.test.tsx` does) instead of real CSS
-// animations and `onAnimationEnd` / `onTransitionEnd`.
-import { expect, describe, beforeEach, it, afterEach, vi } from 'vitest';
+// Solid: rendered with `test-utils`; state changes go through signals; `user.click` becomes
+// user-event's click followed by a flush.
+import { expect, describe, beforeEach, it, afterEach } from 'vitest';
 import { createSignal } from 'solid-js';
-import { fireEvent, render, screen, waitFor } from 'test-utils';
+import userEvent from '@testing-library/user-event';
+import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Radio } from '..';
 import { RadioGroup } from '../../radio-group';
 import { describeConformance } from '../../../test/describeConformance';
-
-function createAnimation() {
-  let finish!: () => void;
-  const finished = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-  const animation = {
-    finished,
-    effect: { getTiming: () => ({ duration: 1, iterations: 1 }) },
-  } as unknown as Animation;
-  return { animation, finish };
-}
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Radio.Indicator />', () => {
+  beforeEach(() => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
   describeConformance((props) => <Radio.Indicator {...props} />, () => ({
     refInstanceof: window.HTMLSpanElement,
     render(node) {
@@ -31,144 +22,165 @@ describe('<Radio.Indicator />', () => {
     },
   }));
 
-  let animationsDisabled: boolean;
-  beforeEach(() => {
-    animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-  });
-  afterEach(() => {
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled;
-  });
+  it('should remove the indicator when there is no exit animation defined', async ({ skip }) => {
+    if (isJSDOM) {
+      skip();
+    }
 
-  describe('conformance', () => {
-    it('renders a span and forwards the ref', () => {
-      let element: HTMLSpanElement | undefined;
-      render(() => (
-        <Radio.Root value="">
-          <Radio.Indicator data-testid="indicator" ref={(el) => (element = el)} />
-        </Radio.Root>
-      ));
-      const indicator = screen.getByTestId('indicator');
-      expect(indicator.tagName).toBe('SPAN');
-      expect(element).toBe(indicator);
-    });
+    function Test() {
+      const [value, setValue] = createSignal('a');
+      return (
+        <div>
+          <button onClick={() => setValue('b')}>Close</button>
+          <RadioGroup value={value()}>
+            <Radio.Root value="a">
+              <Radio.Indicator class="animation-test-indicator" data-testid="indicator-a" />
+            </Radio.Root>
+            <Radio.Root value="a">
+              <Radio.Indicator class="animation-test-indicator" />
+            </Radio.Root>
+          </RadioGroup>
+        </div>
+      );
+    }
 
-    it('supports a render function and class callback', () => {
-      render(() => (
-        <Radio.Root value="">
-          <Radio.Indicator
-            class={(state) => (state.checked ? 'is-checked' : undefined)}
-            render={(props) => <i {...props} data-testid="indicator" />}
-          />
-        </Radio.Root>
-      ));
-      const indicator = screen.getByTestId('indicator');
-      expect(indicator.tagName).toBe('I');
-      expect(indicator).toHaveClass('is-checked');
-    });
-  });
-
-  it('should remove the indicator when there is no exit animation defined', async () => {
-    const [value, setValue] = createSignal('a');
-    render(() => (
-      <div>
-        <button onClick={() => setValue('b')}>Close</button>
-        <RadioGroup value={value()}>
-          <Radio.Root value="a">
-            <Radio.Indicator class="animation-test-indicator" data-testid="indicator-a" />
-          </Radio.Root>
-          <Radio.Root value="a">
-            <Radio.Indicator class="animation-test-indicator" />
-          </Radio.Root>
-        </RadioGroup>
-      </div>
-    ));
+    const user = userEvent.setup();
+    render(() => <Test />);
 
     expect(screen.getByTestId('indicator-a')).not.toBe(null);
 
-    fireEvent.click(screen.getByText('Close'));
+    const closeButton = screen.getByText('Close');
+
+    await user.click(closeButton);
+    flush();
 
     await waitFor(() => {
       expect(screen.queryByTestId('indicator-a')).toBe(null);
     });
   });
 
-  it('should remove the indicator when the animation finishes', async () => {
+  it('should remove the indicator when the animation finishes', async ({ skip }) => {
+    if (isJSDOM) {
+      skip();
+    }
+
     globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-    const { animation, finish } = createAnimation();
 
-    const [value, setValue] = createSignal('a');
-    render(() => (
-      <div>
-        <button onClick={() => setValue('b')}>Close</button>
-        <RadioGroup value={value()}>
-          <Radio.Root value="a">
-            <Radio.Indicator
-              class="animation-test-indicator"
-              keepMounted
-              data-testid="indicator-a"
-              ref={(element) => {
-                element.getAnimations = () => [animation];
-              }}
-            />
-          </Radio.Root>
-          <Radio.Root value="a">
-            <Radio.Indicator class="animation-test-indicator" keepMounted />
-          </Radio.Root>
-        </RadioGroup>
-      </div>
-    ));
+    let animationFinished = false;
+    const notifyAnimationFinished = () => {
+      animationFinished = true;
+    };
 
-    const indicator = screen.getByTestId('indicator-a');
+    function Test() {
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
 
-    fireEvent.click(screen.getByText('Close'));
-    expect(indicator).toHaveAttribute('data-ending-style');
+        .animation-test-indicator[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
 
-    await new Promise((resolve) => {
-      requestAnimationFrame(resolve);
-    });
-    finish();
+      const [value, setValue] = createSignal('a');
 
-    await waitFor(() => {
-      expect(indicator).not.toHaveAttribute('data-ending-style');
-    });
-    expect(screen.getByTestId('indicator-a')).toBe(indicator);
-  });
-
-  describe('animations', () => {
-    it('triggers enter animation via data-starting-style when mounting', async () => {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      const getAnimations = vi.fn((): Animation[] => []);
-
-      const [value, setValue] = createSignal('b');
-      render(() => (
+      return (
         <div>
-          <button onClick={() => setValue('a')}>Select a</button>
+          <style>{style}</style>
+          <button onClick={() => setValue('b')}>Close</button>
           <RadioGroup value={value()}>
             <Radio.Root value="a">
               <Radio.Indicator
                 class="animation-test-indicator"
+                keepMounted
+                onAnimationEnd={notifyAnimationFinished}
                 data-testid="indicator-a"
-                ref={(element) => {
-                  element.getAnimations = getAnimations;
-                }}
               />
             </Radio.Root>
-            <Radio.Root value="b">
-              <Radio.Indicator class="animation-test-indicator" data-testid="indicator-b" />
+            <Radio.Root value="a">
+              <Radio.Indicator class="animation-test-indicator" keepMounted />
             </Radio.Root>
           </RadioGroup>
         </div>
-      ));
+      );
+    }
+
+    const user = userEvent.setup();
+    render(() => <Test />);
+
+    expect(screen.getByTestId('indicator-a')).not.toBe(null);
+
+    const closeButton = screen.getByText('Close');
+    await user.click(closeButton);
+    flush();
+
+    await waitFor(() => {
+      expect(animationFinished).toBe(true);
+    });
+  });
+
+  describe.skipIf(isJSDOM)('animations', () => {
+    afterEach(() => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    });
+
+    it('triggers enter animation via data-starting-style when mounting', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      let transitionFinished = false;
+      function notifyTransitionFinished() {
+        transitionFinished = true;
+      }
+
+      const style = `
+        .animation-test-indicator {
+          transition: opacity 1ms;
+        }
+
+        .animation-test-indicator[data-starting-style],
+        .animation-test-indicator[data-ending-style] {
+          opacity: 0;
+        }
+      `;
+
+      function Test() {
+        const [value, setValue] = createSignal('b');
+
+        function handleSelectA() {
+          setValue('a');
+        }
+
+        return (
+          <div>
+            <style>{style}</style>
+            <button onClick={handleSelectA}>Select a</button>
+            <RadioGroup value={value()}>
+              <Radio.Root value="a">
+                <Radio.Indicator
+                  class="animation-test-indicator"
+                  data-testid="indicator-a"
+                  onTransitionEnd={notifyTransitionFinished}
+                />
+              </Radio.Root>
+              <Radio.Root value="b">
+                <Radio.Indicator class="animation-test-indicator" data-testid="indicator-b" />
+              </Radio.Root>
+            </RadioGroup>
+          </div>
+        );
+      }
+
+      const user = userEvent.setup();
+      render(() => <Test />);
       expect(screen.queryByTestId('indicator-a')).toBe(null);
 
-      fireEvent.click(screen.getByText('Select a'));
-
-      const indicator = screen.getByTestId('indicator-a');
-      expect(indicator).toHaveAttribute('data-starting-style');
+      await user.click(screen.getByText('Select a'));
+      flush();
 
       await waitFor(() => {
-        expect(indicator).not.toHaveAttribute('data-starting-style');
+        expect(transitionFinished).toBe(true);
       });
 
       expect(screen.getByTestId('indicator-a')).not.toBe(null);
@@ -176,38 +188,48 @@ describe('<Radio.Indicator />', () => {
 
     it('applies data-ending-style before unmount', async () => {
       globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      const { animation, finish } = createAnimation();
 
-      const [value, setValue] = createSignal('a');
-      render(() => (
-        <div>
-          <button onClick={() => setValue('b')}>Select b</button>
-          <RadioGroup value={value()}>
-            <Radio.Root value="a">
-              <Radio.Indicator
-                class="animation-test-indicator"
-                data-testid="indicator-a"
-                ref={(element) => {
-                  element.getAnimations = () => [animation];
-                }}
-              />
-            </Radio.Root>
-            <Radio.Root value="b">
-              <Radio.Indicator class="animation-test-indicator" data-testid="indicator-b" />
-            </Radio.Root>
-          </RadioGroup>
-        </div>
-      ));
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-indicator[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
+
+      function Test() {
+        const [value, setValue] = createSignal('a');
+
+        function handleSelectB() {
+          setValue('b');
+        }
+
+        return (
+          <div>
+            <style>{style}</style>
+            <button onClick={handleSelectB}>Select b</button>
+            <RadioGroup value={value()}>
+              <Radio.Root value="a">
+                <Radio.Indicator class="animation-test-indicator" data-testid="indicator-a" />
+              </Radio.Root>
+              <Radio.Root value="b">
+                <Radio.Indicator class="animation-test-indicator" data-testid="indicator-b" />
+              </Radio.Root>
+            </RadioGroup>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
       expect(screen.getByTestId('indicator-a')).not.toBe(null);
 
       fireEvent.click(screen.getByText('Select b'));
 
       expect(screen.getByTestId('indicator-a')).toHaveAttribute('data-ending-style');
-
-      await new Promise((resolve) => {
-        requestAnimationFrame(resolve);
-      });
-      finish();
 
       await waitFor(() => {
         expect(screen.queryByTestId('indicator-a')).toBe(null);

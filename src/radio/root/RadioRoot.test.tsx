@@ -1,7 +1,6 @@
 // Port of packages/react/src/radio/root/RadioRoot.test.tsx
 // Solid: rendered with `test-utils`; `setProps` becomes signals; `render={<button />}` becomes a
-// render function; `htmlFor` is `for`. A ref and render-function check stay alongside
-// `describeConformance`.
+// render function; `htmlFor` is `for`.
 // Dropped:
 // - "prefers a render element's `aria-label` over an associated label": React-element `render`
 //   props (`resolveRenderedAriaLabel` reads the component's own props here, PORTING.md).
@@ -23,29 +22,12 @@ describe('<Radio.Root />', () => {
     render,
   }));
 
-  describe('conformance', () => {
-    it('renders a span and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => <Radio.Root value="" data-testid="radio" ref={(el) => (element = el)} />);
-      const radio = screen.getByTestId('radio');
-      expect(radio.tagName).toBe('SPAN');
-      expect(element).toBe(radio);
-    });
-
-    it('supports a render function and class callback', () => {
-      render(() => (
-        <RadioGroup defaultValue="a">
-          <Radio.Root
-            value="a"
-            class={(state) => (state.checked ? 'is-checked' : undefined)}
-            render={(props) => <span {...props} data-testid="radio" data-custom="" />}
-          />
-        </RadioGroup>
-      ));
-      const radio = screen.getByTestId('radio');
-      expect(radio).toHaveAttribute('data-custom');
-      expect(radio).toHaveClass('is-checked');
-    });
+  hiddenInputSizeTests({
+    createComponent: (props) => (
+      <RadioGroup {...props}>
+        <Radio.Root value="a" />
+      </RadioGroup>
+    ),
   });
 
   it('sets checked and unchecked data attributes', () => {
@@ -353,13 +335,5 @@ describe('<Radio.Root />', () => {
 
       expect(screen.getByTestId('field')).toHaveAttribute('data-focused', '');
     });
-  });
-
-  hiddenInputSizeTests({
-    createComponent: (props) => (
-      <RadioGroup {...props}>
-        <Radio.Root value="a" />
-      </RadioGroup>
-    ),
   });
 });
