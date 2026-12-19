@@ -91,7 +91,7 @@ const renderProps: Array<{
     skip: {
       'dispatches a bubbling event from the popup to the portal element once':
         "Solid's delegated events don't reach an element in a `<Portal>` that is the top-level " +
-        "content of another `<Portal>` (its host is the outer portal's mount).",
+        "content of another `<Portal>`.",
     },
   },
   {
@@ -99,16 +99,6 @@ const renderProps: Array<{
     render: (props) => <div {...omit(props, 'children')}>{ownChild()}</div>,
     hasOwnChild: true,
     nested: false,
-    skip: Object.fromEntries(
-      [
-        'renders the popup after the own children of the portal element',
-        'dispatches a bubbling event from the popup to the portal element once',
-      ].map((title) => [
-        title,
-        'FloatingPortal renders the popup as a child of the portal element (see its header), so a ' +
-          '`render` that drops `children` drops the popup (upstream portals it into the node).',
-      ]),
-    ),
   },
 ];
 
@@ -455,9 +445,7 @@ export function portalConformanceTests(config: PortalConformanceTestsConfig) {
             expect(handleClick).toHaveBeenCalledTimes(1);
           });
 
-          // SKIP: `useRenderElement` reads `render` once at setup (see its header), so a new
-          // `render` doesn't replace the portal element.
-          it.skip('mounts the popup content in the document when the portal element is replaced', async () => {
+          itRender('mounts the popup content in the document when the portal element is replaced', async () => {
             const mounts: boolean[] = [];
 
             function Child() {
