@@ -1,5 +1,4 @@
 // Port of packages/react/src/toolbar/group/ToolbarGroup.test.tsx
-// A small ref/class/render check stays alongside `describeConformance`.
 import { expect, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Toolbar } from '..';
@@ -34,19 +33,6 @@ describe('<Toolbar.Group />', () => {
       ));
     },
   }));
-
-  it('renders a div with the ref, class and render tag', () => {
-    let ref: HTMLElement | undefined;
-    render(() => (
-      <Toolbar.Root>
-        <Toolbar.Group ref={(el) => (ref = el)} class="group" render="section" />
-      </Toolbar.Root>
-    ));
-    const group = screen.getByRole('group');
-    expect(group.tagName).toBe('SECTION');
-    expect(group).toHaveClass('group');
-    expect(ref).toBe(group);
-  });
 
   describe('ARIA attributes', () => {
     it('renders a group', () => {

@@ -2,7 +2,7 @@
 // Solid: rendered with `test-utils`; `user` is `setupUser()` from `../testUtils` (user-event with
 // a flush after each action). React-element `render` props become render functions that spread
 // the part's props onto the rendered component (`render={<Switch.Root />}` becomes
-// `render={(props) => <Switch.Root {...props} />}`); the render element's `onClickCapture`
+// `render={(props: Record<string, any>) => <Switch.Root {...props} />}`); the render element's `onClickCapture`
 // becomes a native capture listener. `toErrorDev` becomes a console.error spy.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
@@ -223,7 +223,7 @@ describe('<Toolbar.Button />', () => {
 
         render(() => (
           <Toolbar.Root>
-            <Toolbar.Button data-testid="button" render={(props) => <Switch.Root {...props} />} />
+            <Toolbar.Button data-testid="button" render={(props: Record<string, any>) => <Switch.Root {...props} />} />
           </Toolbar.Root>
         ));
 
@@ -252,7 +252,7 @@ describe('<Toolbar.Button />', () => {
           <Toolbar.Root>
             <Toolbar.Button
               onClick={handleClick}
-              render={(props) => (
+              render={(props: Record<string, any>) => (
                 <Switch.Root
                   {...props}
                   defaultChecked={false}
@@ -308,7 +308,7 @@ describe('<Toolbar.Button />', () => {
             <Toolbar.Button
               disabled
               onClick={handleClick}
-              render={(props) => <Switch.Root {...props} onCheckedChange={handleCheckedChange} />}
+              render={(props: Record<string, any>) => <Switch.Root {...props} onCheckedChange={handleCheckedChange} />}
             />
           </Toolbar.Root>
         ));
@@ -353,7 +353,7 @@ describe('<Toolbar.Button />', () => {
             <Menu.Root>
               <Toolbar.Button
                 data-testid="button"
-                render={(props) => <Menu.Trigger {...props}>Toggle</Menu.Trigger>}
+                render={(props: Record<string, any>) => <Menu.Trigger {...props}>Toggle</Menu.Trigger>}
               />
               <Menu.Portal>
                 <Menu.Positioner>
@@ -381,7 +381,7 @@ describe('<Toolbar.Button />', () => {
               <Toolbar.Button
                 data-testid="button"
                 onClick={handleClick}
-                render={(props) => <Menu.Trigger {...props}>Toggle</Menu.Trigger>}
+                render={(props: Record<string, any>) => <Menu.Trigger {...props}>Toggle</Menu.Trigger>}
               />
               <Menu.Portal>
                 <Menu.Positioner>
@@ -450,7 +450,7 @@ describe('<Toolbar.Button />', () => {
                 data-testid="button"
                 disabled
                 onClick={handleClick}
-                render={(props) => <Menu.Trigger {...props}>Toggle</Menu.Trigger>}
+                render={(props: Record<string, any>) => <Menu.Trigger {...props}>Toggle</Menu.Trigger>}
               />
               <Menu.Portal>
                 <Menu.Positioner>
@@ -493,7 +493,7 @@ describe('<Toolbar.Button />', () => {
             <Select.Root defaultValue="a">
               <Toolbar.Button
                 data-testid="button"
-                render={(props) => <Select.Trigger {...props} />}
+                render={(props: Record<string, any>) => <Select.Trigger {...props} />}
               />
               <Select.Portal>
                 <Select.Positioner>
@@ -520,7 +520,7 @@ describe('<Toolbar.Button />', () => {
             <Select.Root defaultValue="a" onValueChange={handleValueChange}>
               <Toolbar.Button
                 data-testid="button"
-                render={(props) => <Select.Trigger {...props} />}
+                render={(props: Record<string, any>) => <Select.Trigger {...props} />}
               />
               <Select.Portal>
                 <Select.Positioner>
@@ -580,7 +580,7 @@ describe('<Toolbar.Button />', () => {
             <Select.Root defaultValue="a" onValueChange={onValueChange} onOpenChange={onOpenChange}>
               <Toolbar.Button
                 disabled
-                render={(props) => <Select.Trigger {...props} nativeButton={false} />}
+                render={(props: Record<string, any>) => <Select.Trigger {...props} nativeButton={false} />}
               />
               <Select.Portal>
                 <Select.Positioner>
@@ -634,7 +634,7 @@ describe('<Toolbar.Button />', () => {
           <Toolbar.Root>
             <Dialog.Root modal={false}>
               <Toolbar.Button
-                render={(props) => <Dialog.Trigger {...props} data-testid="trigger" />}
+                render={(props: Record<string, any>) => <Dialog.Trigger {...props} data-testid="trigger" />}
               />
               <Dialog.Portal>
                 <Dialog.Backdrop />
@@ -655,7 +655,7 @@ describe('<Toolbar.Button />', () => {
         render(() => (
           <Toolbar.Root>
             <Dialog.Root modal={false} onOpenChange={onOpenChange}>
-              <Toolbar.Button render={(props) => <Dialog.Trigger {...props} />} />
+              <Toolbar.Button render={(props: Record<string, any>) => <Dialog.Trigger {...props} />} />
               <Dialog.Portal>
                 <Dialog.Backdrop />
                 <Dialog.Popup>
@@ -694,7 +694,7 @@ describe('<Toolbar.Button />', () => {
         render(() => (
           <Toolbar.Root>
             <Dialog.Root modal={false} onOpenChange={onOpenChange}>
-              <Toolbar.Button disabled render={(props) => <Dialog.Trigger {...props} />} />
+              <Toolbar.Button disabled render={(props: Record<string, any>) => <Dialog.Trigger {...props} />} />
               <Dialog.Portal>
                 <Dialog.Backdrop />
                 <Dialog.Popup>
@@ -728,7 +728,7 @@ describe('<Toolbar.Button />', () => {
         render(() => (
           <Toolbar.Root>
             <Dialog.Root modal={false}>
-              <Toolbar.Button render={(props) => <Dialog.Trigger {...props} />}>
+              <Toolbar.Button render={(props: Record<string, any>) => <Dialog.Trigger {...props} />}>
                 dialog
               </Toolbar.Button>
               <Dialog.Portal>
@@ -766,7 +766,7 @@ describe('<Toolbar.Button />', () => {
         render(() => (
           <Toolbar.Root>
             <AlertDialog.Root onOpenChange={onOpenChange}>
-              <Toolbar.Button render={(props) => <AlertDialog.Trigger {...props} />} />
+              <Toolbar.Button render={(props: Record<string, any>) => <AlertDialog.Trigger {...props} />} />
               <AlertDialog.Portal>
                 <AlertDialog.Backdrop />
                 <AlertDialog.Popup>
@@ -808,7 +808,7 @@ describe('<Toolbar.Button />', () => {
         render(() => (
           <Toolbar.Root>
             <AlertDialog.Root>
-              <Toolbar.Button render={(props) => <AlertDialog.Trigger {...props} />}>
+              <Toolbar.Button render={(props: Record<string, any>) => <AlertDialog.Trigger {...props} />}>
                 dialog
               </Toolbar.Button>
               <AlertDialog.Portal>
@@ -842,7 +842,7 @@ describe('<Toolbar.Button />', () => {
           <Toolbar.Root>
             <Popover.Root>
               <Toolbar.Button
-                render={(props) => <Popover.Trigger {...props} data-testid="trigger" />}
+                render={(props: Record<string, any>) => <Popover.Trigger {...props} data-testid="trigger" />}
               />
               <Popover.Portal>
                 <Popover.Positioner>
@@ -863,7 +863,7 @@ describe('<Toolbar.Button />', () => {
         render(() => (
           <Toolbar.Root>
             <Popover.Root onOpenChange={onOpenChange}>
-              <Toolbar.Button render={(props) => <Popover.Trigger {...props} />} />
+              <Toolbar.Button render={(props: Record<string, any>) => <Popover.Trigger {...props} />} />
               <Popover.Portal>
                 <Popover.Positioner>
                   <Popover.Popup>Content</Popover.Popup>
@@ -899,7 +899,7 @@ describe('<Toolbar.Button />', () => {
         render(() => (
           <Toolbar.Root>
             <Popover.Root onOpenChange={onOpenChange}>
-              <Toolbar.Button disabled render={(props) => <Popover.Trigger {...props} />} />
+              <Toolbar.Button disabled render={(props: Record<string, any>) => <Popover.Trigger {...props} />} />
               <Popover.Portal>
                 <Popover.Positioner>
                   <Popover.Popup>Content</Popover.Popup>
