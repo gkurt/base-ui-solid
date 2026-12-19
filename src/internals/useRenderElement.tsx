@@ -76,10 +76,15 @@ export function useRenderElement<
       detach();
       return null;
     }
-    return untrack(() => {
+    const outProps = untrack(() => {
       detach();
-      return build(currentRender);
+      return build();
     });
+    // Solid: a `render` function is called tracked, so what it reads rebuilds the element, as
+    // upstream calls it again on each render. Tag names and the default element are untracked.
+    return typeof currentRender === 'function'
+      ? evaluateRenderProp(element, currentRender, outProps, state)
+      : untrack(() => evaluateRenderProp(element, currentRender, outProps, state));
   });
 
   if (liveRef) {
@@ -124,7 +129,7 @@ export function useRenderElement<
     return mergedProps.ref as Ref<RenderedElementType>;
   }
 
-  function build(currentRender: UseRenderElementComponentProps<State>['render']) {
+  function build() {
     const outRef = getOutRef(ref());
     const trackedRef =
       liveEnabled || liveRef
@@ -150,7 +155,7 @@ export function useRenderElement<
       },
     ]);
 
-    return evaluateRenderProp(element, currentRender, outProps, state);
+    return outProps;
   }
 }
 
