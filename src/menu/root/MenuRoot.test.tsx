@@ -3,7 +3,8 @@
 // Solid: rewritten against `test-utils`. `act(...)` becomes `flush()`; `user-event` drives the
 // pointer and keyboard cases, fake timers the hover delays. Dropped: the browser-only cases
 // (`it.skipIf(isJSDOM)`: layout, animations, CSS visibility, real pointer paths), the shared
-// conformance suites (their behaviours are covered below), the React-only cases (layout effects
+// `popupListConformanceTests` suite (its behaviours are covered below; `popupConformanceTests` /
+// `popupDismissConformanceTests` run from `test/`), the React-only cases (layout effects
 // closing on mount, StrictMode, render counts, React 17 legacy mode), and the cases that need parts
 // not ported yet (`Dialog`/`AlertDialog` nesting). The filtering cases are ported with the filter
 // parts (`menu/filter-root`).
@@ -16,6 +17,9 @@ import { Menu } from '..';
 import { DirectionProvider } from '../../direction-provider';
 import { REASONS } from '../../internals/reasons';
 import type { MenuRoot } from './MenuRoot';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
+import type { PopupTestConfig } from '../../../test/popupConformanceTests';
+import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
 type TestMenuProps = {
   rootProps?: Partial<MenuRoot.Props>;
@@ -132,6 +136,33 @@ async function openWithKeyboard(user: ReturnType<typeof userEvent.setup>, key = 
 }
 
 describe('<Menu.Root />', () => {
+  const popupConfig: PopupTestConfig = {
+    createComponent: (props) => (
+      <Menu.Root {...props.root}>
+        <Menu.Trigger {...props.trigger}>Open menu</Menu.Trigger>
+        <Menu.Portal {...props.portal}>
+          <Menu.Positioner>
+            <Menu.Popup {...props.popup}>
+              <Menu.Item>Item</Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ),
+    render,
+    triggerMouseAction: 'click',
+    expectedPopupRole: 'menu',
+    modal: true,
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
+    ignoresElementsAddedWhileOpen: true,
+  });
+
   beforeEach(() => {
     (globalThis as any).BASE_UI_ANIMATIONS_DISABLED = true;
   });

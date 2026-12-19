@@ -1,5 +1,5 @@
-// Port of packages/react/src/dialog/root/DialogRoot.test.tsx, with the dialog cases of
-// packages/react/test/popupConformanceTests.tsx and popupDismissConformanceTests.
+// Port of packages/react/src/dialog/root/DialogRoot.test.tsx. `popupConformanceTests` /
+// `popupDismissConformanceTests` run from `test/` (their headers list what they drop).
 // Solid: `setProps` becomes signals, `act` becomes `flush`, `key` remounts become keyed `<Show>`.
 // Some upstream `skipIf(isJSDOM)` cases run here (user backdrop clicks, touch outside presses with
 // plain touch-point objects). Dropped:
@@ -29,6 +29,9 @@ import { DialogStore } from '../store/DialogStore';
 import { DialogInteractions } from './useDialogRoot';
 import { useDialogRootContext } from './DialogRootContext';
 import { dialogRootSharedTests } from '../../../test/dialogRootSharedTests';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
+import type { PopupTestConfig } from '../../../test/popupConformanceTests';
+import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -39,6 +42,31 @@ async function flushMicrotasks() {
 }
 
 describe('<Dialog.Root />', () => {
+  const popupConfig: PopupTestConfig = {
+    createComponent: (props) => (
+      <Dialog.Root {...props.root}>
+        <Dialog.Trigger {...props.trigger}>Open dialog</Dialog.Trigger>
+        <Dialog.Portal {...props.portal}>
+          <Dialog.Popup {...props.popup}>Dialog</Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
+    ),
+    render,
+    triggerMouseAction: 'click',
+    expectedPopupRole: 'dialog',
+    modal: true,
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: { mouse: 'intentional', touch: 'intentional' },
+    // A modal dialog only closes on presses that land on its backdrop.
+    getOutsideTarget: () => document.querySelector('[role="presentation"]')!,
+    stacksWithOtherInstances: false,
+  });
+
   const user = userEvent.setup();
   async function click(element: Element) {
     await user.click(element);
@@ -55,138 +83,32 @@ describe('<Dialog.Root />', () => {
 
   dialogRootSharedTests({ parts: Dialog, popupRole: 'dialog' });
 
-  describe('popup conformance', () => {
-    describe('controlled mode', () => {
-      it('opens the popup with the `open` prop', () => {
-        const [open, setOpen] = signal(false);
-        render(() => <TestDialog rootProps={{ get open() { return open(); } }} />);
-        expect(screen.queryByRole('dialog')).toBe(null);
+  describe('prop: onOpenChange', () => {
+    it('reports no trigger when closing with an initial trigger id that is not mounted', () => {
+      const handleOpenChange = vi.fn();
+      const actionsRef: { current: Dialog.Root.Actions | null } = { current: null };
 
-        setOpen(true);
-        flush();
-        expect(screen.getByRole('dialog')).not.toBe(null);
-
-        setOpen(false);
-        flush();
-        expect(screen.queryByRole('dialog')).toBe(null);
-      });
-
-      it('reports every close request while `open={true}` keeps the popup open', async () => {
-        const handleOpenChange = vi.fn();
-        render(() => (
-          <TestDialog rootProps={{ open: true, modal: false, onOpenChange: handleOpenChange }} />
-        ));
-
-        await keyboard('[Escape]');
-        await keyboard('[Escape]');
-
-        expect(handleOpenChange).toHaveBeenCalledTimes(2);
-        expect(handleOpenChange.mock.calls[1][0]).toBe(false);
-        expect(screen.getByRole('dialog')).not.toBe(null);
-      });
-    });
-
-    describe('prop: defaultOpen', () => {
-      it('opens initially and remains uncontrolled', async () => {
-        render(() => <TestDialog rootProps={{ defaultOpen: true }} />);
-        expect(screen.getByRole('dialog')).not.toBe(null);
-
-        await click(screen.getByRole('button', { name: 'Close' }));
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBe(null));
-      });
-
-      it('is ignored when `open={false}` is passed', () => {
-        render(() => <TestDialog rootProps={{ defaultOpen: true, open: false }} />);
-        expect(screen.queryByRole('dialog')).toBe(null);
-      });
-
-      it('is ignored when `open={true}` is passed, so Escape cannot close', async () => {
-        render(() => <TestDialog rootProps={{ defaultOpen: false, open: true }} />);
-        await keyboard('[Escape]');
-        expect(screen.getByRole('dialog')).not.toBe(null);
-      });
-    });
-
-    describe('prop: onOpenChange', () => {
-      it('keeps the popup closed when the open change is canceled', async () => {
-        const handleOpenChange = vi.fn((open: boolean, details: Dialog.Root.ChangeEventDetails) => {
-          if (open) {
-            details.cancel();
-          }
-        });
-        render(() => <TestDialog rootProps={{ onOpenChange: handleOpenChange }} />);
-
-        await click(screen.getByTestId('trigger'));
-        expect(handleOpenChange).toHaveBeenCalledTimes(1);
-        expect(screen.queryByRole('dialog')).toBe(null);
-      });
-
-      it('is not called when the `close` action is called while closed', () => {
-        const handleOpenChange = vi.fn();
-        const actionsRef: { current: Dialog.Root.Actions | null } = { current: null };
-        render(() => <TestDialog rootProps={{ actionsRef, onOpenChange: handleOpenChange }} />);
-
-        actionsRef.current!.close();
-        flush();
-        expect(handleOpenChange).not.toHaveBeenCalled();
-      });
-
-      it('reports no trigger when closing with an initial trigger id that is not mounted', () => {
-        const handleOpenChange = vi.fn();
-        const actionsRef: { current: Dialog.Root.Actions | null } = { current: null };
-
-        render(() => (
-          <Dialog.Root
-            actionsRef={actionsRef}
-            defaultOpen
-            defaultTriggerId="missing-trigger"
-            modal={false}
-            onOpenChange={handleOpenChange}
-          >
-            <Dialog.Portal>
-              <Dialog.Popup>Dialog</Dialog.Popup>
-            </Dialog.Portal>
-          </Dialog.Root>
-        ));
-
-        actionsRef.current?.close();
-        flush();
-
-        expect(handleOpenChange.mock.calls.length).toBe(1);
-        expect(handleOpenChange.mock.calls[0][0]).toBe(false);
-        expect(handleOpenChange.mock.calls[0][1].reason).toBe(REASONS.imperativeAction);
-        expect(handleOpenChange.mock.calls[0][1].trigger).toBe(undefined);
-      });
-    });
-
-    describe('ARIA attributes', () => {
-      it('has the dialog role and wires the trigger to the popup', async () => {
-        render(() => <TestDialog />);
-        const trigger = screen.getByTestId('trigger');
-        expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
-        expect(trigger).toHaveAttribute('aria-expanded', 'false');
-
-        await click(trigger);
-        const popup = screen.getByRole('dialog');
-        expect(trigger).toHaveAttribute('aria-expanded', 'true');
-        expect(trigger).toHaveAttribute('data-popup-open');
-        expect(trigger.getAttribute('aria-controls')).toBe(popup.id);
-      });
-    });
-
-    it('calls onOpenChangeComplete without animations', async () => {
-      const handleOpenChangeComplete = vi.fn();
       render(() => (
-        <TestDialog rootProps={{ onOpenChangeComplete: handleOpenChangeComplete }} />
+        <Dialog.Root
+          actionsRef={actionsRef}
+          defaultOpen
+          defaultTriggerId="missing-trigger"
+          modal={false}
+          onOpenChange={handleOpenChange}
+        >
+          <Dialog.Portal>
+            <Dialog.Popup>Dialog</Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
       ));
-      expect(handleOpenChangeComplete).not.toHaveBeenCalled();
 
-      await click(screen.getByTestId('trigger'));
-      await waitFor(() => expect(handleOpenChangeComplete).toHaveBeenCalledWith(true));
+      actionsRef.current?.close();
+      flush();
 
-      await click(screen.getByRole('button', { name: 'Close' }));
-      await waitFor(() => expect(handleOpenChangeComplete).toHaveBeenLastCalledWith(false));
-      expect(handleOpenChangeComplete).toHaveBeenCalledTimes(2);
+      expect(handleOpenChange.mock.calls.length).toBe(1);
+      expect(handleOpenChange.mock.calls[0][0]).toBe(false);
+      expect(handleOpenChange.mock.calls[0][1].reason).toBe(REASONS.imperativeAction);
+      expect(handleOpenChange.mock.calls[0][1].trigger).toBe(undefined);
     });
   });
 

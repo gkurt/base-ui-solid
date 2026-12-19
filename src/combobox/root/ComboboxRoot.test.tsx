@@ -1,8 +1,8 @@
 // Port of packages/react/src/combobox/root/ComboboxRoot.test.tsx (lines 1-4059: from the start up
 // to and including `selection behavior`; the rest lives in ComboboxRoot.part2/3/4.test.tsx).
 // Dropped:
-// - `popupConformanceTests` / `popupDismissConformanceTests` / `popupListConformanceTests`
-//   (shared conformance suites are not ported).
+// - `popupListConformanceTests` (shared conformance suite not ported). `popupConformanceTests` /
+//   `popupDismissConformanceTests` run from `test/` (their headers list what they drop).
 // - `server-side rendering` (renderToString / hydration): 'sets combobox aria attributes on the
 //   input', 'sets combobox aria attributes on the trigger when input is inside popup', 'does not
 //   link Combobox.Label to trigger before hydration'.
@@ -51,6 +51,9 @@ import { Popover } from '../../popover';
 import { REASONS } from '../../internals/reasons';
 import { useComboboxRootContext } from './ComboboxRootContext';
 import { act, flushMicrotasks, focus, setupUser } from '../testUtils';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
+import type { PopupTestConfig } from '../../../test/popupConformanceTests';
+import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
 function ItemsList(props: { testId?: string }) {
   return (
@@ -171,6 +174,38 @@ void getHiddenControl;
 void ClearActiveIndexButton;
 
 describe('<Combobox.Root />', () => {
+  const popupConfig: PopupTestConfig = {
+    createComponent: (props) => (
+      <Combobox.Root {...props.root}>
+        <Combobox.Input {...props.trigger} />
+        <Combobox.Portal {...props.portal}>
+          <Combobox.Positioner>
+            <Combobox.Popup>
+              <Combobox.List {...props.popup}>
+                <Combobox.Item value="item">Item</Combobox.Item>
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+    ),
+    render,
+    triggerMouseAction: 'click',
+    expectedPopupRole: 'listbox',
+    combobox: true,
+    openReason: REASONS.inputPress,
+    // The `popup` props go to the List (it carries the listbox role), which has no exit state.
+    exitAnimation: false,
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: { mouse: 'sloppy', touch: 'intentional' },
+    ignoresElementsAddedWhileOpen: true,
+  });
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

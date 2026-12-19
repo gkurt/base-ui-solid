@@ -1,7 +1,6 @@
 // Port of packages/react/src/menu/portal/MenuPortal.test.tsx
-// Dropped: `portalConformanceTests` (React conformance suite; the portal itself is covered by
-// `utils/popups/portal/FloatingPortal.test.tsx`). The "React 18 StrictMode" note of the container
-// cases does not apply.
+// `portalConformanceTests` runs from `test/` (its header lists what it drops). The "React 18
+// StrictMode" note of the container cases does not apply.
 // Dropped: `prop: render` "points aria-owns only at an id that the rendered portal replaces/removes".
 // The shared `FloatingPortal` port documents that a `render` function changing the id can't be
 // detected (the `aria-owns` id comes from the props), so these cases can't pass by design.
@@ -10,6 +9,7 @@ import { flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Menu } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { portalConformanceTests } from '../../../test/portalConformanceTests';
 
 describe('<Menu.Portal />', () => {
   describeConformance((props) => <Menu.Portal keepMounted {...props} />, () => ({
@@ -18,6 +18,19 @@ describe('<Menu.Portal />', () => {
       return render(() => <Menu.Root>{node()}</Menu.Root>);
     },
   }));
+
+  portalConformanceTests({
+    render,
+    createComponent: (props) => (
+      <Menu.Root open>
+        <Menu.Portal {...props.portal}>
+          <Menu.Positioner>
+            <Menu.Popup data-testid="popup">{props.children}</Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ),
+  });
 
   it('renders into the body and forwards its ref', () => {
     let element: HTMLDivElement | undefined;

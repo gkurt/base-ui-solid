@@ -235,9 +235,15 @@ export function useDismiss(
   };
 
   // This popup's open number orders Escape and outside-press ownership (see `openCount`).
-  const layer = createMemo(() => {
+  const layer = createMemo<number>((prev) => {
     if (!open()) {
       return 0;
+    }
+    // Solid: the memo re-runs whenever `open` notifies, also with an unchanged value (a store key
+    // synced from an `open` prop getter re-notifies when the getter re-runs). Upstream's `[open]`
+    // deps only re-number on a change, so keep the number while the popup stays open.
+    if (prev) {
+      return prev;
     }
     openCount += 1;
     return openCount;

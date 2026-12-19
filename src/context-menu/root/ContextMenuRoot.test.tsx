@@ -2,17 +2,19 @@
 //
 // Solid: rewritten against `test-utils`; fake timers (`clock.withFakeTimers()`) become
 // `vi.useFakeTimers({ shouldAdvanceTime: true })`.
+// `popupConformanceTests` / `popupDismissConformanceTests` run from `test/` (their headers list
+// what they drop).
 // Dropped:
 // - `prop: collisionAvoidance` (`skipIf(isJSDOM)`: needs real layout).
-// - `popupConformanceTests` / `popupDismissConformanceTests`: the shared popup conformance suites
-//   are not ported; their open/close/dismiss behaviours are covered by the cases here and in
-//   `ContextMenuTrigger.test.tsx`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { ContextMenu } from '..';
 import { DirectionProvider } from '../../direction-provider';
 import { REASONS } from '../../internals/reasons';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
+import type { PopupTestConfig } from '../../../test/popupConformanceTests';
+import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -35,6 +37,37 @@ vi.mock('../../base-utils/platform', async () => {
 });
 
 describe('<ContextMenu.Root />', () => {
+  const popupConfig: PopupTestConfig = {
+    createComponent: (props) => (
+      // The suite never opens it with a press it cancels, the only reason without
+      // `preventUnmountOnClose()`.
+      <ContextMenu.Root {...(props.root as ContextMenu.Root.Props)}>
+        <ContextMenu.Trigger {...props.trigger}>Right-click here</ContextMenu.Trigger>
+        <ContextMenu.Portal {...props.portal}>
+          <ContextMenu.Positioner>
+            <ContextMenu.Popup {...props.popup}>
+              <ContextMenu.Item>Item</ContextMenu.Item>
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+    ),
+    render,
+    triggerMouseAction: 'contextmenu',
+    expectedPopupRole: 'menu',
+    reportsTrigger: false,
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
+    ignoresElementsAddedWhileOpen: true,
+    // Right-clicking elsewhere closes the open context menu before another one opens.
+    opensAlongsideOtherInstances: false,
+  });
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

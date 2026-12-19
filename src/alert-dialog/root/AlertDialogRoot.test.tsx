@@ -1,8 +1,9 @@
 // Port of packages/react/src/alert-dialog/root/AlertDialogRoot.test.tsx
-// Dropped: `popupConformanceTests`, `popupDismissConformanceTests` and
-// `detachedTriggersConformanceTests` (shared harnesses not ported; the alert-dialog specific
-// dismissal cases are covered below), and 'does not re-render inactive detached triggers when the
-// popup opens and closes' (React render counts; Solid components run once).
+// `popupConformanceTests` / `popupDismissConformanceTests` run from `test/` (their headers list
+// what they drop).
+// Dropped: `detachedTriggersConformanceTests` (shared harness not ported), and 'does not re-render
+// inactive detached triggers when the popup opens and closes' (React render counts; Solid
+// components run once).
 // Solid: `useState` becomes signals, `act` becomes `flush`.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +14,9 @@ import { signal } from '../../base-utils/signal';
 import { AlertDialog } from '..';
 import { useDialogRootContext } from '../../dialog/root/DialogRootContext';
 import { dialogRootSharedTests } from '../../../test/dialogRootSharedTests';
+import { popupConformanceTests } from '../../../test/popupConformanceTests';
+import type { PopupTestConfig } from '../../../test/popupConformanceTests';
+import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -23,6 +27,31 @@ async function flushMicrotasks() {
 }
 
 describe('<AlertDialog.Root />', () => {
+  const popupConfig: PopupTestConfig = {
+    createComponent: (props) => (
+      <AlertDialog.Root {...props.root}>
+        <AlertDialog.Trigger {...props.trigger}>Open dialog</AlertDialog.Trigger>
+        <AlertDialog.Portal {...props.portal}>
+          <AlertDialog.Popup {...props.popup}>Dialog</AlertDialog.Popup>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
+    ),
+    render,
+    triggerMouseAction: 'click',
+    expectedPopupRole: 'alertdialog',
+    modal: true,
+    expectedAriaHasPopupValue: 'dialog',
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: false,
+    // A modal dialog ignores presses outside its backdrop anyway.
+    getOutsideTarget: () => document.querySelector('[role="presentation"]')!,
+  });
+
   const user = userEvent.setup();
   async function click(element: Element) {
     await user.click(element);
