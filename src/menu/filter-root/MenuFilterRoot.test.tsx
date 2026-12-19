@@ -2,21 +2,18 @@
 //
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`, `fireEvent.change` on the
 // input becomes `fireEvent.input`, `className` is `class`, and `waitSingleFrame` awaits one
-// animation frame. Split in two files (`MenuFilterRoot.part2.test.tsx`) so one jsdom worker doesn't
-// run out of memory.
+// animation frame. Split in three files so one jsdom worker doesn't run out of memory:
+// `MenuFilterRoot.part2.test.tsx` holds the second half, and `MenuFilterRoot.part3.test.tsx` the
+// cases upstream builds on `setProps`, `React.useState` wrappers or `skipIf(isJSDOM)`, rewritten
+// with signals and a stubbed `getAnimations` (two of them are `it.skip` there, with the reason).
 //
 // Dropped:
-// - `it.skipIf(isJSDOM)` cases (real layout, animations and pointer paths): drag release, exit
-//   transitions with a query, hover-opened submenu ownership, pointer focus into submenu inputs.
-// - `filterablePopupConformanceTests`, the React render-count case ("does not rerender unaffected
-//   items when the highlight moves") and the React Server Component render element case.
-// - Cases built on `setProps`, `React.useState` in a wrapper, `renderToString` or a non-strict
-//   renderer, not yet rewritten with signals: custom-id active descendant, dialog-nested opening,
-//   inline preview navigation, text-change highlight, controlled query cases, detached triggers,
-//   popup id override, controlled submenu focus, updated custom filter, hidden item text changes,
-//   close-reset cancel, render counts, hydration, controlled checkbox item, Empty mounting, outside
-//   trigger, Shift+Tab close, custom trigger id cases, Tab past the menu, `describe.each` over
-//   filtered submenus.
+// - `filterablePopupConformanceTests`, which this port doesn't have.
+// - React render counts: "does not rerender unaffected items when the highlight moves" and
+//   "renders the trigger as often as a plain menu on mount".
+// - Server rendering and React Server Components: "shows the empty state after hydration when no
+//   items are rendered" (`renderToString`) and "points aria-controls at the id of a
+//   server-created render element" (a `react.lazy` render element).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { For, Show, createSignal, onCleanup, onSettled } from 'solid-js';

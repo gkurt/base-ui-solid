@@ -68,12 +68,17 @@ export function MenuInput(componentProps: MenuInput.Props): JSX.Element {
     componentProps,
   );
 
+  // Solid: the compiler drops a component `ref` written as a logical expression
+  // (`ref={mergedRefs ?? undefined}`), so `handleInputRef` never ran. Upstream passes the merged
+  // ref directly; it is resolved into a plain binding first here.
+  const inputRef = mergedRefs ?? undefined;
+
   return (
     <FilterDropdownInput
       {...mergedProps}
       activeItemId={activeItemId()}
       navigationProps={navigationProps}
-      ref={mergedRefs ?? undefined}
+      ref={inputRef}
     />
   );
 }

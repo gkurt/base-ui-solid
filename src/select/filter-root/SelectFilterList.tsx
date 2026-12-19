@@ -186,6 +186,11 @@ export function SelectFilterList(componentProps: SelectListProps): JSX.Element {
     },
   );
 
+  // Solid: the compiler drops a component `ref` written as a logical expression
+  // (`ref={ref ?? undefined}`), so the list never registered as `listElement`. Upstream passes
+  // `ref` directly; it is resolved into a plain binding first here.
+  const listElementRef = ref ?? undefined;
+
   return (
     <FilterDropdownList
       // The list's id is resolved with the rendered element's, which the input's
@@ -193,7 +198,7 @@ export function SelectFilterList(componentProps: SelectListProps): JSX.Element {
       id={listId()}
       {...(componentProps as FilterDropdownList.Props)}
       internalProps={internalProps}
-      ref={ref ?? undefined}
+      ref={listElementRef}
     />
   );
 }
