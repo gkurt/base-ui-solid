@@ -2,12 +2,7 @@
 //
 // Solid: rewritten against `test-utils`; `setProps` becomes signals, `act(...)` becomes
 // `flush()`, `fireEvent.change` on the input becomes `fireEvent.input`, and `className` is
-// `class`. Upstream's `skipIf(isJSDOM)` cases run here with stubs: exit animations stub
-// `getAnimations` on the closing popup (`stubExitAnimation`), and the scroll cases stub the list's
-// scroll geometry and the rows' rects. "drag to select" uses vitest's fake timers.
-// Dropped:
-// - "ignores alignItemWithTrigger" (`skipIf(isJSDOM)`): jsdom never activates item alignment, so
-//   a plain select reports `data-side="bottom"` too and the case can't tell the difference.
+// `class`. Same cases and gates as upstream (`skipIf(isJSDOM)` cases run in a real browser).
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { For } from 'solid-js';
@@ -16,6 +11,8 @@ import { signal } from '../../base-utils/signal';
 import { REASONS } from '../../internals/reasons';
 import { Field } from '../../field';
 import { Dialog } from '../../dialog';
+import { isJSDOM } from '../../base-utils/testUtils';
+import { setupUser } from '../testUtils';
 import { Select } from '..';
 import { filterablePopupConformanceTests } from '../../../test/filterablePopupConformanceTests';
 
@@ -71,30 +68,6 @@ function Test(
       </Select.Root>
     </Select.FilterProvider>
   );
-}
-
-/**
- * Solid: jsdom has no Web Animations, so a pending exit animation is stubbed on the popup while
- * it has `data-ending-style`. Returns a `finish` that resolves it.
- */
-function stubExitAnimation() {
-  let finish: () => void = () => {};
-  const animation = {
-    finished: new Promise<void>((resolve) => {
-      finish = resolve;
-    }),
-    finish: () => finish(),
-  };
-  const original = (HTMLElement.prototype as any).getAnimations;
-  (HTMLElement.prototype as any).getAnimations = function getAnimations(this: HTMLElement) {
-    return this.getAttribute('role') === 'dialog' && this.hasAttribute('data-ending-style')
-      ? [animation]
-      : [];
-  };
-  onTestFinished(() => {
-    (HTMLElement.prototype as any).getAnimations = original;
-  });
-  return { finish: () => finish() };
 }
 
 describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => {
@@ -248,6 +221,21 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
       expect(screen.getByRole('listbox')).toHaveAttribute('aria-multiselectable', 'true');
       expect(screen.getByTestId('popup')).not.toHaveAttribute('aria-multiselectable');
     });
+    // Alignment needs layout, and room around the trigger.
+    it.skipIf(isJSDOM)('ignores alignItemWithTrigger', async () => {
+      render(() => (
+        <div style={{ 'padding-top': '100px' }}>
+          <Test
+            root={{ defaultOpen: true, defaultValue: 'fr' }}
+            positioner={{ alignItemWithTrigger: true }}
+          />
+        </div>
+      ));
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-side', 'bottom');
+      });
+    });
+
 
     // Alignment needs layout, and room around the trigger.
     it('leaves a plain select untouched', async () => {
@@ -519,69 +507,84 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
     });
 
 
-    it('opens at the selected option when reopened during the exit animation', async () => {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      stubExitAnimation();
-      const user = userEvent.setup();
-      render(() => <Test root={{ defaultValue: 'de' }} />);
-      const trigger = screen.getByTestId('trigger');
-      await user.click(trigger);
-      const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
-      await waitFor(() => {
-        expect(input).toHaveFocus();
-      });
-      await user.keyboard('ja');
+    it.skipIf(isJSDOM)(
+      'opens at the selected option when reopened during the exit animation',
+      async () => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        const style = document.createElement('style');
+        style.textContent =
+          '@keyframes select-filter-exit{to{opacity:0}}[role="dialog"][data-ending-style]{animation:select-filter-exit 10s linear}';
+        document.head.appendChild(style);
+        onTestFinished(() => style.remove());
 
-      await user.keyboard('[Escape]');
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toHaveAttribute('data-ending-style');
-      });
-      await user.click(trigger);
+        render(() => <Test root={{ defaultValue: 'de' }} />);
+        const user = setupUser();
+        const trigger = screen.getByTestId('trigger');
+        await user.click(trigger);
+        const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
+        await waitFor(() => {
+          expect(input).toHaveFocus();
+        });
+        await user.keyboard('ja');
 
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toHaveAttribute('data-open');
-      });
-      expect(input).toHaveValue('');
-      await waitFor(() => {
-        expect(screen.getByRole('option', { name: 'Germany' })).toHaveAttribute('data-highlighted');
-      });
-    });
+        await user.keyboard('[Escape]');
+        await waitFor(() => {
+          expect(screen.getByRole('dialog')).toHaveAttribute('data-ending-style');
+        });
+        await user.click(trigger);
 
-    it('does not highlight the selected option during the exit after the query was cleared', async () => {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      const exit = stubExitAnimation();
-      const user = userEvent.setup();
-      render(() => <Test root={{ defaultValue: 'de' }} />);
-      await user.click(screen.getByTestId('trigger'));
-      const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
-      await waitFor(() => {
-        expect(input).toHaveFocus();
-      });
-      await user.keyboard('a[Backspace]');
-      expect(input).toHaveValue('');
-      expect(screen.getByRole('option', { name: 'Germany' })).not.toHaveAttribute('data-highlighted');
+        await waitFor(() => {
+          expect(screen.getByRole('dialog')).toHaveAttribute('data-open');
+        });
+        expect(input).toHaveValue('');
+        await waitFor(() => {
+          expect(screen.getByRole('option', { name: 'Germany' })).toHaveAttribute(
+            'data-highlighted',
+          );
+        });
+      },
+    );
 
-      const highlightedWhileClosing: string[] = [];
-      const observer = new MutationObserver(() => {
-        const option = document.querySelector('[role="option"][data-highlighted]');
-        if (option) {
-          highlightedWhileClosing.push(option.textContent ?? '');
-        }
-      });
-      observer.observe(document.body, { subtree: true, attributes: true, childList: true });
-      onTestFinished(() => observer.disconnect());
+    it.skipIf(isJSDOM)(
+      'does not highlight the selected option during the exit after the query was cleared',
+      async () => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        const style = document.createElement('style');
+        style.textContent =
+          '[role="dialog"]{transition:opacity 200ms}[role="dialog"][data-ending-style]{opacity:0}';
+        document.head.appendChild(style);
+        onTestFinished(() => style.remove());
 
-      await user.keyboard('[Escape]');
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toHaveAttribute('data-ending-style');
-      });
-      await new Promise((r) => setTimeout(r, 50));
-      exit.finish();
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog')).toBe(null);
-      });
-      expect(highlightedWhileClosing).toEqual([]);
-    });
+        render(() => <Test root={{ defaultValue: 'de' }} />);
+        const user = setupUser();
+        await user.click(screen.getByTestId('trigger'));
+        const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
+        await waitFor(() => {
+          expect(input).toHaveFocus();
+        });
+        await user.keyboard('a[Backspace]');
+        expect(input).toHaveValue('');
+        expect(screen.getByRole('option', { name: 'Germany' })).not.toHaveAttribute(
+          'data-highlighted',
+        );
+
+        const highlightedWhileClosing: string[] = [];
+        const observer = new MutationObserver(() => {
+          const option = document.querySelector('[role="option"][data-highlighted]');
+          if (option) {
+            highlightedWhileClosing.push(option.textContent ?? '');
+          }
+        });
+        observer.observe(document.body, { subtree: true, attributes: true, childList: true });
+        onTestFinished(() => observer.disconnect());
+
+        await user.keyboard('[Escape]');
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).toBe(null);
+        });
+        expect(highlightedWhileClosing).toEqual([]);
+      },
+    );
   });
 
   describe('multiple selection', () => {
@@ -980,33 +983,11 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
       expect(reopenedInput).toHaveAttribute('data-highlighted');
     });
 
-    it('scrolls the selected option into view on open', async () => {
+    it.skipIf(isJSDOM)('scrolls the selected option into view on open', async () => {
       const manyCountries = Array.from({ length: 60 }, (_, index) => ({
         value: `c${index}`,
         label: `Country ${index}`,
       }));
-      // Solid: jsdom has no layout. The list is a 100px viewport over 20px rows, and each row's
-      // rect follows the list's scroll offset.
-      let list!: HTMLDivElement;
-      let scrollTop = 0;
-      function stubList(node: HTMLDivElement) {
-        list = node;
-        Object.defineProperty(node, 'clientHeight', { configurable: true, value: 100 });
-        Object.defineProperty(node, 'scrollHeight', { configurable: true, value: 1200 });
-        Object.defineProperty(node, 'scrollTop', {
-          configurable: true,
-          get: () => scrollTop,
-          set: (value: number) => {
-            scrollTop = Math.max(0, Math.min(value, 1100));
-          },
-        });
-        node.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 100, height: 100 });
-      }
-      function stubItem(node: HTMLDivElement, index: number) {
-        node.getBoundingClientRect = () =>
-          DOMRect.fromRect({ x: 0, y: index * 20 - scrollTop, width: 100, height: 20 });
-      }
-      const user = userEvent.setup();
       render(() => (
         <Select.FilterProvider>
           <Select.Root items={manyCountries} defaultValue="c50">
@@ -1017,18 +998,10 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
               <Select.Positioner>
                 <Select.Popup>
                   <Select.Input aria-label="Filter countries" />
-                  <Select.List
-                    data-testid="list"
-                    ref={stubList}
-                    style={{ 'max-height': '100px', overflow: 'auto' }}
-                  >
+                  <Select.List data-testid="list" style={{ 'max-height': '100px', overflow: 'auto' }}>
                     <For each={manyCountries}>
-                      {(country, index) => (
-                        <Select.Item
-                          value={country.value}
-                          style={{ height: '20px' }}
-                          ref={(node: HTMLDivElement) => stubItem(node, index())}
-                        >
+                      {(country) => (
+                        <Select.Item value={country.value} style={{ height: '20px' }}>
                           <Select.ItemText>{country.label}</Select.ItemText>
                         </Select.Item>
                       )}
@@ -1040,10 +1013,11 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
           </Select.Root>
         </Select.FilterProvider>
       ));
+      const user = setupUser();
       await user.click(screen.getByTestId('trigger'));
 
       const selected = await screen.findByRole('option', { name: 'Country 50' });
-      expect(screen.getByTestId('list')).toBe(list);
+      const list = screen.getByTestId('list');
       await waitFor(() => {
         expect(list.scrollTop).toBeGreaterThan(0);
       });
@@ -1441,7 +1415,7 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
     });
   });
 
-  describe('drag to select', () => {
+  describe.skipIf(!isJSDOM)('drag to select', () => {
     it('keeps focus on the input after drag-to-select', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       onTestFinished(async () => {
@@ -1510,27 +1484,35 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
     });
 
 
-    it('does not select a matching item when typing in the input while it animates out', async () => {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      stubExitAnimation();
-      const onValueChange = vi.fn();
-      const user = userEvent.setup();
-      render(() => <Test root={{ onValueChange }} />);
-      await user.click(screen.getByTestId('trigger'));
-      const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
-      await waitFor(() => {
+    it.skipIf(isJSDOM)(
+      'does not select a matching item when typing in the input while it animates out',
+      async () => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        const style = document.createElement('style');
+        style.textContent =
+          '@keyframes select-filter-exit{to{opacity:0}}[role="dialog"][data-ending-style]{animation:select-filter-exit 10s linear}';
+        document.head.appendChild(style);
+        onTestFinished(() => style.remove());
+
+        const onValueChange = vi.fn();
+        render(() => <Test root={{ onValueChange }} />);
+        const user = setupUser();
+        await user.click(screen.getByTestId('trigger'));
+        const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
+        await waitFor(() => {
+          expect(input).toHaveFocus();
+        });
+        await user.keyboard('[Escape]');
+        await waitFor(() => {
+          expect(screen.getByRole('dialog')).toHaveAttribute('data-ending-style');
+        });
         expect(input).toHaveFocus();
-      });
-      await user.keyboard('[Escape]');
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toHaveAttribute('data-ending-style');
-      });
-      expect(input).toHaveFocus();
 
-      await user.keyboard('j');
+        await user.keyboard('j');
 
-      expect(onValueChange).not.toHaveBeenCalled();
-    });
+        expect(onValueChange).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('disabled options', () => {
@@ -1706,54 +1688,67 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
   });
 
   describe('query lifecycle', () => {
-    it('keeps externally filtered options while the popup animates out', async () => {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      const exit = stubExitAnimation();
-      const onQueryChange = vi.fn();
+    it.skipIf(isJSDOM)(
+      'keeps externally filtered options while the popup animates out',
+      async () => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        const style = document.createElement('style');
+        style.textContent =
+          '@keyframes select-filter-exit{to{opacity:0}}[role="dialog"][data-ending-style]{animation:select-filter-exit 10s linear}';
+        document.head.appendChild(style);
+        onTestFinished(() => style.remove());
+        const onQueryChange = vi.fn();
 
-      function ExternalFilter() {
-        const [query, setQuery] = signal('');
-        // Matches the country code, which the built-in filter wouldn't match in the label.
-        const results = () => countries.filter((country) => country.value.includes(query()));
-        return (
-          <Test
-            items={results()}
-            provider={{
-              filter: null,
-              value: query(),
-              onValueChange(nextQuery, details) {
-                onQueryChange(nextQuery, details.reason);
-                setQuery(nextQuery);
-              },
-            }}
-          />
-        );
-      }
+        function ExternalFilter() {
+          const [query, setQuery] = signal('');
+          // Matches the country code, which the built-in filter wouldn't match in the label.
+          const results = () => countries.filter((country) => country.value.includes(query()));
+          return (
+            <Test
+              items={results()}
+              provider={{
+                filter: null,
+                get value() {
+                  return query();
+                },
+                onValueChange(nextQuery, details) {
+                  onQueryChange(nextQuery, details.reason);
+                  setQuery(nextQuery);
+                },
+              }}
+            />
+          );
+        }
 
-      const user = userEvent.setup();
-      render(() => <ExternalFilter />);
-      await user.click(screen.getByTestId('trigger'));
-      const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
-      await waitFor(() => {
-        expect(input).toHaveFocus();
-      });
-      await user.keyboard('jp');
-      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Japan']);
+        render(() => <ExternalFilter />);
+        const user = setupUser();
+        await user.click(screen.getByTestId('trigger'));
+        const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
+        await waitFor(() => {
+          expect(input).toHaveFocus();
+        });
+        await user.keyboard('jp');
+        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+          'Japan',
+        ]);
 
-      await user.keyboard('[Escape]');
-      const popup = screen.getByRole('dialog');
-      await waitFor(() => {
-        expect(popup).toHaveAttribute('data-ending-style');
-      });
-      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Japan']);
-      expect(onQueryChange).not.toHaveBeenCalledWith('', 'popup-close');
+        await user.keyboard('[Escape]');
+        const popup = screen.getByRole('dialog');
+        await waitFor(() => {
+          expect(popup).toHaveAttribute('data-ending-style');
+        });
+        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+          'Japan',
+        ]);
+        expect(onQueryChange).not.toHaveBeenCalledWith('', 'popup-close');
 
-      exit.finish();
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog')).toBe(null);
-      });
-      expect(onQueryChange).toHaveBeenLastCalledWith('', 'popup-close');
-    });
+        popup.getAnimations().forEach((animation) => animation.finish());
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).toBe(null);
+        });
+        expect(onQueryChange).toHaveBeenLastCalledWith('', 'popup-close');
+      },
+    );
 
     it('clears the query when the popup closes', async () => {
       const onQueryChange = vi.fn();
@@ -1903,18 +1898,8 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
     });
   });
 
-  describe('scroll arrows', () => {
+  describe.skipIf(isJSDOM)('scroll arrows', () => {
     it('hides the down arrow once the filtered list no longer scrolls', async () => {
-      const user = userEvent.setup();
-      function stubList(node: HTMLDivElement) {
-        // Solid: jsdom has no layout. Each visible 30px item adds to the list's scroll height,
-        // inside a 40px viewport.
-        Object.defineProperty(node, 'clientHeight', { configurable: true, value: 40 });
-        Object.defineProperty(node, 'scrollHeight', {
-          configurable: true,
-          get: () => node.querySelectorAll('[role="option"]').length * 30,
-        });
-      }
       render(() => (
         <Select.FilterProvider>
           <Select.Root defaultOpen>
@@ -1926,7 +1911,7 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
                 <Select.Popup>
                   <Select.Input aria-label="Filter" />
                   <Select.ScrollUpArrow data-testid="up" />
-                  <Select.List ref={stubList} style={{ 'max-height': '40px', 'overflow-y': 'auto' }}>
+                  <Select.List style={{ 'max-height': '40px', 'overflow-y': 'auto' }}>
                     <For each={countries}>
                       {(country) => (
                         <Select.Item value={country.value} style={{ height: '30px' }}>
@@ -1942,6 +1927,7 @@ describe('<Select.FilterProvider><Select.Root/></Select.FilterProvider>', () => 
           </Select.Root>
         </Select.FilterProvider>
       ));
+      const user = setupUser();
 
       const input = screen.getByRole('searchbox', { name: 'Filter' });
       await waitFor(() => {

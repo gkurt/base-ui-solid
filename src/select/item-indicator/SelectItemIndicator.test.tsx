@@ -1,9 +1,9 @@
 // Port of packages/react/src/select/item-indicator/SelectItemIndicator.test.tsx
-// Dropped: 'marks its exit transition while the item is deselected' (`skipIf(isJSDOM)`: needs real
-// CSS animations). `setProps` becomes a signal.
+// `setProps` becomes a signal.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Select } from '..';
 import { setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
@@ -78,6 +78,32 @@ describe('<Select.ItemIndicator />', () => {
 
     // A kept-mounted indicator must not be left advertising an exit transition once the
     // deselection has finished, or `[data-ending-style]` CSS would stick permanently.
+    await waitFor(() => {
+      expect(indicator).not.toHaveAttribute('data-ending-style');
+    });
+  });
+
+  it.skipIf(isJSDOM)('marks its exit transition while the item is deselected', async () => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+    const [value, setValue] = signal('a');
+    render(() => (
+      <>
+        <style>
+          {`@keyframes indicator-exit { to { opacity: 0; } }
+              [data-testid="indicator"][data-ending-style] { animation: indicator-exit 100ms; }`}
+        </style>
+        <TestComponent value={value()} keepMounted />
+      </>
+    ));
+    const indicator = screen.getByTestId('indicator');
+    expect(indicator).not.toHaveAttribute('data-ending-style');
+
+    setValue('b');
+    flush();
+
+    await waitFor(() => {
+      expect(indicator).toHaveAttribute('data-ending-style');
+    });
     await waitFor(() => {
       expect(indicator).not.toHaveAttribute('data-ending-style');
     });

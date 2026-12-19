@@ -6,11 +6,31 @@
 import './addVitestMatchers';
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@solidjs/testing-library';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
+import { configure } from '@testing-library/dom';
+import { flush } from 'solid-js';
 import { reset as resetBuiltError } from '../src/base-utils/error';
 import { resetAnimationFrameScheduler as resetBuiltScheduler } from '../src/base-utils/useAnimationFrame';
 
 afterEach(cleanup);
+
+// Upstream's `screen.findBy*` / `waitFor` come from React Testing Library, whose async wrapper
+// drains a macrotask after the callback settles (`setTimeout(0)`, advanced when fake timers are
+// on). Work scheduled from a just-settled state (Floating UI's first `computePosition`, effects
+// queued behind it) has landed by the time they resolve; the same drain is applied here.
+configure({
+  asyncWrapper: async (cb) => {
+    const result = await cb();
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+      if (vi.isFakeTimers()) {
+        vi.advanceTimersByTime(0);
+      }
+    });
+    flush();
+    return result;
+  },
+});
 
 afterEach(() => {
   globalThis.BASE_UI_ANIMATIONS_DISABLED = true;

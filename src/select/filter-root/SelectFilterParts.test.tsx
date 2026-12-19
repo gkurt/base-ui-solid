@@ -102,10 +102,10 @@ describe('Select filter parts conformance', () => {
   }));
 
   it.each([
-    ['Input', () => <Select.Input />],
-    ['Clear', () => <Select.Clear />],
-    ['Empty', () => <Select.Empty />],
-  ] as const)('throws when <Select.%s> is rendered without a filter provider', (part, element) => {
+    { part: 'Input', element: () => <Select.Input /> },
+    { part: 'Clear', element: () => <Select.Clear /> },
+    { part: 'Empty', element: () => <Select.Empty /> },
+  ])('throws when <Select.$part> is rendered without a filter provider', ({ part, element }) => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
