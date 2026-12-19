@@ -1,11 +1,10 @@
 // Port of packages/react/src/toast/arrow/ToastArrow.test.tsx
 //
-// Solid: the 'conformance' block (element, ref, class, style, render function) stays alongside
-// `describeConformance`.
-// Dropped: 'mirrors the resolved side of its positioner' (`skipIf(isJSDOM)`: real layout).
+// Solid: rewritten against `test-utils`.
 import { describe, expect, it, vi } from 'vitest';
-import { Errored } from 'solid-js';
-import { render, screen } from 'test-utils';
+import userEvent from '@testing-library/user-event';
+import { Errored, For } from 'solid-js';
+import { isJSDOM, render, screen, waitFor } from 'test-utils';
 import { Toast } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -26,37 +25,61 @@ describe('<Toast.Arrow />', () => {
     },
   }));
 
-  function renderArrow(props: Toast.Arrow.Props) {
-    return render(() => (
+  it.skipIf(isJSDOM)('mirrors the resolved side of its positioner', async () => {
+    function App() {
+      let anchorRef: HTMLButtonElement | null = null;
+      const { add, toasts } = Toast.useToastManager();
+      return (
+        <>
+          <button
+            type="button"
+            ref={(element) => {
+              anchorRef = element;
+            }}
+            style={{
+              position: 'absolute',
+              top: '200px',
+              left: '100px',
+              width: '80px',
+              height: '20px',
+            }}
+            onClick={() =>
+              add({
+                title: 'title',
+                positionerProps: { anchor: anchorRef, side: 'bottom' },
+              })
+            }
+          >
+            anchor
+          </button>
+          <Toast.Viewport>
+            <For each={toasts()} keyed={(toastItem) => toastItem.id}>
+              {(toastItem) => (
+                <Toast.Positioner toast={toastItem()}>
+                  <Toast.Root toast={toastItem()}>
+                    <Toast.Arrow data-testid="arrow" />
+                    <Toast.Title />
+                  </Toast.Root>
+                </Toast.Positioner>
+              )}
+            </For>
+          </Toast.Viewport>
+        </>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(() => (
       <Toast.Provider>
-        <Toast.Positioner toast={toast}>
-          <Toast.Arrow data-testid="arrow" {...props} />
-        </Toast.Positioner>
+        <App />
       </Toast.Provider>
     ));
-  }
 
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderArrow({ ref });
-      const arrow = screen.getByTestId('arrow');
-      expect(arrow).toBeInstanceOf(window.HTMLDivElement);
-      expect(arrow).toHaveAttribute('aria-hidden', 'true');
-      expect(ref).toHaveBeenCalledWith(arrow);
-    });
+    await user.click(screen.getByRole('button', { name: 'anchor' }));
 
-    it('applies `class` and `style`', () => {
-      renderArrow({ class: () => 'from-state', style: { color: 'red' } });
-      const arrow = screen.getByTestId('arrow');
-      expect(arrow).toHaveClass('from-state');
-      expect(arrow.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props', () => {
-      renderArrow({ render: (props) => <span {...props} /> });
-      expect(screen.getByTestId('arrow').tagName).toBe('SPAN');
-    });
+    const arrow = screen.getByTestId('arrow');
+    await waitFor(() => expect(arrow).toHaveAttribute('data-side', 'bottom'));
+    expect(arrow).toHaveAttribute('aria-hidden', 'true');
   });
 
   // Solid: the error is caught by an `Errored` boundary instead of rejecting the render call.

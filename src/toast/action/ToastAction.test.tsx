@@ -1,7 +1,6 @@
 // Port of packages/react/src/toast/action/ToastAction.test.tsx
 //
-// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
-// render function, button) stays alongside `describeConformance`.
+// Solid: rewritten against `test-utils`.
 // Changed: the React-element `render` cases become render functions. A render function is opaque
 // here, so 'does not render a childless render prop when there is no action content' uses a tag
 // name `render` (see `shouldRenderPart`).
@@ -43,53 +42,6 @@ describe('<Toast.Action />', () => {
       </Toast.Provider>
     ));
   }
-
-  describe('conformance', () => {
-    it('renders a button and forwards the ref', () => {
-      const ref = vi.fn();
-      renderInRoot(() => (
-        <Toast.Action data-testid="action" ref={ref}>
-          action
-        </Toast.Action>
-      ));
-      const action = screen.getByTestId('action');
-      expect(action).toBeInstanceOf(window.HTMLButtonElement);
-      expect(action).toHaveAttribute('type', 'button');
-      expect(ref).toHaveBeenCalledWith(action);
-    });
-
-    it('applies `class` and `style`', () => {
-      renderInRoot(() => (
-        <Toast.Action data-testid="action" class={() => 'from-state'} style={{ color: 'red' }}>
-          action
-        </Toast.Action>
-      ));
-      const action = screen.getByTestId('action');
-      expect(action).toHaveClass('from-state');
-      expect(action.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props', () => {
-      renderInRoot(() => (
-        <Toast.Action data-testid="action" render={(props) => <button {...props} data-rendered="" />}>
-          action
-        </Toast.Action>
-      ));
-      expect(screen.getByTestId('action')).toHaveAttribute('data-rendered');
-      expect(screen.getByTestId('action')).toHaveTextContent('action');
-    });
-
-    it('renders a non-native button with `nativeButton={false}`', () => {
-      renderInRoot(() => (
-        <Toast.Action data-testid="action" nativeButton={false} render={(props) => <span {...props} />}>
-          action
-        </Toast.Action>
-      ));
-      const action = screen.getByTestId('action');
-      expect(action.tagName).toBe('SPAN');
-      expect(action).toHaveAttribute('role', 'button');
-    });
-  });
 
   it('performs an action when clicked', async () => {
     const onClick = vi.fn();

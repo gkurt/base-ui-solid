@@ -1,13 +1,10 @@
 // Port of packages/react/src/toast/positioner/ToastPositioner.test.tsx
 //
-// Solid: rewritten against `test-utils`; lists are keyed `<For>`. The 'conformance' block
-// (element, ref, class, style, render function) stays alongside `describeConformance`.
-// Dropped: 'positions an anchored toast against its anchor element' (`skipIf(isJSDOM)`: real
-// layout).
+// Solid: rewritten against `test-utils`; lists are keyed `<For>`.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { For } from 'solid-js';
-import { render, screen } from 'test-utils';
+import { isJSDOM, render, screen, waitFor } from 'test-utils';
 import { Toast } from '..';
 import type { ToastManagerAddOptions } from '../useToastManager';
 import { clock } from '../utils/test-utils';
@@ -25,36 +22,6 @@ describe('<Toast.Positioner />', () => {
       return render(() => <Toast.Provider>{node()}</Toast.Provider>);
     },
   }));
-
-  function renderPositioner(props: Partial<Toast.Positioner.Props>) {
-    return render(() => (
-      <Toast.Provider>
-        <Toast.Positioner toast={toast} data-testid="positioner" {...props} />
-      </Toast.Provider>
-    ));
-  }
-
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderPositioner({ ref });
-      const positioner = screen.getByTestId('positioner');
-      expect(positioner).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(positioner);
-    });
-
-    it('applies `class` and `style`', () => {
-      renderPositioner({ class: () => 'from-state', style: { color: 'red' } });
-      const positioner = screen.getByTestId('positioner');
-      expect(positioner).toHaveClass('from-state');
-      expect(positioner.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props', () => {
-      renderPositioner({ render: (props) => <section {...props} /> });
-      expect(screen.getByTestId('positioner').tagName).toBe('SECTION');
-    });
-  });
 
   function AnchoredList() {
     const { toasts } = Toast.useToastManager();
@@ -79,6 +46,60 @@ describe('<Toast.Positioner />', () => {
       </button>
     );
   }
+
+  it.skipIf(isJSDOM)('positions an anchored toast against its anchor element', async () => {
+    function App() {
+      let anchorRef: HTMLButtonElement | null = null;
+      const { add } = Toast.useToastManager();
+      return (
+        <>
+          <button
+            type="button"
+            ref={(element) => {
+              anchorRef = element;
+            }}
+            style={{
+              position: 'absolute',
+              top: '200px',
+              left: '100px',
+              width: '80px',
+              height: '20px',
+            }}
+            onClick={() =>
+              add({
+                id: 'anchored',
+                title: 'title',
+                positionerProps: { anchor: anchorRef, side: 'bottom', sideOffset: 8 },
+              })
+            }
+          >
+            anchor
+          </button>
+          <Toast.Viewport>
+            <AnchoredList />
+          </Toast.Viewport>
+        </>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(() => (
+      <Toast.Provider>
+        <App />
+      </Toast.Provider>
+    ));
+
+    const anchor = screen.getByRole('button', { name: 'anchor' });
+    await user.click(anchor);
+
+    const positioner = screen.getByTestId('anchored');
+    await waitFor(() => expect(positioner).toHaveAttribute('data-side', 'bottom'));
+
+    const anchorRect = anchor.getBoundingClientRect();
+    await waitFor(() => {
+      expect(positioner.getBoundingClientRect().top).toBeCloseTo(anchorRect.bottom + 8, 0);
+    });
+  });
 
   it('falls back to the viewport when no anchor is provided', async () => {
     const user = userEvent.setup();
