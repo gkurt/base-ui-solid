@@ -53,7 +53,7 @@ Same as upstream's `packages/`:
 
 Each is commented where it shows, and skipped tests say why in the test file:
 
-- `useClick`, `useFocus`, `useTriggerFocusGuards`, `useDismiss` and `useHoverPopupInteraction` take a fixed store; triggers (and `NavigationMenu.List`) re-create them per store in a memo.
+- `useDismiss` and `useHoverPopupInteraction` take a fixed store; `NavigationMenu.List` re-creates them per store in a memo (`useClick`, `useFocus`, `useTriggerFocusGuards` and `useHoverTriggerInteraction` accept a store accessor).
 - `useDismiss` treats presses in popup-tree descendants as inside (standing in for React's portal event propagation), but not other portaled content: a press on a nested Dialog's backdrop closes an enclosing Popover (1 Popover test).
 - Which detached trigger claims an already-open popup follows effect order, not tree order.
 - Select: a close that lands in the same settle as the mount leaves no hidden listbox (upstream keeps it through return focus), and one SelectItem close case without `Select.Popup` is not traced yet (2 tests).
