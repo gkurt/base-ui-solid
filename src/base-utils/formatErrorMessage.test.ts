@@ -1,6 +1,7 @@
 // Port of packages/utils/src/formatErrorMessage.test.ts
 import { expect, describe, it, vi, beforeEach, afterEach } from 'vitest';
 import formatErrorMessage, { createFormatErrorMessage } from './formatErrorMessage';
+import { isJSDOM } from './testUtils';
 
 describe('formatErrorMessage', () => {
   describe('in development', () => {
@@ -16,9 +17,7 @@ describe('formatErrorMessage', () => {
   });
 
   // The browser build replaces `process.env.NODE_ENV` at build time, so only jsdom can stub it.
-  // Solid: vite.config.ts `define`s `process.env.NODE_ENV` for the tests too (see src/env.d.ts),
-  // so `vi.stubEnv` cannot reach the replaced constant and these cases cannot run here.
-  describe.skip('in production', () => {
+  describe.skipIf(!isJSDOM)('in production', () => {
     beforeEach(() => {
       vi.stubEnv('NODE_ENV', 'production');
     });

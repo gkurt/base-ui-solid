@@ -2,11 +2,8 @@
 //
 // Solid: a context has no `displayName`; its debug name is the `name` option of `createContext`,
 // read back as the description of the context's `id` symbol (empty when no name is given).
-// 'omits the display name in production' is `skipIf(!isJSDOM)` upstream (the browser build
-// replaces `process.env.NODE_ENV` at build time). Here vite.config.ts `define`s it for jsdom too
-// (see src/env.d.ts), so `vi.stubEnv` cannot reach it and the case is skipped in both
-// environments, as in src/base-utils/formatErrorMessage.test.ts.
 import { afterEach, expect, vi, describe, it } from 'vitest';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('NavigationMenuRootContext', () => {
   afterEach(() => {
@@ -22,7 +19,7 @@ describe('NavigationMenuRootContext', () => {
     expect(NavigationMenuRootContext.id.description).toBe('NavigationMenuRootContext');
   });
 
-  it.skip('omits the display name in production', async () => {
+  it.skipIf(!isJSDOM)('omits the display name in production', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.resetModules();
 

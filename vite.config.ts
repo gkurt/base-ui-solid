@@ -28,8 +28,13 @@ function getBrowserConfig() {
 
 export default defineConfig(({ mode }) => ({
   root: 'playground',
-  // Upstream's dev-only checks read process.env.NODE_ENV.
-  define: { 'process.env.NODE_ENV': JSON.stringify(mode === 'production' ? 'production' : 'development') },
+  // Upstream's dev-only checks read process.env.NODE_ENV. Tests use 'test', as upstream's
+  // packages/*/vitest.config.mts do; in jsdom `vi.stubEnv` can still change it at runtime.
+  define: {
+    'process.env.NODE_ENV': JSON.stringify(
+      mode === 'production' ? 'production' : mode === 'test' ? 'test' : 'development',
+    ),
+  },
   plugins: [solid()],
   server: { port: 5199 },
   resolve: {
