@@ -1,21 +1,19 @@
-// Port of packages/react/src/select/root/SelectRoot.test.tsx (lines 1-2855: from the start up to
-// and including `prop: actionsRef`; the rest lives in SelectRoot.part2/part3.test.tsx).
+// Port of packages/react/src/select/root/SelectRoot.test.tsx
+// One file in upstream order with upstream's gates; the shared suites (`popupConformanceTests`,
+// `popupDismissConformanceTests`, `popupListConformanceTests`) run from `test/` (their headers
+// list what they drop).
 // Dropped:
-// - Nothing from the shared suites: `popupConformanceTests`, `popupDismissConformanceTests` and
-//   `popupListConformanceTests` run from `test/` (their headers list what they drop).
-// - `server-side rendering` (renderToString / hydration).
-// - `skipIf(isJSDOM)` browser-only cases: 'opens on the value that onOpenChange sets when reopened
-//   during the exit animation' and the whole `scroll locking` describe (openMethod tracking and
-//   touch scroll lock), which need CSS animations, layout and real touch scrolling.
-// - 'clears scroll arrow visibility when manually unmounted (strict: %s)' runs once: StrictMode is
-//   React-only.
-// - 'does not dismiss when pressing portalled content inside the popup but outside the list': it
-//   relies on React synthetic events bubbling through `ReactDOM.createPortal` to the popup; a
-//   Solid `<Portal>` has no such tree propagation.
+// - `server-side rendering` > 'does not link Select.Label before hydration' (React
+//   `renderToString` / hydration).
+// - 'clears scroll arrow visibility when manually unmounted (strict: %s)' runs for `strict: false`
+//   only: StrictMode is React-only.
+// Skipped (see the SKIP comments): 'finishes closing when a layout effect closes it on mount',
+// 'scrolls the first selected item into view on open'.
 // Adapted: `setProps` becomes signals read through getters, `act(fn)` becomes `fn(); flush()`,
-// `useIsoLayoutEffect` becomes `onSettled` / `createEffect`, `React.startTransition(set)` becomes a
-// microtask-deferred write (Solid has no transitions of that kind), `key`ed `.map` lists become `<For>`, and the fake-timer renderer becomes
-// `vi.useFakeTimers({ shouldAdvanceTime: true })`.
+// `useIsoLayoutEffect` becomes `onSettled` / `createEffect`, `React.startTransition(set)` becomes
+// a microtask-deferred write (Solid has no transitions of that kind), `key`ed `.map` lists become
+// `<For>`, `ReactDOM.createPortal` becomes `<Portal mount>`, and the fake-timer renderer becomes
+// `useFakeTimers()` below.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, For, onSettled, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
