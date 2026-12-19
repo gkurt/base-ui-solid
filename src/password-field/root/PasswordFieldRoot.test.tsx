@@ -3,16 +3,18 @@
 // signals, `render={<span />}` becomes a tag name, `ReactDOM.createPortal` becomes `<Portal mount>`
 // and a render element that mounts its input later is a render function with a `<Show>`.
 // `React.memo` wrappers are dropped: Solid components never re-render.
-// Adapted: "generates an id that is present in server-rendered markup" and "uses the id from
-// Field.Root in server-rendered markup and keeps it after mount" check the client-rendered markup
-// (no SSR/hydration in this port).
-// Dropped: "submission in a browser" (`skipIf(isJSDOM)` upstream: needs real form submission into
-// an iframe, `formdata` events and React transitions).
+// Dropped: React SSR/hydration (`renderToString`): "generates an id that is present in
+// server-rendered markup", "uses the id from Field.Root in server-rendered markup and keeps it after
+// mount".
+// "submission in a browser" (`skipIf(isJSDOM)`): React's `IS_REACT_ACT_ENVIRONMENT` toggle has no
+// counterpart, and "hides a revealed password on a submit dispatched in a transition" calls
+// `requestSubmit()` directly (Solid has no `React.startTransition` to dispatch it from).
 import { createSignal, onCleanup, onSettled, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, render, screen, wait, waitFor } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { PasswordFieldPreview as PasswordField } from '..';
 import { Field } from '../../field';
 import { Fieldset } from '../../fieldset';
@@ -178,19 +180,6 @@ describe('<PasswordField.Root />', () => {
     });
   });
 
-  it('generates an id for the input and points aria-controls at it', () => {
-    render(() => (
-      <PasswordField.Root>
-        <PasswordField.Input />
-        <PasswordField.Toggle />
-      </PasswordField.Root>
-    ));
-
-    const input = document.querySelector('input')!;
-    expect(input.id).not.toBe('');
-    expect(screen.getByRole('button')).toHaveAttribute('aria-controls', input.id);
-  });
-
   describe('Fieldset integration', () => {
     it('is disabled by a surrounding Fieldset.Root without a Field.Root', () => {
       const onRevealedChange = vi.fn();
@@ -228,23 +217,6 @@ describe('<PasswordField.Root />', () => {
 
       expect(document.querySelector('input')).toBeDisabled();
       expect(screen.getByRole('button')).toBeDisabled();
-    });
-
-    it('uses the id from Field.Root', () => {
-      render(() => (
-        <Field.Root>
-          <Field.Label>Password</Field.Label>
-          <PasswordField.Root>
-            <PasswordField.Input />
-            <PasswordField.Toggle />
-          </PasswordField.Root>
-        </Field.Root>
-      ));
-
-      const id = document.querySelector('input')!.id;
-      expect(id).not.toBe('');
-      expect(screen.getByRole('button')).toHaveAttribute('aria-controls', id);
-      expect(screen.getByText('Password')).toHaveAttribute('for', id);
     });
 
     it('registers an explicit id with Field.Root', () => {
@@ -387,7 +359,7 @@ describe('<PasswordField.Root />', () => {
       expect(input).toHaveAttribute('type', 'password');
     });
 
-    it('follows a `form` attribute changed by an update of only the input', () => {
+    it('follows a `form` attribute changed by a re-render of only the input', () => {
       const [form, setForm] = createSignal('a');
 
       render(() => (
@@ -414,7 +386,7 @@ describe('<PasswordField.Root />', () => {
       expect(input).toHaveAttribute('type', 'password');
     });
 
-    it('follows a form that mounts after the field', () => {
+    it('follows a form that mounts after the field without re-rendering it', () => {
       const [mounted, setMounted] = createSignal(false);
 
       render(() => (
@@ -882,6 +854,159 @@ describe('<PasswordField.Root />', () => {
       expect(input).toHaveAttribute('type', 'text');
       fireEvent.reset(input.form!);
       expect(input).toHaveAttribute('type', 'password');
+    });
+
+    describe.skipIf(isJSDOM)('submission in a browser', () => {
+      function App(props: {
+        trigger: 'submit-button' | 'request-submit' | 'submit-method';
+        updateOnSubmit: boolean;
+        controlled: boolean;
+      }) {
+        const [submitCount, setSubmitCount] = createSignal(0);
+        const [revealed, setRevealed] = createSignal(true);
+        let formRef: HTMLFormElement | undefined;
+        return (
+          <>
+            {/* Submitting into the iframe builds the form data without navigating the page. */}
+            <iframe name="submit-target" title="submit target" />
+            <form
+              ref={formRef}
+              action="about:blank"
+              target="submit-target"
+              onSubmit={() => {
+                if (props.updateOnSubmit) {
+                  setSubmitCount((count) => count + 1);
+                }
+              }}
+            >
+              <PasswordField.Root
+                {...(props.controlled
+                  ? {
+                      get revealed() {
+                        return revealed();
+                      },
+                      onRevealedChange: setRevealed,
+                    }
+                  : { defaultRevealed: true })}
+              >
+                <PasswordField.Input name="password" defaultValue="hunter2" />
+                <PasswordField.Toggle />
+              </PasswordField.Root>
+              <output>{submitCount()}</output>
+              {props.trigger === 'submit-button' ? (
+                <button type="submit">Sign in</button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    props.trigger === 'submit-method'
+                      ? formRef!.submit()
+                      : formRef!.requestSubmit()
+                  }
+                >
+                  Sign in
+                </button>
+              )}
+            </form>
+          </>
+        );
+      }
+
+      it('hides a revealed password on a submit dispatched in a transition', async () => {
+        render(() => (
+          <>
+            <iframe name="transition-target" title="submit target" />
+            <form action="about:blank" target="transition-target">
+              <PasswordField.Root defaultRevealed>
+                <PasswordField.Input />
+                <PasswordField.Toggle />
+              </PasswordField.Root>
+            </form>
+          </>
+        ));
+
+        const input = document.querySelector('input')!;
+        expect(input.type).toBe('text');
+
+        // Solid: no `React.startTransition`; the submit is dispatched directly.
+        input.form!.requestSubmit();
+
+        await waitFor(() => {
+          expect(input.type).toBe('password');
+        });
+        expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'false');
+      });
+
+      it.each([
+        {
+          name: 'a submit button',
+          hides: true,
+          trigger: 'submit-button',
+          updateOnSubmit: false,
+          controlled: false,
+        },
+        {
+          name: 'a submit button whose onSubmit updates state',
+          hides: true,
+          trigger: 'submit-button',
+          updateOnSubmit: true,
+          controlled: false,
+        },
+        {
+          name: 'requestSubmit() in onClick',
+          hides: true,
+          trigger: 'request-submit',
+          updateOnSubmit: false,
+          controlled: false,
+        },
+        {
+          name: 'form.submit() in onClick, which fires no submit event or hide',
+          hides: false,
+          trigger: 'submit-method',
+          updateOnSubmit: false,
+          controlled: false,
+        },
+        {
+          name: 'a submit button whose onSubmit updates state, with `revealed` controlled',
+          hides: true,
+          trigger: 'submit-button',
+          updateOnSubmit: true,
+          controlled: true,
+        },
+      ] as const)(
+        'has type password or autocomplete off when the form data is built after submitting through $name',
+        async ({ trigger, updateOnSubmit, controlled, hides }) => {
+          render(() => (
+            <App trigger={trigger} updateOnSubmit={updateOnSubmit} controlled={controlled} />
+          ));
+
+          const input = document.querySelector<HTMLInputElement>('input[name="password"]')!;
+          // What the browser sees when it reads the form: a password field, or a text field with
+          // autocomplete off.
+          const seenAtFormData: string[] = [];
+          input.form!.addEventListener('formdata', () => {
+            seenAtFormData.push(
+              input.type === 'password' || input.autocomplete === 'off'
+                ? 'protected'
+                : `${input.type}, ${input.autocomplete}`,
+            );
+          });
+
+          expect(input.type).toBe('text');
+
+          // Real browser input dispatches the click with an empty stack, so microtasks run
+          // between listeners, as they do for a user.
+          const { userEvent: browserUserEvent } = await import('vitest/browser');
+          await browserUserEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+          expect(seenAtFormData).toEqual(['protected']);
+          // Gives the `form.submit()` case time to show it doesn't hide.
+          await wait(10);
+          await waitFor(() => {
+            expect(input.type).toBe(hides ? 'password' : 'text');
+          });
+        },
+      );
     });
   });
 });

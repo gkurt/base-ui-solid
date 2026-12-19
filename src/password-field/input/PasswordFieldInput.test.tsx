@@ -2,23 +2,21 @@
 // Solid: `act` becomes a direct call followed by `flush()`, `setProps`/`React.useState` become
 // signals, `fireEvent.change` on the text input becomes `fireEvent.input`, React element render
 // props (`render={<Input />}`) become render functions, and the attribute props use Solid's names
-// (`autocomplete`, `autocapitalize`, `autocorrect`, `spellcheck`, `for`, `class`). A few direct
-// checks stay alongside `describeConformance`.
+// (`autocomplete`, `autocapitalize`, `autocorrect`, `spellcheck`, `for`, `class`).
 // Dropped:
-// - "renders type="password" on the server ..." and "preserves a value populated before
-//   hydration ..." (no SSR/hydration in this port).
-// - "does not switch the type again when a changing ref reattaches to the same input" and "makes a
-//   native input that replaces another one while revealed a password field first": React
-//   re-attaches ref callbacks and remounts keyed render elements; Solid reads `render` once and
-//   attaches the input once, so neither can happen.
-// - "keeps an id set on the render element and points the toggle at it" and "is labeled by
-//   Field.Label when the render element sets the id": an id the render callback sets itself is
-//   opaque to the component (see `internals/resolveRenderedId.ts`; upstream reads it from the
-//   React element's props).
+// - React SSR/hydration (`renderToString`): "renders type="password" on the server and follows the
+//   visibility after hydration", "preserves a value populated before hydration and reveals it as
+//   text".
+// "keeps an id set on the render element and points the toggle at it" and "is labeled by
+// Field.Label when the render element sets the id" pass the id on the part and render through a
+// `render` function: an id the render callback sets itself is opaque to the component (PORTING.md:
+// resolvers that read `render.props` reduce to the component's own props). "makes a native input
+// that replaces another one while revealed a password field first" replaces the input by reading a
+// signal in the render function instead of a React `key`.
 // Adapted: "mounts as a password input and then follows the visibility" records the `type`
 // writes with a MutationObserver, because Solid runs refs before it sets attributes.
 import { createSignal } from 'solid-js';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { PasswordFieldPreview as PasswordField } from '..';
@@ -27,6 +25,12 @@ import { Input } from '../../input';
 import { Form } from '../../form';
 import { fieldControlConformanceTests } from '../../../test/fieldControlConformanceTests';
 import { describeConformance } from '../../../test/describeConformance';
+
+async function flushMicrotasks() {
+  await Promise.resolve();
+  await Promise.resolve();
+  flush();
+}
 
 function queryHideNativeRevealStyle() {
   return (
@@ -43,19 +47,6 @@ describe('<PasswordField.Input />', () => {
       return render(() => <PasswordField.Root>{node()}</PasswordField.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders an input and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <PasswordField.Root>
-          <PasswordField.Input data-testid="input" ref={(el: HTMLElement) => (element = el)} />
-        </PasswordField.Root>
-      ));
-      expect(screen.getByTestId('input').tagName).toBe('INPUT');
-      expect(element).toBe(screen.getByTestId('input'));
-    });
-  });
 
   fieldControlConformanceTests({
     createComponent: (props) => (
@@ -152,6 +143,87 @@ describe('<PasswordField.Input />', () => {
     expect(document.querySelector('input')).toHaveAttribute('type', 'text');
   });
 
+  it('does not switch the type again when a changing ref reattaches to the same input', async () => {
+    function App() {
+      const [value, setValue] = createSignal('');
+      return (
+        <PasswordField.Root defaultRevealed>
+          {/* An inline ref reattaches on every render. */}
+          <PasswordField.Input value={value()} onValueChange={setValue} ref={() => {}} />
+        </PasswordField.Root>
+      );
+    }
+
+    render(() => <App />);
+    const input = document.querySelector('input')!;
+    expect(input).toHaveAttribute('type', 'text');
+
+    // React writes the same `type` on each update, which keeps the undo history. Switching it to
+    // `password` and back doesn't.
+    const previousTypes: Array<string | null> = [];
+    const observer = new MutationObserver((records) => {
+      records.forEach((record) => previousTypes.push(record.oldValue));
+    });
+    observer.observe(input, { attributeFilter: ['type'], attributeOldValue: true });
+    onTestFinished(() => observer.disconnect());
+
+    fireEvent.input(input, { target: { value: 'a' } });
+    fireEvent.input(input, { target: { value: 'ab' } });
+    await flushMicrotasks();
+    previousTypes.push(...observer.takeRecords().map((record) => record.oldValue));
+
+    expect(input.value).toBe('ab');
+    expect(previousTypes).not.toContain('password');
+  });
+
+  it('makes a native input that replaces another one while revealed a password field first', async () => {
+    // Solid: upstream remounts a keyed render element (`<input key={step} />`); here the render
+    // function reads the step, so a new step renders a new input.
+    const [step, setStep] = createSignal(0);
+    render(() => (
+      <PasswordField.Root>
+        <PasswordField.Input
+          render={(props) => {
+            step();
+            return <input {...props} />;
+          }}
+        />
+        <PasswordField.Toggle />
+      </PasswordField.Root>
+    ));
+    screen.getByRole('button').click();
+    flush();
+
+    const firstInput = document.querySelector('input')!;
+    expect(firstInput).toHaveAttribute('type', 'text');
+
+    const types: Array<string | null> = [];
+    const collect = (records: MutationRecord[]) => {
+      records.forEach((record) => {
+        if (record.target !== firstInput) {
+          types.push(record.oldValue);
+        }
+      });
+    };
+    const observer = new MutationObserver(collect);
+
+    observer.observe(document.body, {
+      subtree: true,
+      attributeFilter: ['type'],
+      attributeOldValue: true,
+    });
+    onTestFinished(() => observer.disconnect());
+
+    setStep(1);
+    await flushMicrotasks();
+    collect(observer.takeRecords());
+
+    const replacement = document.querySelector('input')!;
+    expect(replacement).not.toBe(firstInput);
+    expect(replacement).toHaveAttribute('type', 'text');
+    expect(types).toContain('password');
+  });
+
   it('turns autocomplete off while revealed and restores the hint when hidden again', () => {
     render(() => (
       <PasswordField.Root>
@@ -240,6 +312,18 @@ describe('<PasswordField.Input />', () => {
     expect(screen.getByRole('button')).toHaveAttribute('aria-controls', 'input-id');
   });
 
+  it('keeps an id set on the render element and points the toggle at it', () => {
+    render(() => (
+      <PasswordField.Root id="root-id">
+        <PasswordField.Input id="actual" render={(props) => <input {...props} />} />
+        <PasswordField.Toggle />
+      </PasswordField.Root>
+    ));
+
+    expect(document.querySelector('input')).toHaveAttribute('id', 'actual');
+    expect(screen.getByRole('button')).toHaveAttribute('aria-controls', 'actual');
+  });
+
   it('supports a controlled value with onValueChange', () => {
     const onValueChange = vi.fn();
 
@@ -270,6 +354,21 @@ describe('<PasswordField.Input />', () => {
   });
 
   describe('Field integration', () => {
+    it('is labeled by Field.Label when the render element sets the id', () => {
+      render(() => (
+        <Field.Root>
+          <Field.Label>Password</Field.Label>
+          <PasswordField.Root>
+            <PasswordField.Input id="actual" render={(props) => <input {...props} />} />
+            <PasswordField.Toggle />
+          </PasswordField.Root>
+        </Field.Root>
+      ));
+
+      expect(screen.getByLabelText('Password')).toHaveAttribute('id', 'actual');
+      expect(screen.getByRole('button')).toHaveAttribute('aria-controls', 'actual');
+    });
+
     it('validates once per edit when rendering a Base UI Input', () => {
       const validate = vi.fn(() => null);
       render(() => (

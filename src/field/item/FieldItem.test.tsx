@@ -1,13 +1,13 @@
-// Port of packages/react/src/field/item/FieldItem.test.tsx (rewritten for Solid rendering)
-// A few direct element checks stay alongside `describeConformance`.
-// Dropped (need components not ported yet: Checkbox, CheckboxGroup, Radio, RadioGroup):
-// 'disables a wrapped checkbox', 'disables a wrapped radio', 'associates a Field.Item label with a
-// parent checkbox'. The Field.Item side of them (disabled state and its own label scope) is
-// covered below with Field.Control.
+// Port of packages/react/src/field/item/FieldItem.test.tsx
 import { expect, vi, describe, it } from 'vitest';
 import type { JSX } from '@solidjs/web';
+import userEvent from '@testing-library/user-event';
 import { render, screen } from 'test-utils';
 import { Field } from '..';
+import { Checkbox } from '../../checkbox';
+import { CheckboxGroup } from '../../checkbox-group';
+import { Radio } from '../../radio';
+import { RadioGroup } from '../../radio-group';
 import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Field.Item />', () => {
@@ -17,19 +17,6 @@ describe('<Field.Item />', () => {
       return render(() => <Field.Root>{node()}</Field.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <Field.Root>
-          <Field.Item data-testid="item" ref={(el: HTMLElement) => (element = el)} />
-        </Field.Root>
-      ));
-      expect(screen.getByTestId('item').tagName).toBe('DIV');
-      expect(element).toBe(screen.getByTestId('item'));
-    });
-  });
 
   describe('prop: disabled', () => {
     it('reflects disabled state on the item', () => {
@@ -49,35 +36,76 @@ describe('<Field.Item />', () => {
       expect(renderItem.mock.lastCall?.[0].disabled).toBe(true);
     });
 
-    it('disables the label and description inside the item', () => {
+    it('disables a wrapped checkbox', async () => {
+      const onValueChange = vi.fn();
+      const user = userEvent.setup();
       render(() => (
-        <Field.Root>
-          <Field.Item disabled>
-            <Field.Label data-testid="label">Label</Field.Label>
-            <Field.Description data-testid="description">Description</Field.Description>
-          </Field.Item>
+        <Field.Root name="apple">
+          <CheckboxGroup defaultValue={[]} onValueChange={onValueChange}>
+            <Field.Item disabled>
+              <Checkbox.Root value="fuji-apple" />
+            </Field.Item>
+            <Field.Item>
+              <Checkbox.Root value="gala-apple" />
+            </Field.Item>
+          </CheckboxGroup>
         </Field.Root>
       ));
+      const [checkbox1, checkbox2] = screen.getAllByRole('checkbox');
+      await user.click(checkbox1);
+      expect(onValueChange.mock.calls.length).toBe(0);
+      await user.click(checkbox2);
+      expect(onValueChange.mock.calls.length).toBe(1);
+    });
 
-      expect(screen.getByTestId('label')).toHaveAttribute('data-disabled');
-      expect(screen.getByTestId('description')).toHaveAttribute('data-disabled');
+    it('disables a wrapped radio', async () => {
+      const onValueChange = vi.fn();
+      const user = userEvent.setup();
+      render(() => (
+        <Field.Root name="apple">
+          <RadioGroup defaultValue="" onValueChange={onValueChange}>
+            <Field.Item disabled>
+              <Radio.Root value="fuji-apple" />
+            </Field.Item>
+            <Field.Item>
+              <Radio.Root value="gala-apple" />
+            </Field.Item>
+          </RadioGroup>
+        </Field.Root>
+      ));
+      const [radio1, radio2] = screen.getAllByRole('radio');
+      await user.click(radio1);
+      expect(onValueChange.mock.calls.length).toBe(0);
+      await user.click(radio2);
+      expect(onValueChange.mock.calls.length).toBe(1);
     });
   });
 
-  it('scopes the label association to the item', () => {
+  it('associates a Field.Item label with a parent checkbox', async () => {
+    const user = userEvent.setup();
     render(() => (
       <Field.Root>
-        <Field.Item>
-          <Field.Label data-testid="label">Item label</Field.Label>
-          <Field.Control data-testid="control" />
-        </Field.Item>
+        <CheckboxGroup allValues={['a', 'b']}>
+          <Field.Item>
+            <Field.Label>
+              <Checkbox.Root parent data-testid="parent" />
+              Toggle all
+            </Field.Label>
+          </Field.Item>
+          <Checkbox.Root value="a" data-testid="a" />
+          <Checkbox.Root value="b" data-testid="b" />
+        </CheckboxGroup>
       </Field.Root>
     ));
 
-    expect(screen.getByTestId('label')).toHaveAttribute('for', screen.getByTestId('control').id);
-    expect(screen.getByTestId('control')).toHaveAttribute(
-      'aria-labelledby',
-      screen.getByTestId('label').id,
-    );
+    const label = screen.getByText('Toggle all').closest('label') as HTMLLabelElement;
+    const parent = screen.getByTestId('parent');
+
+    expect(label).toHaveAttribute('for');
+    expect(label.control).toHaveAttribute('type', 'checkbox');
+    await user.click(screen.getByText('Toggle all'));
+    expect(parent).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('a')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('b')).toHaveAttribute('aria-checked', 'true');
   });
 });

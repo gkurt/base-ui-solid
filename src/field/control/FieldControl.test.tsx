@@ -1,19 +1,14 @@
-// Port of packages/react/src/field/control/FieldControl.test.tsx (rewritten for Solid rendering)
+// Port of packages/react/src/field/control/FieldControl.test.tsx
 //
 // React `fireEvent.change` on a text input becomes `fireEvent.input` (Solid binds native events).
-// A few direct element checks stay alongside `describeConformance`.
+// `setProps({ children })` becomes a signal on the changed prop.
 //
 // Dropped:
 // - React render-count cases (Solid components run once, there is nothing to count):
 //   'avoids rerendering for uncontrolled input changes',
 //   'renders once per keystroke for controlled input changes'.
-// - Real-browser cases (skipped in jsdom upstream as well): 'validates once when Enter implicitly
-//   submits a form', 'validates when Enter does not implicitly submit the form', 'validates when a
-//   disabled submit button blocks implicit submission'.
-// - SSR / hydration: 'should sync focused state when autoFocus is used with SSR'.
-// - 'forwards a changing defaultValue without warning': the React warning it guards against
-//   (switching an uncontrolled input's `defaultValue`) has no Solid counterpart; the forwarding
-//   itself is covered by 'keeps filled state from the edited value when defaultValue changes'.
+// - React SSR/hydration (`renderToString`, `skipIf(isJSDOM)` upstream): 'should sync focused state
+//   when autoFocus is used with SSR'.
 // FieldControl.spec.tsx (type test for `ref` with a `<textarea>` render element) is not ported:
 // `render` takes a tag name or a function here, and `ref` typing follows the JSX props.
 import { describe, expect, it, vi } from 'vitest';
@@ -21,6 +16,7 @@ import { createSignal, Show } from 'solid-js';
 import { render, screen, fireEvent, flush, waitFor } from 'test-utils';
 import { Field } from '..';
 import { Form } from '../../form';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { fieldControlConformanceTests } from '../../../test/fieldControlConformanceTests';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -37,50 +33,6 @@ describe('<Field.Control />', () => {
       return render(() => <Field.Root>{node()}</Field.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders an <input> by default', () => {
-      render(() => (
-        <Field.Root>
-          <Field.Control data-testid="control" />
-        </Field.Root>
-      ));
-      expect(screen.getByTestId('control').tagName).toBe('INPUT');
-    });
-
-    it('accepts a tag name and a function in `render`', () => {
-      render(() => (
-        <Field.Root>
-          <Field.Control data-testid="tag" render="textarea" />
-          <Field.Control
-            data-testid="fn"
-            render={(props, state) => <input {...props} data-disabled-state={String(state.disabled)} />}
-          />
-        </Field.Root>
-      ));
-      expect(screen.getByTestId('tag').tagName).toBe('TEXTAREA');
-      expect(screen.getByTestId('fn')).toHaveAttribute('data-disabled-state', 'false');
-    });
-
-    it('calls `class` with the state', () => {
-      render(() => (
-        <Field.Root disabled>
-          <Field.Control data-testid="control" class={(state) => (state.disabled ? 'off' : 'on')} />
-        </Field.Root>
-      ));
-      expect(screen.getByTestId('control')).toHaveClass('off');
-    });
-
-    it('forwards `ref`', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <Field.Root>
-          <Field.Control ref={(el: HTMLInputElement) => (element = el)} />
-        </Field.Root>
-      ));
-      expect(element).toBeInstanceOf(HTMLInputElement);
-    });
-  });
 
   fieldControlConformanceTests({ createComponent: (props) => <Field.Control {...props} /> });
 
@@ -342,6 +294,31 @@ describe('<Field.Control />', () => {
     expect(root).not.toHaveAttribute('data-filled');
   });
 
+  it('forwards a changing defaultValue without warning', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const [defaultValue, setDefaultValue] = createSignal('');
+      render(() => (
+        <Field.Root data-testid="root">
+          <Field.Control defaultValue={defaultValue()} />
+        </Field.Root>
+      ));
+
+      const root = screen.getByTestId('root');
+      expect(root).not.toHaveAttribute('data-filled');
+
+      setDefaultValue('value');
+      flush();
+
+      expect(screen.getByRole('textbox')).toHaveValue('value');
+      expect(root).toHaveAttribute('data-filled', '');
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('keeps filled state from the edited value when defaultValue changes', () => {
     const [defaultValue, setDefaultValue] = createSignal('');
     render(() => (
@@ -412,6 +389,83 @@ describe('<Field.Control />', () => {
     expect(validate).not.toHaveBeenCalled();
     expect(screen.getByText('Server error')).toBeInTheDocument();
   });
+
+  it.skipIf(isJSDOM)('validates once when Enter implicitly submits a form', async () => {
+    // Real browser input is needed: implicit form submission on Enter is browser behavior.
+    const { userEvent: user } = await import('vitest/browser');
+    const validate = vi.fn(() => null);
+    const handleSubmit = vi.fn((event: SubmitEvent) => event.preventDefault());
+
+    render(() => (
+      <Form onSubmit={handleSubmit}>
+        <Field.Root validate={validate}>
+          <Field.Control defaultValue="a" />
+        </Field.Root>
+        <button type="submit">submit</button>
+      </Form>
+    ));
+
+    const control = screen.getByRole<HTMLInputElement>('textbox');
+
+    await user.type(control, '[Enter]');
+    flush();
+
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(handleSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it.skipIf(isJSDOM)('validates when Enter does not implicitly submit the form', async () => {
+    // Real browser input is needed: implicit form submission on Enter is browser behavior.
+    const { userEvent: user } = await import('vitest/browser');
+    const validate = vi.fn(() => null);
+    const handleSubmit = vi.fn();
+
+    render(() => (
+      <Form onSubmit={handleSubmit}>
+        <Field.Root validate={validate}>
+          <Field.Control defaultValue="a" />
+        </Field.Root>
+        <input />
+      </Form>
+    ));
+
+    const control = screen.getByDisplayValue<HTMLInputElement>('a');
+
+    await user.type(control, '[Enter]');
+    flush();
+
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(handleSubmit).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(isJSDOM)(
+    'validates when a disabled submit button blocks implicit submission',
+    async () => {
+      // Real browser input is needed: implicit form submission on Enter is browser behavior.
+      const { userEvent: user } = await import('vitest/browser');
+      const validate = vi.fn(() => null);
+      const handleSubmit = vi.fn();
+
+      render(() => (
+        <Form onSubmit={handleSubmit}>
+          <Field.Root validate={validate}>
+            <Field.Control defaultValue="a" />
+          </Field.Root>
+          <button type="submit" disabled>
+            submit
+          </button>
+        </Form>
+      ));
+
+      const control = screen.getByRole<HTMLInputElement>('textbox');
+
+      await user.type(control, '[Enter]');
+      flush();
+
+      expect(validate).toHaveBeenCalledTimes(1);
+      expect(handleSubmit).not.toHaveBeenCalled();
+    },
+  );
 
   it('validates the latest value when Enter does not submit the form', async () => {
     const validate = vi.fn((_value: unknown) => null);

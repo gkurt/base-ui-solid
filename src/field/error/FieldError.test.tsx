@@ -1,17 +1,21 @@
-// Port of packages/react/src/field/error/FieldError.test.tsx (rewritten for Solid rendering)
+// Port of packages/react/src/field/error/FieldError.test.tsx
 //
 // React `fireEvent.change` on a text input becomes `fireEvent.input` (Solid binds native events).
-// A few direct element checks stay alongside `describeConformance`.
 //
 // Dropped:
-// - React element render props (no Solid counterpart; `render` takes a tag name or a function,
-//   whose returned element's own id is opaque to the component): 'describes the control with the
-//   id of the render element', 'does not reference a missing id when the render element removes
-//   it', 'does not unwrap a pending lazy render element while hidden'.
-// - Real-browser animation cases (skipped in jsdom upstream as well): 'triggers enter animation
-//   via data-starting-style when mounting', 'applies data-ending-style before unmount'.
-import { describe, expect, it } from 'vitest';
-import { render, screen, fireEvent } from 'test-utils';
+// - 'does not reference a missing id when the render element removes it': it removes the id through
+//   a React element `render` prop (`render={<div id={undefined} />}`), whose props Solid has no
+//   counterpart for (PORTING.md: resolvers that read `render.props` reduce to the component's own
+//   props).
+// - 'does not unwrap a pending lazy render element while hidden': a React Server Component's
+//   `react.lazy` render element (`reactMajor < 19` gate upstream).
+// 'describes the control with the id of the render element' passes the id on the part and renders
+// it through a `render` function.
+import { afterEach, describe, expect, it } from 'vitest';
+import { createSignal } from 'solid-js';
+import userEvent from '@testing-library/user-event';
+import { render, screen, fireEvent, waitFor } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Field } from '..';
 import { Form } from '../../form';
 import { describeConformance } from '../../../test/describeConformance';
@@ -23,52 +27,6 @@ describe('<Field.Error />', () => {
       return render(() => <Field.Root invalid>{node()}</Field.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a <div> by default', () => {
-      render(() => (
-        <Field.Root invalid>
-          <Field.Error match data-testid="error" />
-        </Field.Root>
-      ));
-      expect(screen.getByTestId('error').tagName).toBe('DIV');
-    });
-
-    it('accepts a tag name and a function in `render`', () => {
-      render(() => (
-        <Field.Root invalid>
-          <Field.Error match data-testid="tag" render="span" />
-          <Field.Error
-            match
-            data-testid="fn"
-            render={(props, state) => <p {...props} data-valid-state={String(state.valid)} />}
-          />
-        </Field.Root>
-      ));
-      expect(screen.getByTestId('tag').tagName).toBe('SPAN');
-      expect(screen.getByTestId('fn').tagName).toBe('P');
-      expect(screen.getByTestId('fn')).toHaveAttribute('data-valid-state', 'false');
-    });
-
-    it('calls `class` with the state', () => {
-      render(() => (
-        <Field.Root invalid>
-          <Field.Error match data-testid="error" class={(state) => (state.valid ? 'ok' : 'ko')} />
-        </Field.Root>
-      ));
-      expect(screen.getByTestId('error')).toHaveClass('ko');
-    });
-
-    it('forwards `ref`', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <Field.Root invalid>
-          <Field.Error match ref={(el: HTMLDivElement) => (element = el)} />
-        </Field.Root>
-      ));
-      expect(element).toBeInstanceOf(HTMLDivElement);
-    });
-  });
 
   it('should set aria-describedby on the control automatically', () => {
     render(() => (
@@ -360,6 +318,135 @@ describe('<Field.Error />', () => {
       ));
 
       expect(screen.queryByText('Message')).not.toBe(null);
+    });
+  });
+
+  describe.skipIf(isJSDOM)('animations', () => {
+    afterEach(() => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    });
+
+    it('triggers enter animation via data-starting-style when mounting', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      let transitionFinished = false;
+      function notifyTransitionFinished() {
+        transitionFinished = true;
+      }
+
+      const style = `
+        .animation-test-error {
+          transition: opacity 1ms;
+        }
+
+        .animation-test-error[data-starting-style],
+        .animation-test-error[data-ending-style] {
+          opacity: 0;
+        }
+      `;
+
+      function Test() {
+        const [showError, setShowError] = createSignal(false);
+
+        function handleShowError() {
+          setShowError(true);
+        }
+
+        return (
+          <div>
+            <style innerHTML={style} />
+            <button onClick={handleShowError}>Show</button>
+            <Field.Root>
+              <Field.Control required />
+              <Field.Error
+                class="animation-test-error"
+                data-testid="error"
+                match={showError()}
+                onTransitionEnd={notifyTransitionFinished}
+              >
+                Message
+              </Field.Error>
+            </Field.Root>
+          </div>
+        );
+      }
+
+      const user = userEvent.setup();
+      render(() => <Test />);
+      expect(screen.queryByTestId('error')).toBe(null);
+
+      await user.click(screen.getByText('Show'));
+
+      await waitFor(() => {
+        expect(transitionFinished).toBe(true);
+      });
+
+      expect(screen.getByTestId('error')).not.toBe(null);
+    });
+
+    it('applies data-ending-style before unmount', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-error[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
+
+      function Test() {
+        const [showError, setShowError] = createSignal(true);
+
+        function handleHideError() {
+          setShowError(false);
+        }
+
+        return (
+          <div>
+            <style innerHTML={style} />
+            <button onClick={handleHideError}>Hide</button>
+            <Field.Root>
+              <Field.Control required />
+              <Field.Error class="animation-test-error" data-testid="error" match={showError()}>
+                Message
+              </Field.Error>
+            </Field.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
+      expect(screen.getByTestId('error')).not.toBe(null);
+
+      // `user.click` can yield a frame, which is long enough for the 1ms animation to finish.
+      fireEvent.click(screen.getByText('Hide'));
+
+      expect(screen.getByTestId('error')).toHaveAttribute('data-ending-style');
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('error')).toBe(null);
+      });
+    });
+  });
+
+  describe('prop: render', () => {
+    it('describes the control with the id of the render element', () => {
+      render(() => (
+        <Field.Root invalid>
+          <Field.Control />
+          <Field.Error match id="custom" render={(props) => <div {...props} />}>
+            Message
+          </Field.Error>
+        </Field.Root>
+      ));
+
+      expect(screen.getByText('Message')).toHaveAttribute('id', 'custom');
+      expect(screen.getByRole('textbox')).toHaveAttribute('aria-describedby', 'custom');
     });
   });
 });

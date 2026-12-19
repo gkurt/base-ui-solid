@@ -1,10 +1,12 @@
-// Port of packages/react/src/field/label/FieldLabel.test.tsx (rewritten for Solid rendering)
-// A few direct element checks stay alongside `describeConformance`.
-// Dropped (React element `render` props, whose `id` the port cannot read, and React components
-// that render nothing): 'does not warn when the render function returns no element', 'labels the
-// control with the id of the render element', 'does not reference a missing id when the render
-// element removes it', 'labels the control with the id prop when the render element id goes
-// away'. Render functions are covered below instead.
+// Port of packages/react/src/field/label/FieldLabel.test.tsx
+// Dropped: 'does not reference a missing id when the render element removes it' and 'labels the
+// control with the id prop when the render element id goes away': both change the id through a
+// React element `render` prop (`render={<label id={undefined} />}`), whose props Solid has no
+// counterpart for (PORTING.md: resolvers that read `render.props` reduce to the component's own
+// props).
+// 'labels the control with the id of the render element' passes the id on the part and renders it
+// through a `render` function; 'does not warn when the render function returns no element' renders
+// through a function that returns `null` (upstream: a `forwardRef` component returning `null`).
 import { expect, describe, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, fireEvent } from 'test-utils';
@@ -19,19 +21,6 @@ describe('<Field.Label />', () => {
       return render(() => <Field.Root>{node()}</Field.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a label and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <Field.Root>
-          <Field.Label ref={(el: HTMLElement) => (element = el)}>Label</Field.Label>
-        </Field.Root>
-      ));
-      expect(screen.getByText('Label').tagName).toBe('LABEL');
-      expect(element).toBe(screen.getByText('Label'));
-    });
-  });
 
   it('should set htmlFor referencing the control automatically', () => {
     render(() => (
@@ -130,6 +119,22 @@ describe('<Field.Label />', () => {
       errorSpy.mockRestore();
     });
 
+    it('does not warn when the render function returns no element', () => {
+      const errorSpy = vi
+        .spyOn(console, 'error')
+        .mockName('console.error')
+        .mockImplementation(() => {});
+
+      render(() => (
+        <Field.Root>
+          <Field.Label render={() => null}>Label</Field.Label>
+        </Field.Root>
+      ));
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
     it('errors if nativeLabel=true but ref is not a label', () => {
       const errorSpy = vi
         .spyOn(console, 'error')
@@ -189,7 +194,7 @@ describe('<Field.Label />', () => {
   });
 
   describe('prop: render', () => {
-    it('labels the control with the id passed to the render function', () => {
+    it('labels the control with the id of the render element', () => {
       render(() => (
         <Field.Root>
           <Field.Control />

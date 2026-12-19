@@ -1,11 +1,14 @@
-// Port of packages/react/src/fieldset/root/FieldsetRoot.test.tsx (rewritten for Solid rendering)
-// A few direct checks stay alongside `describeConformance`.
-// Dropped (needs components not ported yet, rendered as React elements: RadioGroup,
-// CheckboxGroup, Checkbox, Slider): 'passes disabled to rendered Base UI roots'.
+// Port of packages/react/src/fieldset/root/FieldsetRoot.test.tsx
+// Solid: React element `render` props (`render={<RadioGroup />}`) become render functions that
+// spread the merged props onto the Base UI root.
 import { expect, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, fireEvent } from 'test-utils';
+import { Checkbox } from '../../checkbox';
+import { CheckboxGroup } from '../../checkbox-group';
 import { Field } from '../../field';
+import { RadioGroup } from '../../radio-group';
+import { Slider } from '../../slider';
 import { Fieldset } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -14,22 +17,6 @@ describe('<Fieldset.Root />', () => {
     refInstanceof: window.HTMLFieldSetElement,
     render,
   }));
-
-  describe('conformance', () => {
-    it('renders a fieldset and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => <Fieldset.Root data-testid="fieldset" ref={(el: HTMLElement) => (element = el)} />);
-      expect(screen.getByTestId('fieldset').tagName).toBe('FIELDSET');
-      expect(element).toBe(screen.getByTestId('fieldset'));
-    });
-
-    it('accepts a class callback with the state', () => {
-      render(() => (
-        <Fieldset.Root disabled data-testid="fieldset" class={(state) => (state.disabled ? 'off' : 'on')} />
-      ));
-      expect(screen.getByTestId('fieldset')).toHaveClass('off');
-    });
-  });
 
   it('sets the native disabled attribute', () => {
     render(() => (
@@ -94,5 +81,33 @@ describe('<Fieldset.Root />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enable outer' }));
     expect(screen.getByTestId('control')).not.toBeDisabled();
     expect(screen.getByTestId('root')).not.toHaveAttribute('data-disabled');
+  });
+
+  it('passes disabled to rendered Base UI roots', () => {
+    render(() => (
+      <div>
+        <Fieldset.Root
+          disabled
+          render={(props) => <RadioGroup {...(props as any)} data-testid="radio-group" />}
+        />
+        <Fieldset.Root disabled render={(props) => <CheckboxGroup {...(props as any)} />}>
+          <Checkbox.Root name="apple" data-testid="checkbox" />
+        </Fieldset.Root>
+        <Fieldset.Root
+          disabled
+          render={(props) => <Slider.Root {...(props as any)} defaultValue={50} />}
+        >
+          <Slider.Control data-testid="slider-control">
+            <Slider.Track>
+              <Slider.Thumb />
+            </Slider.Track>
+          </Slider.Control>
+        </Fieldset.Root>
+      </div>
+    ));
+
+    expect(screen.getByTestId('radio-group')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('checkbox')).toHaveAttribute('data-disabled');
+    expect(screen.getByTestId('slider-control')).toHaveAttribute('data-disabled');
   });
 });

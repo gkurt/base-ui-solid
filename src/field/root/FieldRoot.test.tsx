@@ -1,55 +1,39 @@
-// Port of packages/react/src/field/root/FieldRoot.test.tsx (rewritten for Solid rendering)
+// Port of packages/react/src/field/root/FieldRoot.test.tsx
 //
 // React `fireEvent.change` on text inputs becomes `fireEvent.input` (Solid binds native events).
 // `act(async () => { resolve(); await flushMicrotasks(); })` becomes `resolve(); await flushMicrotasks()`.
+// Conditional children and `rerender`/`SwappableField` swaps become `<Show>` driven by a signal.
+// React element `render` props become render functions.
 //
-// Dropped cases:
-// - React-only:
-//   - does not set `aria-labelledby` during SSR when Field.Label is absent (SSR)
-//   - keeps `aria-labelledby` valid when toggling from Checkbox.Root to Select.Root after hydration (SSR)
-//   - removes `aria-labelledby` when Field.Label is removed after hydration (SSR)
-//   - preserves label association without looping when a control is unmounted and remounted (React Activity)
-//   - preserves a non-native label association when a control is unmounted and remounted (React Activity)
-//   - keeps an explicit control id while the subtree is hidden (React Activity)
-//   - keeps the group label suppressed while its subtree is hidden (React Activity)
-// - Need components not ported yet (NumberField):
-//   - updates field-aware control name fallbacks when the name changes (the Field.Control
-//     variant, "updates the Field.Control name fallback when the name changes", covers the
-//     Field side)
-// Adapted cases (other components replaced by Field.Control or a small control built on the
-// internals):
-// - re-associates the label when a CheckboxGroup is replaced by another control (a control
-//   registering a `null` id, as CheckboxGroup does)
-// - receives all form values as the 2nd argument (Field.Control fields only)
-// - submits the replacement control value when swapping field-aware controls (two Field.Controls)
-// - excludes registration-gated controls from onFormSubmit when their field name is removed
-//   (Field.Control)
-// Later sections (debounce, custom validity ownership, style hooks, dirty/touched/actionsRef):
-// Dropped cases:
-// - Need components not ported yet (NumberField, Select, RadioGroup/Radio):
-//   - 'should clear [data-dirty] when a null-valued control returns to its empty initial value'
-//   - 'should clear [data-dirty] when a Select returns to its null initial value'
-//   - 'keeps [data-dirty] on a RadioGroup when returning to the first picked value'
-//   - 'clears dirty after an empty text control returns to empty following a null-valued control'
-//   - 'keeps a message set outside the field on another input of the same field'
-// - React-only (StrictMode):
-//   - 'captures the baseline only once in StrictMode'
-// - Skipped upstream in JSDOM (`it.skipIf(isJSDOM)`), not ported:
-//   - 'ignores a message set outside the field on a control barred from validation'
-//   - 'does not write its own message to a barred control'
-// Adapted: the Checkbox, RadioGroup and Switch debounce cases use `ToggleControl`, a small
-// field-aware control built on the internals (`useRegisterFieldControl`, `validation.change`).
+// Dropped (React-only):
+// - React SSR/hydration (`renderToString`, `skipIf(isJSDOM)` upstream):
+//   - 'does not set `aria-labelledby` during SSR when Field.Label is absent'
+//   - 'keeps `aria-labelledby` valid when toggling from Checkbox.Root to Select.Root after hydration'
+//   - 'removes `aria-labelledby` when Field.Label is removed after hydration'
+// - `React.Activity` (`reactMajor < 19` gate upstream):
+//   - 'preserves label association without looping when a control is unmounted and remounted'
+//   - 'preserves a non-native label association when a control is unmounted and remounted'
+//   - 'keeps an explicit control id while the subtree is hidden'
+//   - 'keeps the group label suppressed while its subtree is hidden'
+// - StrictMode double-invocation: 'captures the baseline only once in StrictMode'.
+// Upstream's FieldRoot.react17.test.tsx (React 17 `useId` fallback, a React version branch) is not
+// ported.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { render, screen, fireEvent, flush, waitFor } from 'test-utils';
 import { Field } from '..';
 import { Form } from '../../form';
-import { useLabelableId } from '../../internals/labelable-provider/useLabelableId';
-import { useLabelableContext } from '../../internals/labelable-provider/LabelableContext';
+import { NumberField } from '../../number-field';
+import { Radio } from '../../radio';
+import { RadioGroup } from '../../radio-group';
+import { Select } from '../../select';
+import { Checkbox } from '../../checkbox';
+import { CheckboxGroup } from '../../checkbox-group';
+import { Switch } from '../../switch';
+import { Slider } from '../../slider';
 import { useFieldRootContext } from '../../internals/field-root-context/FieldRootContext';
-import { useRegisterFieldControl } from '../../internals/field-register-control/useRegisterFieldControl';
-import { useBaseUiId } from '../../internals/useBaseUiId';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 5; i += 1) {
@@ -60,36 +44,6 @@ async function flushMicrotasks() {
 }
 
 const preventDefault = (event: Event) => event.preventDefault();
-
-/**
- * A field-aware control: clicking it moves its value to `value` (or toggles a boolean) and
- * reports the change to the field, as Checkbox / Radio / Switch do.
- */
-function ToggleControl(props: { value?: string; 'data-testid'?: string }) {
-  const field = useFieldRootContext();
-  const [value, setValue] = createSignal<unknown>(props.value === undefined ? false : null);
-  const ref = { current: null as HTMLElement | null };
-  const id = useBaseUiId();
-  useRegisterFieldControl(ref, id, value);
-  const validationProps = field.validation.getValidationProps(() => false, {});
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      data-testid={props['data-testid']}
-      ref={(el) => {
-        ref.current = el;
-      }}
-      {...validationProps}
-      onClick={() => {
-        const next = props.value === undefined ? !value() : props.value;
-        setValue(next);
-        field.setDirty(true);
-        field.validation.change(next);
-      }}
-    />
-  );
-}
 
 describe('<Field.Root />', () => {
   describeConformance((props) => <Field.Root {...props} />, () => ({
@@ -151,20 +105,15 @@ describe('<Field.Root />', () => {
   });
 
   it('re-associates the label when a CheckboxGroup is replaced by another control', async () => {
-    // Stands in for CheckboxGroup: named through `aria-labelledby`, it registers a `null` id.
-    function GroupLike() {
-      useLabelableId({ id: null });
-      const labelable = useLabelableContext();
-      return <div role="group" aria-labelledby={labelable.labelId} />;
-    }
-
     const [multi, setMulti] = createSignal(true);
 
     render(() => (
       <Field.Root>
         <Field.Label>Answer</Field.Label>
         <Show when={multi()} fallback={<Field.Control data-testid="control" />}>
-          <GroupLike />
+          <CheckboxGroup allValues={['a']}>
+            <Checkbox.Root value="a" />
+          </CheckboxGroup>
         </Show>
       </Field.Root>
     ));
@@ -718,23 +667,70 @@ describe('<Field.Root />', () => {
       expect(control).toHaveAttribute('aria-invalid', 'true');
     });
 
-    // Adapted: Field.Control fields only (the other field-aware controls are not ported yet).
     it('receives all form values as the 2nd argument', async () => {
       const validateSpy = vi.fn();
       const onSubmit = vi.fn(preventDefault);
 
       render(() => (
         <Form onSubmit={onSubmit}>
+          <Field.Root name="checkbox">
+            <Checkbox.Root defaultChecked />
+          </Field.Root>
+
+          <Field.Root name="checkbox-group">
+            <CheckboxGroup defaultValue={['apple', 'banana']}>
+              <Field.Item>
+                <Checkbox.Root value="apple" />
+              </Field.Item>
+              <Field.Item>
+                <Checkbox.Root value="banana" />
+              </Field.Item>
+            </CheckboxGroup>
+          </Field.Root>
+
           <Field.Root name="input" validate={validateSpy}>
             <Field.Control data-testid="input" type="url" defaultValue="https://base-ui.com" />
           </Field.Root>
 
-          <Field.Root name="text">
-            <Field.Control defaultValue="hello" />
+          <Field.Root name="number-field">
+            <NumberField.Root defaultValue={13}>
+              <NumberField.Input />
+            </NumberField.Root>
           </Field.Root>
 
-          <Field.Root name="empty">
-            <Field.Control />
+          <Field.Root name="radio-group">
+            <RadioGroup defaultValue="cats">
+              <Radio.Root value="cats" />
+            </RadioGroup>
+          </Field.Root>
+
+          <Field.Root name="select">
+            <Select.Root defaultValue="sans">
+              <Select.Trigger />
+              <Select.Portal>
+                <Select.Positioner>
+                  <Select.Popup>
+                    <Select.Item value="sans" />
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </Field.Root>
+
+          <Field.Root name="slider">
+            <Slider.Root defaultValue={12}>
+              <Slider.Control />
+            </Slider.Root>
+          </Field.Root>
+
+          <Field.Root name="range-slider">
+            <Slider.Root defaultValue={[25, 70]}>
+              <Slider.Control />
+            </Slider.Root>
+          </Field.Root>
+
+          <Field.Root name="switch">
+            <Switch.Root defaultChecked={false} />
           </Field.Root>
 
           <button type="submit">submit</button>
@@ -745,9 +741,15 @@ describe('<Field.Root />', () => {
 
       expect(validateSpy.mock.calls.length).toBe(1);
       expect(validateSpy.mock.calls[0][1]).toEqual({
+        checkbox: true,
+        'checkbox-group': ['apple', 'banana'],
         input: 'https://base-ui.com',
-        text: 'hello',
-        empty: '',
+        'number-field': 13,
+        'radio-group': 'cats',
+        select: 'sans',
+        slider: 12,
+        'range-slider': [25, 70],
+        switch: false,
       });
       expect(onSubmit).toHaveBeenCalledTimes(1);
     });
@@ -790,24 +792,44 @@ describe('<Field.Root />', () => {
       expect(onSubmit).toHaveBeenCalledTimes(2);
     });
 
-    // Adapted: two Field.Controls stand in for Select and Slider.
     it('submits the replacement control value when swapping field-aware controls', async () => {
       const handleSubmit = vi.fn();
-      const [showSecond, setShowSecond] = createSignal(false);
 
-      render(() => (
-        <Form onFormSubmit={handleSubmit}>
-          <Field.Root name="value">
-            <Show when={showSecond()} fallback={<Field.Control defaultValue="sans" />}>
-              <Field.Control defaultValue="12" />
-            </Show>
-          </Field.Root>
-          <button type="button" onClick={() => setShowSecond(true)}>
-            Toggle
-          </button>
-          <button type="submit">submit</button>
-        </Form>
-      ));
+      function App() {
+        const [showSlider, setShowSlider] = createSignal(false);
+
+        return (
+          <Form onFormSubmit={handleSubmit}>
+            <Field.Root name="value">
+              <Show
+                when={showSlider()}
+                fallback={
+                  <Select.Root defaultValue="sans">
+                    <Select.Trigger />
+                    <Select.Portal>
+                      <Select.Positioner>
+                        <Select.Popup>
+                          <Select.Item value="sans" />
+                        </Select.Popup>
+                      </Select.Positioner>
+                    </Select.Portal>
+                  </Select.Root>
+                }
+              >
+                <Slider.Root defaultValue={12}>
+                  <Slider.Control />
+                </Slider.Root>
+              </Show>
+            </Field.Root>
+            <button type="button" onClick={() => setShowSlider(true)}>
+              Toggle
+            </button>
+            <button type="submit">submit</button>
+          </Form>
+        );
+      }
+
+      render(() => <App />);
 
       fireEvent.click(screen.getByText('submit'));
 
@@ -818,30 +840,41 @@ describe('<Field.Root />', () => {
       fireEvent.click(screen.getByText('submit'));
 
       expect(handleSubmit).toHaveBeenCalledTimes(2);
-      expect(handleSubmit.mock.lastCall?.[0]).toEqual({ value: '12' });
+      expect(handleSubmit.mock.lastCall?.[0]).toEqual({ value: 12 });
     });
 
-    // Adapted: Field.Control stands in for CheckboxGroup.
     it('excludes registration-gated controls from onFormSubmit when their field name is removed', async () => {
       const handleSubmit = vi.fn();
-      const [name, setName] = createSignal<string | undefined>('fruits');
 
-      render(() => (
-        <Form onFormSubmit={handleSubmit}>
-          <Field.Root name={name()}>
-            <Field.Control defaultValue="apple" />
-          </Field.Root>
-          <button type="button" onClick={() => setName(undefined)}>
-            Clear name
-          </button>
-          <button type="submit">submit</button>
-        </Form>
-      ));
+      function App() {
+        const [name, setName] = createSignal<string | undefined>('fruits');
+
+        return (
+          <Form onFormSubmit={handleSubmit}>
+            <Field.Root name={name()}>
+              <CheckboxGroup defaultValue={['apple']}>
+                <Field.Item>
+                  <Checkbox.Root value="apple" />
+                </Field.Item>
+                <Field.Item>
+                  <Checkbox.Root value="banana" />
+                </Field.Item>
+              </CheckboxGroup>
+            </Field.Root>
+            <button type="button" onClick={() => setName(undefined)}>
+              Clear name
+            </button>
+            <button type="submit">submit</button>
+          </Form>
+        );
+      }
+
+      render(() => <App />);
 
       fireEvent.click(screen.getByText('submit'));
 
       expect(handleSubmit).toHaveBeenCalledTimes(1);
-      expect(handleSubmit.mock.lastCall?.[0]).toEqual({ fruits: 'apple' });
+      expect(handleSubmit.mock.lastCall?.[0]).toEqual({ fruits: ['apple'] });
 
       fireEvent.click(screen.getByText('Clear name'));
       fireEvent.click(screen.getByText('submit'));
@@ -933,6 +966,44 @@ describe('<Field.Root />', () => {
 
       expect(screen.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true');
       expect(screen.getByTestId('default-error')).toHaveTextContent('Email is already taken');
+    });
+
+    it('updates field-aware control name fallbacks when the name changes', async () => {
+      const handleSubmit = vi.fn();
+
+      function App() {
+        const [name, setName] = createSignal<string | undefined>('quantity');
+
+        return (
+          <Form onFormSubmit={handleSubmit}>
+            <Field.Root>
+              <NumberField.Root name={name()} defaultValue={13}>
+                <NumberField.Input />
+              </NumberField.Root>
+            </Field.Root>
+            <button type="button" onClick={() => setName('amount')}>
+              Change name
+            </button>
+            <button type="button" onClick={() => setName(undefined)}>
+              Clear name
+            </button>
+            <button type="submit">submit</button>
+          </Form>
+        );
+      }
+
+      render(() => <App />);
+
+      fireEvent.click(screen.getByText('submit'));
+      expect(handleSubmit.mock.lastCall?.[0]).toEqual({ quantity: 13 });
+
+      fireEvent.click(screen.getByText('Change name'));
+      fireEvent.click(screen.getByText('submit'));
+      expect(handleSubmit.mock.lastCall?.[0]).toEqual({ amount: 13 });
+
+      fireEvent.click(screen.getByText('Clear name'));
+      fireEvent.click(screen.getByText('submit'));
+      expect(handleSubmit.mock.lastCall?.[0]).toEqual({});
     });
   });
 
@@ -1456,7 +1527,7 @@ describe('<Field.Root />', () => {
 
       render(() => (
         <Field.Root validationDebounceTime={100} validationMode="onChange" validate={validate}>
-          <ToggleControl />
+          <Checkbox.Root />
           <Field.Error />
         </Field.Root>
       ));
@@ -1480,19 +1551,22 @@ describe('<Field.Root />', () => {
       expect(screen.queryByText('error')).not.toBe(null);
     });
 
-    it('should debounce validation for radio-like controls', () => {
+    it('should debounce validation for radio groups', () => {
       const validate = vi.fn((value: unknown) => (value === 'b' ? 'error' : null));
 
       render(() => (
         <Field.Root validationDebounceTime={100} validationMode="onChange" validate={validate}>
-          <ToggleControl value="b" data-testid="item-b" />
+          <RadioGroup>
+            <Radio.Root value="a" data-testid="item-a" />
+            <Radio.Root value="b" data-testid="item-b" />
+          </RadioGroup>
           <Field.Error />
         </Field.Root>
       ));
 
-      const control = screen.getByTestId('item-b');
+      const control = screen.getByRole('radiogroup');
 
-      fireEvent.click(control);
+      fireEvent.click(screen.getByTestId('item-b'));
 
       expect(validate).not.toHaveBeenCalled();
       expect(control).not.toHaveAttribute('aria-invalid');
@@ -1500,6 +1574,7 @@ describe('<Field.Root />', () => {
       tick(99);
 
       expect(validate).not.toHaveBeenCalled();
+      expect(control).not.toHaveAttribute('aria-invalid');
 
       tick(1);
 
@@ -1590,74 +1665,6 @@ describe('<Field.Root />', () => {
       expect(control).not.toHaveAttribute('aria-invalid');
     });
 
-    it('drops a pending validation when another field-aware control takes ownership', () => {
-      const validate = vi.fn(() => 'error');
-
-      function App() {
-        const [showSwitch, setShowSwitch] = createSignal(false);
-
-        return (
-          <div>
-            <Field.Root
-              data-testid="root"
-              validationDebounceTime={100}
-              validationMode="onChange"
-              validate={validate}
-            >
-              <Field.Control data-testid="control" />
-              <Show when={showSwitch()}>
-                <ToggleControl />
-              </Show>
-              <Field.Error data-testid="error" />
-            </Field.Root>
-            <button type="button" onClick={() => setShowSwitch(true)}>
-              add switch
-            </button>
-          </div>
-        );
-      }
-
-      render(() => <App />);
-
-      fireEvent.input(screen.getByTestId('control'), { target: { value: 'abc' } });
-
-      tick(99);
-
-      fireEvent.click(screen.getByText('add switch'));
-
-      tick(100);
-
-      expect(validate).not.toHaveBeenCalled();
-      expect(screen.queryByTestId('error')).toBe(null);
-      expect(screen.getByTestId('root')).not.toHaveAttribute('data-invalid');
-    });
-
-    it('keeps a pending debounce armed across the first registration', () => {
-      const validate = vi.fn(() => 'error');
-
-      render(() => (
-        <Field.Root
-          data-testid="root"
-          validationDebounceTime={100}
-          validationMode="onChange"
-          validate={validate}
-        >
-          <Field.Control data-testid="control" />
-          <Field.Error data-testid="error" />
-        </Field.Root>
-      ));
-
-      fireEvent.input(screen.getByTestId('control'), { target: { value: 'abc' } });
-
-      tick(100);
-
-      expect(validate).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId('error')).toHaveTextContent('error');
-    });
-  });
-
-  // Not under fake timers upstream.
-  describe('prop: validateDebounceTime (real timers)', () => {
     it('drops an in-flight async validation when the control unmounts', async () => {
       let resolveValidate: ((value: string | null) => void) | undefined;
       const validate = vi.fn(
@@ -1747,6 +1754,71 @@ describe('<Field.Root />', () => {
       await flushMicrotasks();
 
       expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('drops a pending validation when another field-aware control takes ownership', () => {
+      const validate = vi.fn(() => 'error');
+
+      function App() {
+        const [showSwitch, setShowSwitch] = createSignal(false);
+
+        return (
+          <div>
+            <Field.Root
+              data-testid="root"
+              validationDebounceTime={100}
+              validationMode="onChange"
+              validate={validate}
+            >
+              <Field.Control data-testid="control" />
+              <Show when={showSwitch()}>
+                <Switch.Root />
+              </Show>
+              <Field.Error data-testid="error" />
+            </Field.Root>
+            <button type="button" onClick={() => setShowSwitch(true)}>
+              add switch
+            </button>
+          </div>
+        );
+      }
+
+      render(() => <App />);
+
+      fireEvent.input(screen.getByTestId('control'), { target: { value: 'abc' } });
+
+      tick(99);
+
+      fireEvent.click(screen.getByText('add switch'));
+
+      tick(100);
+
+      expect(validate).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('error')).toBe(null);
+      expect(screen.getByTestId('root')).not.toHaveAttribute('data-invalid');
+    });
+
+    it('keeps a pending debounce armed across the first registration', () => {
+      const validate = vi.fn(() => 'error');
+
+      render(() => (
+        <Field.Root
+          data-testid="root"
+          validationDebounceTime={100}
+          validationMode="onChange"
+          validate={validate}
+        >
+          <Field.Control data-testid="control" />
+          <Field.Error data-testid="error" />
+        </Field.Root>
+      ));
+
+      fireEvent.input(screen.getByTestId('control'), { target: { value: 'abc' } });
+
+      tick(100);
+
+      expect(validate).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('error')).toHaveTextContent('error');
     });
   });
 
@@ -1980,6 +2052,109 @@ describe('<Field.Root />', () => {
       expect(control.validity.customError).toBe(false);
       expect(control.validationMessage).toBe('');
     });
+
+    it('keeps a message set outside the field on another input of the same field', () => {
+      const handleValidity = vi.fn();
+
+      function App() {
+        const actionsRef: { current: Field.Root.Actions | null } = { current: null };
+
+        return (
+          <div>
+            <Field.Root
+              actionsRef={actionsRef}
+              validationMode="onBlur"
+              validate={(value) => (value === 'cats' ? 'custom error' : null)}
+            >
+              <RadioGroup defaultValue="cats">
+                <Radio.Root value="cats" data-testid="cats" />
+                <Radio.Root value="dogs" data-testid="dogs" />
+              </RadioGroup>
+              <Field.Validity>{handleValidity}</Field.Validity>
+            </Field.Root>
+            <button type="button" onClick={() => actionsRef.current?.validate()}>
+              validate
+            </button>
+          </div>
+        );
+      }
+
+      render(() => <App />);
+
+      const [cats, dogs] = document.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+
+      fireEvent.click(screen.getByText('validate'));
+      expect(cats.validationMessage).toBe('custom error');
+
+      dogs.setCustomValidity('external error');
+      fireEvent.click(screen.getByTestId('dogs'));
+
+      expect(cats.validationMessage).toBe('');
+      expect(dogs.validationMessage).toBe('external error');
+      expect(handleValidity.mock.lastCall?.[0].validity.customError).toBe(true);
+      expect(handleValidity.mock.lastCall?.[0].errors).toEqual(['external error']);
+    });
+
+    it.skipIf(isJSDOM)(
+      'ignores a message set outside the field on a control barred from validation',
+      () => {
+        const onFormSubmit = vi.fn();
+
+        render(() => (
+          <Form onFormSubmit={onFormSubmit}>
+            <Field.Root name="field" validationMode="onChange">
+              <Field.Control data-testid="control" readonly />
+              <Field.Error data-testid="error" />
+            </Field.Root>
+            <button type="submit">submit</button>
+          </Form>
+        ));
+
+        const control = screen.getByTestId<HTMLInputElement>('control');
+        expect(control.willValidate).toBe(false);
+        control.setCustomValidity('external error');
+
+        fireEvent.input(control, { target: { value: 'abc' } });
+
+        expect(control).not.toHaveAttribute('data-invalid');
+        expect(screen.queryByTestId('error')).toBe(null);
+
+        fireEvent.click(screen.getByText('submit'));
+
+        expect(onFormSubmit).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.skipIf(isJSDOM)('does not write its own message to a barred control', () => {
+      function App() {
+        const [readOnly, setReadOnly] = createSignal(true);
+
+        return (
+          <div>
+            <Field.Root validationMode="onChange" validate={() => 'custom error'}>
+              <Field.Control data-testid="control" readonly={readOnly()} />
+              <Field.Error data-testid="error" />
+            </Field.Root>
+            <button type="button" onClick={() => setReadOnly(false)}>
+              make editable
+            </button>
+          </div>
+        );
+      }
+
+      render(() => <App />);
+
+      const control = screen.getByTestId<HTMLInputElement>('control');
+      control.setCustomValidity('external error');
+
+      fireEvent.input(control, { target: { value: 'abc' } });
+
+      expect(screen.getByTestId('error')).toHaveTextContent('custom error');
+
+      fireEvent.click(screen.getByText('make editable'));
+
+      expect(control.validationMessage).toBe('external error');
+    });
   });
 
   describe('style hooks', () => {
@@ -2052,9 +2227,151 @@ describe('<Field.Root />', () => {
         expect(label).not.toHaveAttribute('data-dirty');
         expect(description).not.toHaveAttribute('data-dirty');
       });
+
+      it('should clear [data-dirty] when a null-valued control returns to its empty initial value', async () => {
+        render(() => (
+          <Field.Root data-testid="root">
+            <NumberField.Root>
+              <NumberField.Input data-testid="control" />
+            </NumberField.Root>
+          </Field.Root>
+        ));
+
+        const root = screen.getByTestId('root');
+        const control = screen.getByTestId('control');
+
+        expect(root).not.toHaveAttribute('data-dirty');
+
+        fireEvent.input(control, { target: { value: '5' } });
+        await waitFor(() => {
+          expect(root).toHaveAttribute('data-dirty', '');
+        });
+
+        fireEvent.input(control, { target: { value: '' } });
+        await waitFor(() => {
+          expect(root).not.toHaveAttribute('data-dirty');
+        });
+      });
+
+      it('should clear [data-dirty] when a Select returns to its null initial value', async () => {
+        function App() {
+          const [value, setValue] = createSignal<string | null>(null);
+          return (
+            <div>
+              <Field.Root data-testid="root">
+                <Select.Root value={value()} onValueChange={(next) => setValue(next)}>
+                  <Select.Trigger />
+                  <Select.Portal>
+                    <Select.Positioner>
+                      <Select.Popup>
+                        <Select.Item value="a" />
+                      </Select.Popup>
+                    </Select.Positioner>
+                  </Select.Portal>
+                </Select.Root>
+              </Field.Root>
+              <button type="button" onClick={() => setValue('a')}>
+                set
+              </button>
+              <button type="button" onClick={() => setValue(null)}>
+                clear
+              </button>
+            </div>
+          );
+        }
+
+        render(() => <App />);
+        const root = screen.getByTestId('root');
+
+        expect(root).not.toHaveAttribute('data-dirty');
+
+        fireEvent.click(screen.getByText('set'));
+        await waitFor(() => {
+          expect(root).toHaveAttribute('data-dirty', '');
+        });
+
+        fireEvent.click(screen.getByText('clear'));
+        await waitFor(() => {
+          expect(root).not.toHaveAttribute('data-dirty');
+        });
+      });
+
+      it('keeps [data-dirty] on a RadioGroup when returning to the first picked value', async () => {
+        function App() {
+          const [value, setValue] = createSignal<string | null>(null);
+          return (
+            <div>
+              <Field.Root data-testid="root">
+                <RadioGroup value={value()} onValueChange={(next) => setValue(next as string | null)}>
+                  <Radio.Root value="a" />
+                  <Radio.Root value="b" />
+                </RadioGroup>
+              </Field.Root>
+              <button type="button" onClick={() => setValue('a')}>
+                a
+              </button>
+              <button type="button" onClick={() => setValue('b')}>
+                b
+              </button>
+            </div>
+          );
+        }
+
+        render(() => <App />);
+        const root = screen.getByTestId('root');
+
+        expect(root).not.toHaveAttribute('data-dirty');
+
+        fireEvent.click(screen.getByText('a'));
+        await waitFor(() => {
+          expect(root).toHaveAttribute('data-dirty', '');
+        });
+
+        fireEvent.click(screen.getByText('b'));
+        fireEvent.click(screen.getByText('a'));
+
+        await waitFor(() => {
+          expect(root).toHaveAttribute('data-dirty', '');
+        });
+      });
     });
 
     describe('control remount', () => {
+      it('clears dirty after an empty text control returns to empty following a null-valued control', async () => {
+        const [swapped, setSwapped] = createSignal(false);
+
+        render(() => (
+          <div>
+            <Field.Root data-testid="root">
+              <Show
+                when={swapped()}
+                fallback={
+                  <NumberField.Root>
+                    <NumberField.Input />
+                  </NumberField.Root>
+                }
+              >
+                <Field.Control data-testid="control" defaultValue="" />
+              </Show>
+            </Field.Root>
+            <button type="button" onClick={() => setSwapped(true)}>
+              swap
+            </button>
+          </div>
+        ));
+        const root = screen.getByTestId('root');
+
+        fireEvent.click(screen.getByText('swap'));
+        const control = screen.getByTestId('control');
+        expect(root).not.toHaveAttribute('data-dirty');
+
+        fireEvent.input(control, { target: { value: 'x' } });
+        expect(root).toHaveAttribute('data-dirty', '');
+
+        fireEvent.input(control, { target: { value: '' } });
+        expect(root).not.toHaveAttribute('data-dirty');
+      });
+
       it('keeps the original baseline when a controlled control remounts', async () => {
         function App() {
           const [value, setValue] = createSignal('a');

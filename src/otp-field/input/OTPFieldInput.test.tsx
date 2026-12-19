@@ -1,16 +1,16 @@
 // Port of packages/react/src/otp-field/input/OTPFieldInput.test.tsx
 // Solid: `fireEvent.change` on a slot becomes a `value` write plus `fireEvent.input` (Solid binds
 // native `input` events), `rerender`/`setProps` become `renderWithProps`, and `act(() => focus())`
-// becomes a focus followed by a flush. A few direct checks stay alongside `describeConformance`.
-// Dropped:
-// - "allows a composed focus handler to prevent internal focus state" and "allows a composed blur
-//   handler to preserve internal focus state": native focus/blur events can't be canceled, so
-//   `preventDefault()` in them leaves `defaultPrevented` false (React's synthetic events allow it).
-// - The `SafeReact.captureOwnerStack` spies (no owner stacks in Solid).
+// becomes a focus followed by a flush.
+// Skipped (`it.skip`): 'allows a composed focus handler to prevent internal focus state' and 'allows
+// a composed blur handler to preserve internal focus state'. Solid handlers receive the native
+// event, and native focus/blur events are not cancelable, so `preventDefault()` in them leaves
+// `defaultPrevented` false; React's synthetic event sets it regardless.
+// Not ported from the bodies: the `SafeReact.captureOwnerStack` spies (no owner stacks in Solid).
 import { describe, expect, it, vi } from 'vitest';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, screen } from 'test-utils';
-import { render, renderWithProps, pasteText } from '../../number-field/test-utils';
+import { fireEvent, flush, pasteText, screen } from 'test-utils';
+import { render, renderWithProps } from '../../number-field/test-utils';
 import { OTPField } from '..';
 import { Field } from '../../field';
 import { DirectionProvider } from '../../direction-provider';
@@ -52,40 +52,6 @@ describe('<OTPField.Input />', () => {
     input.focus();
     flush();
   }
-
-  describe('conformance', () => {
-    it('renders an input element and forwards the ref', () => {
-      let element: HTMLInputElement | undefined;
-      render(() => (
-        <OTPField.Root length={1}>
-          <OTPField.Input ref={(el: HTMLInputElement) => (element = el)} data-testid="input" />
-        </OTPField.Root>
-      ));
-      expect(screen.getByTestId('input').tagName).toBe('INPUT');
-      expect(element).toBe(screen.getByTestId('input'));
-    });
-
-    it('accepts a class callback with the state', () => {
-      render(() => (
-        <OTPField.Root length={1} defaultValue="1">
-          <OTPField.Input data-testid="input" class={(state) => `slot-${state.index}-${state.value}`} />
-        </OTPField.Root>
-      ));
-      expect(screen.getByTestId('input')).toHaveClass('slot-0-1');
-    });
-
-    it('replaces the element with a render function', () => {
-      render(() => (
-        <OTPField.Root length={1}>
-          <OTPField.Input
-            data-testid="input"
-            render={(props: JSX.HTMLAttributes<HTMLInputElement>) => <input {...props} data-custom="" />}
-          />
-        </OTPField.Root>
-      ));
-      expect(screen.getByTestId('input')).toHaveAttribute('data-custom');
-    });
-  });
 
   function pasteWithError(target: HTMLElement, error: Error) {
     const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
@@ -353,6 +319,58 @@ describe('<OTPField.Input />', () => {
 
     expect(fireEvent.mouseDown(firstInput)).toBe(false);
     expect(firstInput).not.toHaveFocus();
+  });
+
+  // Solid: native focus events are not cancelable (see the header).
+  it.skip('allows a composed focus handler to prevent internal focus state', () => {
+    render(() => (
+      <OTPField.Root data-testid="root" length={1}>
+        <OTPField.Input
+          onFocus={(event) => {
+            event.preventDefault();
+          }}
+        />
+      </OTPField.Root>
+    ));
+
+    const root = screen.getByTestId('root');
+    const input = screen.getByRole<HTMLInputElement>('textbox');
+
+    input.focus();
+    flush();
+
+    expect(input).toHaveFocus();
+    expect(root).not.toHaveAttribute('data-focused');
+  });
+
+  // Solid: native blur events are not cancelable (see the header).
+  it.skip('allows a composed blur handler to preserve internal focus state', () => {
+    render(() => (
+      <>
+        <OTPField.Root data-testid="root" length={1}>
+          <OTPField.Input
+            onBlur={(event) => {
+              event.preventDefault();
+            }}
+          />
+        </OTPField.Root>
+        <button type="button">Outside</button>
+      </>
+    ));
+
+    const root = screen.getByTestId('root');
+    const input = screen.getByRole<HTMLInputElement>('textbox');
+    const outside = screen.getByRole('button', { name: 'Outside' });
+
+    input.focus();
+    flush();
+    expect(root).toHaveAttribute('data-focused', '');
+
+    outside.focus();
+    flush();
+
+    expect(outside).toHaveFocus();
+    expect(root).toHaveAttribute('data-focused', '');
   });
 
   it('moves focus to the next slot when typing the same character into a filled slot', async () => {
