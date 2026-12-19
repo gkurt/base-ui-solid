@@ -1,35 +1,23 @@
-// Port of packages/react/test/positionerConformanceTests.tsx (+ test/waitForPositioned.ts)
+// Port of packages/react/test/positionerConformanceTests.tsx
 //
 // Solid deviations:
-// - Upstream runs the whole suite in a real browser (`describe.skipIf(isJSDOM)`). Here it runs in
-//   jsdom against stubbed layout (PORTING.md): the viewport size (`documentElement.clientWidth` /
-//   `clientHeight`), the anchor's `getBoundingClientRect` / `getClientRects` (installed by a `ref`
-//   the suite adds to the `trigger` props), and the positioner's `offsetWidth` / `offsetHeight`
-//   (Floating UI's measure of the floating element; installed by a `ref` added to the
-//   `positioner` props). The positioner's size is the popup's `width` / `height`, and a
-//   `max-height: var(--available-height)` popup style is honored by capping the measured height
-//   at the positioner's `--available-height`. The positioner's `getBoundingClientRect` is derived
-//   from its `transform` / `top` / `left` styles, so upstream's rect assertions read the same.
-// - Upstream moves the anchor with `position: fixed` wrappers (`top: 200, left: 200`, `bottom: 8,
-//   left: 16`, `top: 50%, left: 16`); here the stubbed anchor rect is placed there instead, and
-//   the wrappers are dropped. A popup `height: 75vh` becomes 75% of the stubbed viewport height.
-// - 'marks the anchor hidden while a scrolling ancestor clips it' stubs the scroller's rect and
-//   client size, derives the anchor rect from `scrollTop`, and dispatches the `scroll` event the
-//   browser fires.
 // - `createComponent` receives a props object whose `root.open` and `viewport` are getters (they
 //   change during a test); read `props.viewport` in JSX rather than destructuring it.
 // - `render` is `test-utils`' synchronous `render(() => ...)`; `act` becomes `flush()`, and
-//   `user` is a `userEvent.setup()` instance.
+//   `user` is a `userEvent.setup()` instance. Positioning resolves after the synchronous render,
+//   so assertions upstream makes right after its async `render` wait for the position.
 // Dropped:
 // - 'passes the same state object while nothing it holds changes' (`stableState`): it counts
 //   React re-renders of the `render` function; a Solid `render` function runs once per mount and
 //   receives a live state object, so there is nothing to count. `stableState` is still accepted so
 //   call sites translate one-to-one.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render as testRender, screen, waitFor } from './utils';
+import { flush, render as testRender, screen, waitFor } from './utils';
+import { isJSDOM } from '../src/base-utils/testUtils';
+import { waitForPositioned } from './waitForPositioned';
 import { DirectionProvider } from '../src/direction-provider';
 import type {
   Align,
@@ -46,9 +34,6 @@ const popupWidth = 52;
 const popupHeight = 24;
 const baselineX = (anchorWidth - popupWidth) / 2;
 const baselineY = anchorHeight;
-
-// Solid: the stubbed viewport (jsdom has no layout).
-const VIEWPORT = { width: 1000, height: 800 };
 
 const triggerStyle: JSX.CSSProperties = {
   width: `${anchorWidth}px`,
@@ -109,93 +94,9 @@ const callbackDataCases: Array<{
   },
 ];
 
-type Point = { left: number; top: number };
-
-function defineValue(element: Element, key: string, get: () => unknown) {
-  Object.defineProperty(element, key, { configurable: true, get });
-}
-
-function toRect(x: number, y: number, width: number, height: number) {
-  return DOMRect.fromRect({ x, y, width, height });
-}
-
-/** Solid: the anchor's layout box, read whenever Floating UI measures it. */
-function stubAnchor(element: Element, getPosition: () => Point) {
-  const read = () => {
-    const { left, top } = getPosition();
-    return toRect(left, top, anchorWidth, anchorHeight);
-  };
-  Object.defineProperty(element, 'getBoundingClientRect', { configurable: true, value: read });
-  Object.defineProperty(element, 'getClientRects', { configurable: true, value: () => [read()] });
-}
-
-/** Solid: reads the positioner's coordinates from its styles (jsdom has no layout to measure). */
-function getStyledPosition(positioner: HTMLElement) {
-  const match = /translate\((-?[\d.]+)px(?:, (-?[\d.]+)px)?\)/.exec(positioner.style.transform);
-  if (match) {
-    return { x: Number(match[1]), y: Number(match[2] ?? 0) };
-  }
-  return { x: parseFloat(positioner.style.left) || 0, y: parseFloat(positioner.style.top) || 0 };
-}
-
-function parsePx(value: JSX.CSSProperties[keyof JSX.CSSProperties] | undefined, fallback: number) {
-  if (typeof value === 'number') {
-    return value;
-  }
-  if (typeof value !== 'string') {
-    return fallback;
-  }
-  if (value.endsWith('vh')) {
-    return (parseFloat(value) / 100) * VIEWPORT.height;
-  }
-  const parsed = parseFloat(value);
-  return Number.isNaN(parsed) ? fallback : parsed;
-}
-
-/**
- * Solid: gives the positioner the popup's size, as the browser lays it out. A
- * `max-height: var(--available-height)` caps the height at the value the size middleware writes.
- */
-function stubPositioner(element: HTMLElement, getPopupStyle: () => JSX.CSSProperties) {
-  const width = () => parsePx(getPopupStyle().width, popupWidth);
-  const height = () => {
-    const style = getPopupStyle();
-    const natural = parsePx(style.height, popupHeight);
-    if (String(style['max-height'] ?? '').includes('--available-height')) {
-      const available = parseFloat(element.style.getPropertyValue('--available-height'));
-      if (!Number.isNaN(available)) {
-        return Math.min(natural, available);
-      }
-    }
-    return natural;
-  };
-  defineValue(element, 'offsetWidth', width);
-  defineValue(element, 'offsetHeight', height);
-  defineValue(element, 'clientWidth', width);
-  defineValue(element, 'clientHeight', height);
-  Object.defineProperty(element, 'getBoundingClientRect', {
-    configurable: true,
-    value: () => {
-      const { x, y } = getStyledPosition(element);
-      return toRect(x, y, width(), height());
-    },
-  });
-}
-
-/** Port of packages/react/test/waitForPositioned.ts */
-async function waitForPositioned(positioner: HTMLElement) {
-  await waitFor(() => {
-    expect(positioner.style.opacity).not.toBe('0');
-  });
-  await waitFor(() => {
-    expect(positioner).toBeVisible();
-  });
-}
-
 /**
  * Tests the anchor positioning behavior that every `*.Positioner` part shares through
  * `useAnchorPositioning`. All cases need real layout, so they run in the browser only.
- * Solid: they run in jsdom against stubbed layout (see the header).
  */
 export function positionerConformanceTests(config: PositionerTestConfig) {
   const {
@@ -206,56 +107,28 @@ export function positionerConformanceTests(config: PositionerTestConfig) {
     defaultCollisionAvoidance = 'dropdown',
   } = config;
 
-  // Solid: where the stubbed anchor sits for the current test.
-  let anchorPosition: () => Point = () => ({ left: 0, top: 0 });
-
   function PrepareComponent(options: {
     positioner?: Partial<PositionerTestProps>;
     popup?: { style?: JSX.CSSProperties };
     open?: boolean;
     viewport?: boolean;
   }) {
-    const getPopupStyle = () => options.popup?.style ?? popupStyle;
     return createComponent({
       root: {
         get open() {
           return options.open ?? true;
         },
       },
-      trigger: {
-        style: triggerStyle,
-        ref: (element: Element) => stubAnchor(element, () => anchorPosition()),
-      },
-      positioner: {
-        'data-testid': 'positioner',
-        ref: (element: HTMLElement) => stubPositioner(element, getPopupStyle),
-        ...options.positioner,
-      },
-      popup: { style: getPopupStyle() },
+      trigger: { style: triggerStyle },
+      positioner: { 'data-testid': 'positioner', ...options.positioner },
+      popup: { style: options.popup?.style ?? popupStyle },
       get viewport() {
         return options.viewport ?? false;
       },
     });
   }
 
-  describe('Positioner conformance', () => {
-    beforeEach(() => {
-      anchorPosition = () => ({ left: 0, top: 0 });
-      Object.defineProperty(document.documentElement, 'clientWidth', {
-        configurable: true,
-        value: VIEWPORT.width,
-      });
-      Object.defineProperty(document.documentElement, 'clientHeight', {
-        configurable: true,
-        value: VIEWPORT.height,
-      });
-    });
-
-    afterEach(() => {
-      delete (document.documentElement as any).clientWidth;
-      delete (document.documentElement as any).clientHeight;
-    });
-
+  describe.skipIf(isJSDOM)('Positioner conformance', () => {
     describe.each(offsetCases)(
       'prop: $prop',
       ({ prop, numberPosition, offsetFunction, functionPosition }) => {
@@ -317,24 +190,29 @@ export function positionerConformanceTests(config: PositionerTestConfig) {
     it('rests exactly at collisionPadding from the colliding edge', async () => {
       const collisionPadding = 12;
       const [open, setOpen] = createSignal(false);
-      // Anchor pinned near the bottom so the bottom-side popup flips to the top and
-      // collides with the top viewport edge.
-      anchorPosition = () => ({ left: 16, top: VIEWPORT.height - 8 - anchorHeight });
 
       function App() {
         return (
-          <PrepareComponent
-            open={open()}
-            positioner={{
-              side: 'bottom',
-              sideOffset: 8,
-              collisionPadding,
-              collisionAvoidance: { fallbackAxisSide: 'none' },
-            }}
-            popup={{
-              style: { width: '200px', height: '1000px', 'max-height': 'var(--available-height)' },
-            }}
-          />
+          // Anchor pinned near the bottom so the bottom-side popup flips to the top and
+          // collides with the top viewport edge.
+          <div style={{ position: 'fixed', bottom: '8px', left: '16px' }}>
+            <PrepareComponent
+              open={open()}
+              positioner={{
+                side: 'bottom',
+                sideOffset: 8,
+                collisionPadding,
+                collisionAvoidance: { fallbackAxisSide: 'none' },
+              }}
+              popup={{
+                style: {
+                  width: '200px',
+                  height: '1000px',
+                  'max-height': 'var(--available-height)',
+                },
+              }}
+            />
+          </div>
         );
       }
 
@@ -355,8 +233,11 @@ export function positionerConformanceTests(config: PositionerTestConfig) {
     });
 
     it('places the popup on the default side when it fits', async () => {
-      anchorPosition = () => ({ left: 200, top: 200 });
-      render(() => <PrepareComponent />);
+      render(() => (
+        <div style={{ position: 'fixed', top: '200px', left: '200px' }}>
+          <PrepareComponent />
+        </div>
+      ));
 
       const positioner = screen.getByTestId('positioner');
       // Solid: wait for the first positioning pass to settle the side.
@@ -367,45 +248,29 @@ export function positionerConformanceTests(config: PositionerTestConfig) {
     });
 
     it('marks the anchor hidden while a scrolling ancestor clips it', async () => {
-      let scroller!: HTMLDivElement;
-      // Solid: the scroller is 60px tall at the viewport origin; the anchor scrolls with it.
-      anchorPosition = () => ({ left: 0, top: -(scroller?.scrollTop ?? 0) });
-
       render(() => (
-        <div
-          data-testid="scroller"
-          style={{ height: '60px', overflow: 'auto' }}
-          ref={(element: HTMLDivElement) => {
-            scroller = element;
-            Object.defineProperty(element, 'getBoundingClientRect', {
-              configurable: true,
-              value: () => toRect(0, 0, VIEWPORT.width, 60),
-            });
-            defineValue(element, 'clientWidth', () => VIEWPORT.width);
-            defineValue(element, 'clientHeight', () => 60);
-            defineValue(element, 'offsetWidth', () => VIEWPORT.width);
-            defineValue(element, 'offsetHeight', () => 60);
-          }}
-        >
+        <div data-testid="scroller" style={{ height: '60px', overflow: 'auto' }}>
           <div style={{ height: '300px' }}>
             <PrepareComponent />
           </div>
         </div>
       ));
       const positioner = screen.getByTestId('positioner');
+      const scroller = screen.getByTestId('scroller');
+      // Solid: wait for the first positioning pass.
       await waitFor(() => {
         expect(positioner.style.transform).not.toBe('');
       });
       expect(positioner).not.toHaveAttribute('data-anchor-hidden');
 
       scroller.scrollTop = 200;
-      fireEvent.scroll(scroller);
+      flush();
       await waitFor(() => {
         expect(positioner).toHaveAttribute('data-anchor-hidden');
       });
 
       scroller.scrollTop = 0;
-      fireEvent.scroll(scroller);
+      flush();
       await waitFor(() => {
         expect(positioner).not.toHaveAttribute('data-anchor-hidden');
       });
@@ -415,12 +280,13 @@ export function positionerConformanceTests(config: PositionerTestConfig) {
       // The popup fits neither above nor below the anchor, but fits beside it, so only a fallback to
       // the perpendicular axis moves it to the side.
       function prepareTallPopup(collisionAvoidance?: CollisionAvoidance) {
-        anchorPosition = () => ({ left: 16, top: VIEWPORT.height / 2 });
         return (
-          <PrepareComponent
-            positioner={{ side: 'bottom', collisionAvoidance }}
-            popup={{ style: { width: `${popupWidth}px`, height: '75vh' } }}
-          />
+          <div style={{ position: 'fixed', top: '50%', left: '16px' }}>
+            <PrepareComponent
+              positioner={{ side: 'bottom', collisionAvoidance }}
+              popup={{ style: { width: `${popupWidth}px`, height: '75vh' } }}
+            />
+          </div>
         );
       }
 
@@ -526,8 +392,6 @@ export function positionerConformanceTests(config: PositionerTestConfig) {
 
 export interface PositionerTestProps {
   'data-testid': string;
-  /** Solid: the suite's layout stub for the positioner (jsdom has no layout). */
-  ref?: (element: HTMLElement) => void;
   side?: Side;
   align?: Align;
   sideOffset?: number | OffsetFunction;
@@ -545,9 +409,8 @@ export interface PositionerTestComponentProps {
   root: { open: boolean };
   /**
    * Props to spread on the element the positioner is anchored to.
-   * Solid: `ref` installs the suite's anchor layout stub.
    */
-  trigger: { style: JSX.CSSProperties; ref: (element: Element) => void };
+  trigger: { style: JSX.CSSProperties };
   /**
    * Props to spread on the Positioner part.
    */
