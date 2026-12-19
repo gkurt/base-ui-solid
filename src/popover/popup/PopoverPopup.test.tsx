@@ -1063,11 +1063,7 @@ function popupFocusConformanceTests(config: { focusTrap: boolean; modal: boolean
       expect(getTrigger()).not.toHaveFocus();
     });
 
-    // SKIP(shared bug): `FloatingFocusManager` resolves `finalFocus` in its effect cleanup, which
-    // Solid runs after the popup content's own cleanups (an owner disposes its children first),
-    // while React detaches the refs below the focus manager after its layout cleanup. The
-    // function sees `inside.current === null` and returns `true`, so focus goes to the trigger.
-    it.skip('calls a function while the refs inside the popup are still set', async () => {
+    it('calls a function while the refs inside the popup are still set', async () => {
       const user = setupUser();
       render(() => (
         <Test
