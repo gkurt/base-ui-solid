@@ -8,12 +8,14 @@
 import { expect, vi, describe, it, afterEach } from 'vitest';
 import { createSignal, omit, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
-import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, isJSDOM, render, screen } from 'test-utils';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import { useButton } from './useButton';
 import { CompositeRoot } from '../composite/root/CompositeRoot';
+
+// Solid: test components take loose props, as upstream passes React's camelCase `tabIndex`.
+type TestProps = Record<string, any>;
 
 describe('useButton', () => {
   afterEach(() => {
@@ -32,7 +34,7 @@ describe('useButton', () => {
         async ({ key }) => {
           const clickSpy = vi.fn();
 
-          function Button(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+          function Button(props: TestProps) {
             const { getButtonProps } = useButton({
               native: false,
             });
@@ -73,7 +75,7 @@ describe('useButton', () => {
         async () => {
           const clickSpy = vi.fn();
 
-          function Button(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+          function Button(props: TestProps) {
             const { getButtonProps, buttonRef } = useButton({
               native: false,
             });
@@ -127,7 +129,7 @@ describe('useButton', () => {
 
   describe('param: focusableWhenDisabled', () => {
     it('allows disabled buttons to be focused', async () => {
-      function TestButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
+      function TestButton(props: TestProps) {
         const otherProps = omit(props, 'disabled');
         const { getButtonProps } = useButton({
           get disabled() {
@@ -157,7 +159,7 @@ describe('useButton', () => {
       render(() => (
         <CompositeRoot>
           <Show when={buttonKey() ?? 'initial'} keyed>
-            {() => <TestButton />}
+            {(_key) => <TestButton />}
           </Show>
         </CompositeRoot>
       ));
@@ -183,7 +185,7 @@ describe('useButton', () => {
       const handleFocus = vi.fn();
       const handleBlur = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement> & { disabled?: boolean }) {
+      function TestButton(props: TestProps) {
         const otherProps = omit(props, 'disabled');
         const { getButtonProps } = useButton({
           get disabled() {
@@ -237,7 +239,7 @@ describe('useButton', () => {
   });
 
   describe('param: disabled', () => {
-    function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+    function TestButton(props: TestProps) {
       const { getButtonProps } = useButton({
         disabled: true,
         focusableWhenDisabled: true,
@@ -260,7 +262,7 @@ describe('useButton', () => {
     ])('prevents the default action of a $name on the button', async ({ fire }) => {
       render(() => (
         <TestButton>
-          <span tabIndex={-1}>Nested</span>
+          <span tabindex={-1}>Nested</span>
         </TestButton>
       ));
 
@@ -352,7 +354,7 @@ describe('useButton', () => {
       const handleKeyUp = vi.fn();
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false });
 
         return <span {...getButtonProps(props)} />;
@@ -381,7 +383,7 @@ describe('useButton', () => {
       const handleKeyUp = vi.fn();
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false, composite: true });
 
         return <span {...getButtonProps(props)} />;
@@ -413,7 +415,7 @@ describe('useButton', () => {
     it('key: Space fires keydown then click on composite links', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.AnchorHTMLAttributes<HTMLAnchorElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false, composite: true });
 
         return <a href="#test" {...getButtonProps(props)} />;
@@ -436,14 +438,14 @@ describe('useButton', () => {
     it('does not click composite links when Space is prevented for text navigation', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.AnchorHTMLAttributes<HTMLAnchorElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false, composite: true });
 
         return <a href="#test" {...getButtonProps({ role: 'menuitem', ...props })} />;
       }
 
       render(() => (
-        <TestButton onKeyDown={(event) => event.preventDefault()} onClick={handleClick} />
+        <TestButton onKeyDown={(event: Event) => event.preventDefault()} onClick={handleClick} />
       ));
 
       const link = screen.getByRole('menuitem');
@@ -458,14 +460,14 @@ describe('useButton', () => {
     it('does not click composite gridcells when Space is prevented', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLDivElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false, composite: true });
 
         return <div {...getButtonProps({ role: 'gridcell', tabIndex: 0, ...props })} />;
       }
 
       render(() => (
-        <TestButton onKeyDown={(event) => event.preventDefault()} onClick={handleClick} />
+        <TestButton onKeyDown={(event: Event) => event.preventDefault()} onClick={handleClick} />
       ));
 
       const gridcell = screen.getByRole('gridcell');
@@ -480,14 +482,14 @@ describe('useButton', () => {
     it('clicks composite switches when Space is prevented', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLDivElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false, composite: true });
 
         return <div {...getButtonProps({ role: 'switch', tabIndex: 0, ...props })} />;
       }
 
       render(() => (
-        <TestButton onKeyDown={(event) => event.preventDefault()} onClick={handleClick} />
+        <TestButton onKeyDown={(event: Event) => event.preventDefault()} onClick={handleClick} />
       ));
 
       const switchElement = screen.getByRole('switch');
@@ -504,7 +506,7 @@ describe('useButton', () => {
       const handleKeyUp = vi.fn();
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ composite: true });
 
         return <button {...getButtonProps(props)} />;
@@ -531,7 +533,7 @@ describe('useButton', () => {
     it('does not fire duplicate clicks for Space on native composite buttons', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ composite: true });
 
         return <button {...getButtonProps(props)} />;
@@ -552,7 +554,7 @@ describe('useButton', () => {
     it('fires a single click for nested non-native composite buttons', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const outer = useButton({ native: false, composite: true });
         const inner = useButton({ native: false, composite: true });
 
@@ -635,7 +637,7 @@ describe('useButton', () => {
     it('does not click composite buttons when keydown calls preventBaseUIHandler', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false, composite: true });
 
         return <span {...getButtonProps(props)} />;
@@ -644,9 +646,9 @@ describe('useButton', () => {
       render(() => (
         <TestButton
           tabIndex={0}
-          onKeyDown={(event) =>
+          onKeyDown={(event: Event) =>
             (
-              event as KeyboardEvent & {
+              event as unknown as KeyboardEvent & {
                 preventBaseUIHandler: () => void;
               }
             ).preventBaseUIHandler()
@@ -667,7 +669,7 @@ describe('useButton', () => {
     it('does not click non-composite buttons when keydown/keyup calls preventBaseUIHandler', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false });
 
         return <span {...getButtonProps(props)} />;
@@ -703,7 +705,7 @@ describe('useButton', () => {
     it('key: Enter does not click non-native buttons when keydown calls preventDefault', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false });
 
         return <span {...getButtonProps(props)} />;
@@ -713,7 +715,7 @@ describe('useButton', () => {
       render(() => (
         <TestButton
           tabIndex={0}
-          onKeyDown={(event) => event.preventDefault()}
+          onKeyDown={(event: Event) => event.preventDefault()}
           onClick={handleClick}
         />
       ));
@@ -731,7 +733,7 @@ describe('useButton', () => {
     it('key: Space does not click non-native buttons when keyup calls preventDefault', async () => {
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false });
 
         return <span {...getButtonProps(props)} />;
@@ -741,7 +743,7 @@ describe('useButton', () => {
       render(() => (
         <TestButton
           tabIndex={0}
-          onKeyUp={(event) => event.preventDefault()}
+          onKeyUp={(event: Event) => event.preventDefault()}
           onClick={handleClick}
         />
       ));
@@ -761,7 +763,7 @@ describe('useButton', () => {
       const handleKeyUp = vi.fn();
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false });
 
         return <span {...getButtonProps(props)} />;
@@ -797,7 +799,7 @@ describe('useButton', () => {
       const handleKeyUp = vi.fn();
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton();
 
         return <button {...getButtonProps(props)} />;
@@ -828,7 +830,7 @@ describe('useButton', () => {
       const handleKeyUp = vi.fn();
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false, composite: false });
 
         return <span {...getButtonProps(props)} />;
@@ -858,7 +860,7 @@ describe('useButton', () => {
       const handleKeyDown = vi.fn();
       const handleClick = vi.fn();
 
-      function TestButton(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+      function TestButton(props: TestProps) {
         const { getButtonProps } = useButton({ native: false });
 
         return <span {...getButtonProps(props)} />;
