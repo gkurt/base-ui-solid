@@ -8,27 +8,23 @@
 // styles, since jsdom has no layout to measure, and checks wait for Floating UI to settle. The
 // 'conformance' block (element, ref, class, style, render function) stays alongside
 // `describeConformance`; `positionerConformanceTests` (viewport: true, defaultCollisionAvoidance:
-// 'popup') is ported as 'Positioner conformance'. The `Trigger` helper renders a `div`
+// 'popup') runs from `test/positionerConformanceTests.tsx` (see its header for the layout stubs
+// and the dropped 'passes the same state object' case). The `Trigger` helper renders a `div`
 // (`render="div"`).
 // PopoverPositioner.spec.tsx / PopoverRoot.spec.tsx (type-level specs) are not ported.
 // Dropped:
-// - `positionerConformanceTests`: 'rests exactly at collisionPadding from the colliding edge'
-//   (needs `max-height: var(--available-height)` applied by real layout), 'marks the anchor hidden
-//   while a scrolling ancestor clips it' (real scroll clipping), 'passes the same state object while
-//   nothing it holds changes' (counts React re-renders of the `render` function; it runs once here).
 // - 'remains anchored if keepMounted=false' / 'keepMounted=true' (`skipIf(isJSDOM)`): they move the
 //   trigger with CSS and rely on the browser's ResizeObserver/layout to trigger an update.
 // - 'remains anchored to the trigger when closing from a tooltip trigger close'
 //   (`skipIf(isJSDOM)`): waits for `data-ending-style` of a real CSS exit animation.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import userEvent from '@testing-library/user-event';
-import { createSignal, Errored, Show } from 'solid-js';
+import { createSignal, Errored } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Popover } from '..';
 import { DirectionProvider } from '../../direction-provider';
-import type { OffsetFunction } from '../../internals/useAnchorPositioning';
 import { describeConformance } from '../../../test/describeConformance';
+import { positionerConformanceTests } from '../../../test/positionerConformanceTests';
 
 type RectLike = { left: number; top: number; width: number; height: number };
 
@@ -188,274 +184,6 @@ describe('<Popover.Positioner />', () => {
   const popupHeight = 24;
   const anchorWidth = 72;
   const anchorHeight = 36;
-
-  // Ported from `positionerConformanceTests` (test/positionerConformanceTests.tsx). The anchor sits
-  // at the viewport origin and the popup is centered below it, so the positioner starts at
-  // x = (anchorWidth - popupWidth) / 2 and y = anchorHeight.
-  describe('Positioner conformance', () => {
-    const baselineX = (anchorWidth - popupWidth) / 2;
-    const baselineY = anchorHeight;
-
-    type Options = {
-      positioner?: Popover.Positioner.Props;
-      popupSize?: { width: number; height: number };
-      viewport?: boolean;
-      anchor?: { left: number; top: number };
-    };
-
-    function PrepareComponent(props: Options & { viewport?: boolean }) {
-      const size = () => props.popupSize ?? { width: popupWidth, height: popupHeight };
-      return (
-        <Popover.Root open>
-          <Trigger data-testid="trigger">Trigger</Trigger>
-          <Popover.Portal>
-            <Popover.Positioner
-              data-testid="positioner"
-              ref={(el: HTMLElement) => setSize(el, size().width, size().height)}
-              {...props.positioner}
-            >
-              <Popover.Popup>
-                <Show when={props.viewport} fallback="Popup">
-                  <Popover.Viewport>Popup</Popover.Viewport>
-                </Show>
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
-      );
-    }
-
-    // The trigger is rendered before it can be mocked, so the mock lands before the first
-    // positioning pass resolves (it is asynchronous).
-    function mockTrigger(anchor = { left: 0, top: 0 }) {
-      mockClientRect(screen.getByTestId('trigger'), {
-        ...anchor,
-        width: anchorWidth,
-        height: anchorHeight,
-      });
-    }
-
-    const offsetCases = [
-      {
-        prop: 'sideOffset',
-        numberPosition: (offset: number) => ({ x: baselineX, y: baselineY + offset }),
-        offsetFunction: ((data) => data.positioner.width + data.anchor.width) as OffsetFunction,
-        functionPosition: { x: baselineX, y: baselineY + popupWidth + anchorWidth },
-      },
-      {
-        prop: 'alignOffset',
-        numberPosition: (offset: number) => ({ x: baselineX + offset, y: baselineY }),
-        offsetFunction: ((data) => data.positioner.width) as OffsetFunction,
-        functionPosition: { x: baselineX + popupWidth, y: baselineY },
-      },
-    ] as const;
-
-    const callbackDataCases: Array<{
-      description: string;
-      positioner: Pick<Popover.Positioner.Props, 'side' | 'align'>;
-      key: 'side' | 'align';
-      direction: 'ltr' | 'rtl';
-      expected: string;
-    }> = [
-      {
-        description: 'the latest side after a flip',
-        positioner: { side: 'left' },
-        key: 'side',
-        direction: 'ltr',
-        expected: 'right',
-      },
-      {
-        description: 'the latest align after a flip',
-        positioner: { side: 'right', align: 'start' },
-        key: 'align',
-        direction: 'ltr',
-        expected: 'end',
-      },
-      {
-        description: 'the logical side after a flip',
-        positioner: { side: 'inline-start' },
-        key: 'side',
-        direction: 'ltr',
-        expected: 'inline-end',
-      },
-      {
-        description: 'the logical side in RTL mode',
-        positioner: { side: 'inline-start' },
-        key: 'side',
-        direction: 'rtl',
-        expected: 'inline-start',
-      },
-    ];
-
-    describe.each(offsetCases)(
-      'prop: $prop',
-      ({ prop, numberPosition, offsetFunction, functionPosition }) => {
-        it('offsets the positioner when a number is specified', async () => {
-          const offset = 7;
-          render(() => <PrepareComponent positioner={{ [prop]: offset }} />);
-          mockTrigger();
-
-          const positioner = screen.getByTestId('positioner');
-          const { x, y } = numberPosition(offset);
-          await waitFor(() => {
-            expect(positioner.style.transform).toBe(`translate(${x}px, ${y}px)`);
-          });
-        });
-
-        it('offsets the positioner when a function is specified', async () => {
-          render(() => <PrepareComponent positioner={{ [prop]: offsetFunction as never }} />);
-          mockTrigger();
-
-          const positioner = screen.getByTestId('positioner');
-          const { x, y } = functionPosition;
-          await waitFor(() => {
-            expect(positioner.style.transform).toBe(`translate(${x}px, ${y}px)`);
-          });
-        });
-
-        it.each(callbackDataCases)(
-          'reads $description inside the function',
-          async ({ positioner, key, direction, expected }) => {
-            let value = 'none';
-            render(() => (
-              <DirectionProvider direction={direction}>
-                <PrepareComponent
-                  positioner={{
-                    ...positioner,
-                    [prop]: ((data) => {
-                      value = data[key];
-                      return 0;
-                    }) satisfies OffsetFunction,
-                  }}
-                />
-              </DirectionProvider>
-            ));
-            mockTrigger();
-
-            await waitFor(() => {
-              expect(value).toBe(expected);
-              expect(screen.getByTestId('positioner')).toHaveAttribute(`data-${key}`, expected);
-            });
-          },
-        );
-      },
-    );
-
-    it('places the popup on the default side when it fits', async () => {
-      render(() => <PrepareComponent />);
-      mockTrigger({ left: 200, top: 200 });
-
-      const positioner = screen.getByTestId('positioner');
-      await waitForPosition(positioner, { y: 200 + anchorHeight });
-      expect(positioner).toHaveAttribute('data-side', 'bottom');
-    });
-
-    describe('prop: collisionAvoidance', () => {
-      // The popup fits neither above nor below the anchor, but fits beside it, so only a fallback to
-      // the perpendicular axis moves it to the side.
-      function renderTallPopup(collisionAvoidance?: Popover.Positioner.Props['collisionAvoidance']) {
-        render(() => (
-          <PrepareComponent
-            positioner={{ side: 'bottom', collisionAvoidance }}
-            popupSize={{ width: popupWidth, height: VIEWPORT.height * 0.75 }}
-          />
-        ));
-        mockTrigger({ left: 16, top: VIEWPORT.height / 2 });
-      }
-
-      const collisionDefaults = {
-        popup: { collisionAvoidance: { fallbackAxisSide: 'end' }, side: /^right$/ },
-        dropdown: { collisionAvoidance: { fallbackAxisSide: 'none' }, side: /^(top|bottom)$/ },
-      } as const;
-
-      it(`uses the popup default when the prop is not set`, async () => {
-        renderTallPopup();
-
-        const positioner = screen.getByTestId('positioner');
-        await waitFor(() => {
-          expect(positioner.getAttribute('data-side')).toMatch(collisionDefaults.popup.side);
-        });
-      });
-
-      it('uses the prop over the default', async () => {
-        const other = collisionDefaults.dropdown;
-        renderTallPopup(other.collisionAvoidance);
-
-        const positioner = screen.getByTestId('positioner');
-        await waitForPosition(positioner, {});
-        await waitFor(() => {
-          expect(positioner.style.transform).not.toBe('');
-        });
-        expect(positioner.getAttribute('data-side')).toMatch(other.side);
-      });
-    });
-
-    it('uses transform positioning without Viewport', async () => {
-      render(() => <PrepareComponent />);
-      mockTrigger();
-
-      const positioner = screen.getByTestId('positioner');
-      await waitFor(() => {
-        expect(positioner.style.transform).toBe(`translate(${baselineX}px, ${baselineY}px)`);
-      });
-    });
-
-    it('uses top/left positioning with Viewport', async () => {
-      render(() => <PrepareComponent viewport />);
-      mockTrigger();
-
-      const positioner = screen.getByTestId('positioner');
-      // A pass can measure the popup before it has a size, so wait for the final coordinates.
-      await waitFor(() => {
-        expect(positioner.style.left).toBe(`${baselineX}px`);
-      });
-      await waitFor(() => {
-        expect(positioner.style.top).toBe(`${baselineY}px`);
-      });
-      expect(positioner.style.transform).toBe('');
-    });
-
-    it('updates positioning when Viewport mounts and unmounts', async () => {
-      const user = userEvent.setup();
-      function App() {
-        const [showViewport, setShowViewport] = createSignal(false);
-
-        return (
-          <>
-            <PrepareComponent viewport={showViewport()} />
-            {/* Rendered after the anchor to keep the anchor at the viewport origin. */}
-            <button type="button" onClick={() => setShowViewport((value) => !value)}>
-              Toggle Viewport
-            </button>
-          </>
-        );
-      }
-
-      render(() => <App />);
-      mockTrigger();
-      const positioner = screen.getByTestId('positioner');
-      const toggle = screen.getByRole('button', { name: 'Toggle Viewport' });
-
-      await waitFor(() => {
-        expect(positioner.style.transform).toBe(`translate(${baselineX}px, ${baselineY}px)`);
-      });
-
-      await user.click(toggle);
-      flush();
-      await waitFor(() => {
-        expect(positioner.style.transform).toBe('');
-      });
-      await waitFor(() => {
-        expect(positioner.style.top).toBe(`${baselineY}px`);
-      });
-
-      await user.click(toggle);
-      flush();
-      await waitFor(() => {
-        expect(positioner.style.transform).toBe(`translate(${baselineX}px, ${baselineY}px)`);
-      });
-    });
-  });
 
   // Upstream: `skipIf(isJSDOM)`. The scroll moves the mocked anchor and dispatches the `scroll`
   // event the browser would fire.
@@ -812,5 +540,23 @@ describe('<Popover.Positioner />', () => {
         );
       });
     });
+  });
+
+  positionerConformanceTests({
+    render,
+    viewport: true,
+    defaultCollisionAvoidance: 'popup',
+    createComponent: (props) => (
+      <Popover.Root {...props.root}>
+        <Trigger {...props.trigger}>Trigger</Trigger>
+        <Popover.Portal>
+          <Popover.Positioner {...props.positioner}>
+            <Popover.Popup {...props.popup}>
+              {props.viewport ? <Popover.Viewport>Popup</Popover.Viewport> : 'Popup'}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    ),
   });
 });

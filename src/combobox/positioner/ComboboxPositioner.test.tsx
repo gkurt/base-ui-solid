@@ -1,7 +1,7 @@
 // Port of packages/react/src/combobox/positioner/ComboboxPositioner.test.tsx
+// `positionerConformanceTests` runs from `test/positionerConformanceTests.tsx` in jsdom against
+// stubbed layout (see its header; its 'passes the same state object' case is dropped there).
 // Dropped:
-// - `positionerConformanceTests` (conformance suite, not ported; see
-//   select/positioner/SelectPositioner.test.tsx).
 // - 'keeps the popup on the preferred side when its capped height fits below tall content'
 //   (`skipIf(isJSDOM)`): depends on real CSS (`min()`, `var(--available-height)`) and layout.
 // Adapted: the scroll-lock case renders through Solid's `render` with a signal forcing a second
@@ -14,6 +14,7 @@ import { render, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { positionerConformanceTests } from '../../../test/positionerConformanceTests';
 
 function stubWidth(element: HTMLElement, width: number) {
   element.getBoundingClientRect = () =>
@@ -158,5 +159,20 @@ describe('<Combobox.Positioner />', () => {
         expect(anchorWidth).toBeCloseTo(inputGroupWidth, 0);
       });
     });
+  });
+
+  positionerConformanceTests({
+    render,
+    stableState: false,
+    createComponent: (props) => (
+      <Combobox.Root {...props.root}>
+        <Combobox.Input {...props.trigger} />
+        <Combobox.Portal>
+          <Combobox.Positioner {...props.positioner}>
+            <Combobox.Popup {...props.popup}>Popup</Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+    ),
   });
 });
