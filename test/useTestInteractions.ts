@@ -5,13 +5,13 @@
 // once, when the element is rendered. Handlers follow `mergeProps` order (rightmost first); the
 // tests here don't depend on it. Upstream's `useCallback`/`useMemo` memoization has no
 // counterpart: the hook runs once, so its getters are stable by construction.
-import { createLiveProps } from "../src/base-utils/createLiveProps";
-import { mergePropsN } from "../src/merge-props/mergeProps";
-import { FOCUSABLE_ATTRIBUTE } from "../src/utils/popups/constants";
-import type { ElementProps } from "../src/utils/popups/types";
+import { createLiveProps } from '../src/base-utils/createLiveProps';
+import { mergePropsN } from '../src/merge-props/mergeProps';
+import { FOCUSABLE_ATTRIBUTE } from '../src/utils/popups/constants';
+import type { ElementProps } from '../src/utils/popups/types';
 
-const ACTIVE_KEY = "active";
-const SELECTED_KEY = "selected";
+const ACTIVE_KEY = 'active';
+const SELECTED_KEY = 'selected';
 
 export type ExtendedUserProps = {
   [ACTIVE_KEY]?: boolean | undefined;
@@ -19,25 +19,21 @@ export type ExtendedUserProps = {
 };
 
 // Solid: a plain record is accepted too, since Solid's DOM types reject boolean `aria-*` values.
-type ItemProps = NonNullable<ElementProps["item"]> | Record<string, unknown>;
+type ItemProps = NonNullable<ElementProps['item']> | Record<string, unknown>;
 
-export type TestElementProps = Omit<ElementProps, "item"> & {
+export type TestElementProps = Omit<ElementProps, 'item'> & {
   item?: ItemProps | ((props: ExtendedUserProps) => ItemProps) | undefined;
 };
 
-type PropsKey = "reference" | "floating" | "trigger";
+type PropsKey = 'reference' | 'floating' | 'trigger';
 
-export function useTestInteractions(
-  propsList: Array<TestElementProps | void> = [],
-) {
+export function useTestInteractions(propsList: Array<TestElementProps | void> = []) {
   const views = (key: PropsKey) =>
-    propsList.map((props) =>
-      createLiveProps(() => (props?.[key] ?? {}) as object),
-    );
+    propsList.map((props) => createLiveProps(() => (props?.[key] ?? {}) as object));
 
-  const reference = views("reference");
-  const floating = views("floating");
-  const trigger = views("trigger");
+  const reference = views('reference');
+  const floating = views('floating');
+  const trigger = views('trigger');
 
   const merge = (
     base: Record<string, unknown> | undefined,
@@ -58,13 +54,13 @@ export function useTestInteractions(
     getReferenceProps: (userProps?: Record<string, unknown>) =>
       merge(undefined, reference, userProps),
     getFloatingProps: (userProps?: Record<string, unknown>) =>
-      merge({ tabindex: -1, [FOCUSABLE_ATTRIBUTE]: "" }, floating, userProps),
+      merge({ tabindex: -1, [FOCUSABLE_ATTRIBUTE]: '' }, floating, userProps),
     getItemProps: (userProps?: Record<string, unknown> & ExtendedUserProps) =>
       mergePropsN<Record<string, any>>([
         ...propsList.map((props) => {
           const propsOrGetProps = props?.item;
           return withoutItemState(
-            typeof propsOrGetProps === "function"
+            typeof propsOrGetProps === 'function'
               ? userProps
                 ? propsOrGetProps(userProps)
                 : null
@@ -73,7 +69,6 @@ export function useTestInteractions(
         }),
         withoutItemState(userProps),
       ]),
-    getTriggerProps: (userProps?: Record<string, unknown>) =>
-      merge(undefined, trigger, userProps),
+    getTriggerProps: (userProps?: Record<string, unknown>) => merge(undefined, trigger, userProps),
   };
 }

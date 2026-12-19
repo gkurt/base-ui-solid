@@ -1,5 +1,5 @@
 // Port of packages/react/test/resetBrowserPointer.ts
-import { isJSDOM } from "../src/base-utils/testUtils";
+import { isJSDOM } from '../src/base-utils/testUtils';
 
 /**
  * Resets the Playwright/WebDriver pointer state that persists between browser tests by parking
@@ -12,7 +12,7 @@ import { isJSDOM } from "../src/base-utils/testUtils";
  */
 export async function resetBrowserPointer() {
   if (!isJSDOM) {
-    const { userEvent } = await import("vitest/browser");
+    const { userEvent } = await import('vitest/browser');
     await userEvent.unhover(document.body);
   }
 }

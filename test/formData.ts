@@ -1,6 +1,6 @@
 // Port of packages/react/test/formData.ts
 // React's `React.FormEvent<HTMLFormElement>` becomes the native `SubmitEvent`.
-import { vi } from "vitest";
+import { vi } from 'vitest';
 
 /**
  * Creates an `onSubmit` spy that prevents the submission and returns the form's entry for

@@ -3,14 +3,9 @@
  * @solidjs/testing-library 1.x no longer re-exports fireEvent, so we wrap
  * @testing-library/dom's fireEvent to flush after every dispatched event.
  */
-import {
-  fireEvent as domFireEvent,
-  waitFor,
-  screen,
-  within,
-} from "@testing-library/dom";
-import { render as solidRender, cleanup } from "@solidjs/testing-library";
-import { flush as solidFlush } from "solid-js";
+import { fireEvent as domFireEvent, waitFor, screen, within } from '@testing-library/dom';
+import { render as solidRender, cleanup } from '@solidjs/testing-library';
+import { flush as solidFlush } from 'solid-js';
 
 export { waitFor, screen, within, cleanup };
 
@@ -38,15 +33,13 @@ const wrap = <F extends (...a: any[]) => boolean>(fn: F) =>
 
 export const fireEvent: FireEvent = Object.assign(
   wrap(domFireEvent as any),
-  Object.fromEntries(
-    Object.entries(domFireEvent).map(([k, v]) => [k, wrap(v as any)]),
-  ),
+  Object.fromEntries(Object.entries(domFireEvent).map(([k, v]) => [k, wrap(v as any)])),
 ) as FireEvent;
 
 // Upstream `packages/react/test/index.ts` helpers.
-export { pasteText } from "./clipboard";
-export { createFormDataSpy } from "./formData";
-export { mergeRefs } from "./mergeRefs";
-export { mockRuntimeLocale } from "./mockRuntimeLocale";
-export { resetBrowserPointer } from "./resetBrowserPointer";
-export * from "./wait";
+export { pasteText } from './clipboard';
+export { createFormDataSpy } from './formData';
+export { mergeRefs } from './mergeRefs';
+export { mockRuntimeLocale } from './mockRuntimeLocale';
+export { resetBrowserPointer } from './resetBrowserPointer';
+export * from './wait';

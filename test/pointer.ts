@@ -2,23 +2,23 @@
 // Solid: events go through `test-utils`' `fireEvent`, which flushes after each dispatch.
 // Upstream's comments about React's synthetic `timeStamp` fallback don't apply: Solid handlers
 // receive the native event, so the stamp set here is the one they read.
-import { createEvent } from "@testing-library/dom";
-import { fireEvent } from "./utils";
+import { createEvent } from '@testing-library/dom';
+import { fireEvent } from './utils';
 
 export function enterWithMouse(element: HTMLElement, init?: MouseEventInit) {
-  fireEvent.pointerEnter(element, { pointerType: "mouse", ...init });
+  fireEvent.pointerEnter(element, { pointerType: 'mouse', ...init });
   fireEvent.mouseEnter(element, init);
   fireEvent.mouseMove(element, init);
 }
 
 export function moveMouse(from: HTMLElement, to: HTMLElement) {
   fireEvent.pointerLeave(from, {
-    pointerType: "mouse",
+    pointerType: 'mouse',
     relatedTarget: to,
   });
   fireEvent.mouseLeave(from, { relatedTarget: to });
   fireEvent.pointerEnter(to, {
-    pointerType: "mouse",
+    pointerType: 'mouse',
     relatedTarget: from,
   });
   fireEvent.mouseEnter(to, { relatedTarget: from });
@@ -30,7 +30,7 @@ export function moveMouse(from: HTMLElement, to: HTMLElement) {
 type PointerInit = PointerEventInit & { timeStamp: number };
 
 function firePointerEvent(
-  type: "pointerDown" | "pointerMove" | "pointerUp",
+  type: 'pointerDown' | 'pointerMove' | 'pointerUp',
   element: Element,
   init: PointerInit,
 ) {
@@ -40,9 +40,7 @@ function firePointerEvent(
     // `getValidTimeStamp` in `useSwipeDismiss` rejects anything <= 0, so a zero stamp can never
     // express "time zero" — it only reintroduces the real-clock dependency this helper exists to
     // remove.
-    throw new Error(
-      `firePointer: timeStamp must be greater than 0, received ${timeStamp}.`,
-    );
+    throw new Error(`firePointer: timeStamp must be greater than 0, received ${timeStamp}.`);
   }
 
   const event = createEvent[type](element, eventInit);
@@ -51,7 +49,7 @@ function firePointerEvent(
   // drops it silently: jsdom then stamps the event off the (faked) clock, while real browsers stamp
   // it off the real monotonic clock. Velocity-sensitive logic would otherwise read whatever
   // wall-clock gap the runner happened to leave between calls, which differs from run to run.
-  Object.defineProperty(event, "timeStamp", { value: timeStamp });
+  Object.defineProperty(event, 'timeStamp', { value: timeStamp });
 
   return fireEvent(element, event);
 }
@@ -61,12 +59,9 @@ function firePointerEvent(
  * gesture velocity describe a fixed timeline instead of inheriting the runner's real timing.
  */
 export const firePointer = {
-  down: (element: Element, init: PointerInit) =>
-    firePointerEvent("pointerDown", element, init),
-  move: (element: Element, init: PointerInit) =>
-    firePointerEvent("pointerMove", element, init),
-  up: (element: Element, init: PointerInit) =>
-    firePointerEvent("pointerUp", element, init),
+  down: (element: Element, init: PointerInit) => firePointerEvent('pointerDown', element, init),
+  move: (element: Element, init: PointerInit) => firePointerEvent('pointerMove', element, init),
+  up: (element: Element, init: PointerInit) => firePointerEvent('pointerUp', element, init),
 };
 
 /**
@@ -74,7 +69,7 @@ export const firePointer = {
  * followed by the compatibility `mousedown`.
  */
 export function pressWithTouch(element: HTMLElement) {
-  fireEvent.pointerDown(element, { pointerType: "touch" });
+  fireEvent.pointerDown(element, { pointerType: 'touch' });
   fireEvent.mouseDown(element);
 }
 
@@ -83,9 +78,9 @@ export function pressWithTouch(element: HTMLElement) {
  * compatibility mouse events and the click.
  */
 export function tapWithTouch(element: Element) {
-  fireEvent.pointerDown(element, { pointerType: "touch" });
+  fireEvent.pointerDown(element, { pointerType: 'touch' });
   fireEvent.touchStart(element);
-  fireEvent.pointerUp(element, { pointerType: "touch" });
+  fireEvent.pointerUp(element, { pointerType: 'touch' });
   fireEvent.touchEnd(element);
   fireEvent.mouseDown(element);
   fireEvent.mouseUp(element);
@@ -97,12 +92,7 @@ export function tapWithTouch(element: Element) {
  * NVDA): a zero-pressure 1x1 mouse press with no buttons, followed by a `detail: 0` click.
  */
 export function pressWithScreenReader(element: Element) {
-  const pointerInit = {
-    pointerType: "mouse",
-    width: 1,
-    height: 1,
-    pressure: 0,
-  };
+  const pointerInit = { pointerType: 'mouse', width: 1, height: 1, pressure: 0 };
   fireEvent.pointerDown(element, { ...pointerInit, detail: 0, buttons: 0 });
   fireEvent.mouseDown(element, { detail: 0 });
   fireEvent.pointerUp(element, pointerInit);
