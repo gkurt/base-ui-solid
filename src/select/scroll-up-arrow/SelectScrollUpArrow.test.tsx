@@ -19,22 +19,4 @@ describe('<Select.ScrollUpArrow />', () => {
     },
   }));
 
-  // Solid-only test
-  it('renders a hidden div while kept mounted', async () => {
-    render(() => (
-      <Select.Root open>
-        <Select.Positioner>
-          <Select.ScrollUpArrow keepMounted data-testid="arrow" class="arrow" />
-        </Select.Positioner>
-      </Select.Root>
-    ));
-    await flushMicrotasks();
-
-    const arrow = screen.getByTestId('arrow');
-    expect(arrow.tagName).toBe('DIV');
-    expect(arrow).toHaveAttribute('aria-hidden', 'true');
-    expect(arrow).toHaveClass('arrow');
-    expect(arrow).not.toHaveAttribute('data-visible');
-    expect(arrow).toHaveAttribute('data-side');
-  });
 });

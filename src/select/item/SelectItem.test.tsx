@@ -124,10 +124,11 @@ describe('<Select.Item />', () => {
     });
   });
 
-  // TODO(port): the positioner stays mounted (no `hidden`) after the close. This tree has no
-  // `<Select.Popup>`, so `useUnmountAfterClose` has no popup element to wait on and
-  // `useAnimationsFinished` returns early without completing the close; the same code path reads
-  // identically upstream, so it is unclear what unmounts it there.
+  // SKIP(untraced): after the close the positioner keeps `mounted` (no `hidden`) and the
+  // aligned `position: fixed` style, so it stays visible. With no `<Select.Popup>`,
+  // `useUnmountAfterClose` waits for a popup element that never attaches, and the positioner's
+  // style has no `opacity: 0`; SelectRoot/popupRoot/usePositioner/useUnmountAfterClose read the
+  // same as upstream, so what hides the positioner there is not found yet.
   it.skip('should select the item and close popup when clicked', async () => {
     render(() => (
       <Select.Root>

@@ -1,21 +1,11 @@
 // Port of packages/react/src/select/filter-root/SelectFilterRoot.screenReaderPress.test.tsx
-//
-// Solid: rewritten against `test-utils`. Upstream skips the whole file under jsdom because
-// `isVirtualPointerEvent` short-circuits there; here the platform's jsdom flag is turned off for
-// each case instead, so all cases run. Nothing dropped.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import userEvent from '@testing-library/user-event';
+// Solid: rewritten against `test-utils`.
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
-import { platform } from '../../base-utils/platform';
+import { isJSDOM } from '../../base-utils/testUtils';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
 import { Select } from '..';
-
-// A mutable copy of `env`, so the cases can turn the jsdom flag off.
-vi.mock('../../base-utils/platform', async () => {
-  const actual = await vi.importActual<typeof import('../../base-utils/platform')>(
-    '../../base-utils/platform',
-  );
-  return { platform: { ...actual.platform, env: { ...actual.platform.env } } };
-});
+import { setupUser } from '../testUtils';
 
 function Test(props: { onValueChange?: Select.Root.Props<string>['onValueChange'] }) {
   return (
@@ -59,14 +49,11 @@ function fireScreenReaderPress(element: Element) {
   fireEvent.click(element, { detail: 0 });
 }
 
-describe('<Select.FilterProvider /> with a screen reader press', () => {
+// `isVirtualPointerEvent` returns `false` under jsdom, so the virtual press cannot be detected there.
+describe.skipIf(isJSDOM)('<Select.FilterProvider /> with a screen reader press', () => {
+  beforeEach(resetBrowserPointer);
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-    (platform.env as { jsdom: boolean }).jsdom = false;
-  });
-
-  afterEach(() => {
-    (platform.env as { jsdom: boolean }).jsdom = true;
   });
 
   it('opens the popup, focuses the input, and highlights the first option', async () => {
@@ -111,8 +98,8 @@ describe('<Select.FilterProvider /> with a screen reader press', () => {
 
   it('selects an unhighlighted option pressed from the screen reader cursor', async () => {
     const onValueChange = vi.fn();
-    const user = userEvent.setup();
     render(() => <Test onValueChange={onValueChange} />);
+    const user = setupUser();
     await user.click(screen.getByTestId('trigger'));
     const input = await screen.findByRole('searchbox', { name: 'Filter countries' });
     await waitFor(() => {
@@ -131,3 +118,4 @@ describe('<Select.FilterProvider /> with a screen reader press', () => {
     });
   });
 });
+

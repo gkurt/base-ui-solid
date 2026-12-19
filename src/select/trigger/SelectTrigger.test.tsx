@@ -5,6 +5,7 @@
 // followed by a flush.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Select } from '..';
 import { flushMicrotasks, setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
@@ -40,6 +41,48 @@ describe('<Select.Trigger />', () => {
       errorSpy.mockRestore();
     }
   });
+  it.skipIf(isJSDOM)(
+    'closes an aligned popup when focus lands on the trigger so it is not obscured',
+    async () => {
+      // Focusing the trigger starts its deferred `forceMount` timer, which settles after the
+      // assertions below.
+      const onOpenChange = vi.fn();
+
+      render(() => (
+        <div style={{ 'padding-top': '200px', 'min-height': '600px' }}>
+          <Select.Root defaultOpen defaultValue="a" onOpenChange={onOpenChange}>
+            <Select.Trigger data-testid="trigger">
+              <Select.Value />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner data-testid="positioner" alignItemWithTrigger>
+                <Select.Popup>
+                  <Select.Item value="a">a</Select.Item>
+                  <Select.Item value="b">b</Select.Item>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        </div>
+      ));
+
+      const trigger = screen.getByTestId('trigger');
+
+      // `data-side="none"` proves the popup is still item-aligned over the trigger.
+      await waitFor(() => {
+        expect(screen.getByTestId('positioner')).toHaveAttribute('data-side', 'none');
+      });
+
+      fireEvent.focus(trigger);
+
+      await waitFor(() => {
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      });
+
+      expect(onOpenChange).toHaveBeenCalledWith(false, expect.objectContaining({ reason: 'none' }));
+    },
+  );
+
 
   it('keeps a non-aligned popup open when focus lands on the trigger', async () => {
     const onOpenChange = vi.fn();
@@ -385,6 +428,70 @@ describe('<Select.Trigger />', () => {
   });
 
   describe('style hooks', () => {
+    it.skipIf(isJSDOM)('sets data-popup-side to the current popup side', async () => {
+      render(() => (
+        <Select.Root>
+          <Select.Trigger data-testid="trigger">Trigger</Select.Trigger>
+          <Select.Portal>
+            <Select.Positioner side="right" alignItemWithTrigger={false}>
+              <Select.Popup>
+                <Select.Item value="apple">apple</Select.Item>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      ));
+      const user = setupUser();
+
+      const trigger = screen.getByTestId('trigger');
+      expect(trigger).not.toHaveAttribute('data-popup-side');
+
+      await user.click(trigger);
+
+      await waitFor(() => expect(screen.queryByRole('listbox')).not.toBe(null));
+      expect(trigger).toHaveAttribute('data-popup-side', 'right');
+
+      await user.click(document.body);
+
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBe(null));
+      expect(trigger).not.toHaveAttribute('data-popup-side');
+    });
+
+    it.skipIf(isJSDOM)(
+      'sets data-popup-side to the resolved side when alignItemWithTrigger is active',
+      async () => {
+        render(() => (
+          <div style={{ 'padding-top': '100px', 'padding-left': '10px' }}>
+            <Select.Root defaultValue="apple">
+              <Select.Trigger data-testid="trigger" style={{ width: '120px', height: '36px' }}>
+                <Select.Value />
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner data-testid="positioner">
+                  <Select.Popup style={{ 'max-height': 'none' }}>
+                    <Select.Item value="apple">apple</Select.Item>
+                    <Select.Item value="orange">orange</Select.Item>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </div>
+        ));
+        const user = setupUser();
+
+        const trigger = screen.getByTestId('trigger');
+
+        await user.click(trigger);
+
+        await waitFor(() => {
+          expect(screen.getByTestId('positioner')).toHaveAttribute('data-side', 'none');
+        });
+        await waitFor(() => {
+          expect(trigger).toHaveAttribute('data-popup-side', 'bottom');
+        });
+      },
+    );
+
     it('should have the data-popup-open and data-pressed attributes when open', async () => {
       render(() => (
         <Select.Root>
