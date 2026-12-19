@@ -16,7 +16,7 @@
 // - 'server-side rendering' > 'hydrates a server-rendered list without a mismatch under Strict
 //   Mode': React SSR hydration.
 import { expect, vi, describe, it } from 'vitest';
-import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
@@ -257,7 +257,7 @@ describe('<CompositeList />', () => {
           },
         });
         // Solid: the component body runs once (upstream: `useRef(index).current`).
-        const initialIndex = index();
+        const initialIndex = untrack(index);
         return <div ref={ref} data-testid={props.label} data-initial-index={initialIndex} />;
       }
 
@@ -494,7 +494,7 @@ describe('<CompositeList />', () => {
         const { ref, index } = useCompositeListItem({ guess: true });
         renderCounts[props.label] += 1;
         if (!(props.label in initialIndexes)) {
-          initialIndexes[props.label] = index();
+          initialIndexes[props.label] = untrack(index);
         }
         return <div ref={ref} data-testid={props.label} data-index={index()} />;
       }

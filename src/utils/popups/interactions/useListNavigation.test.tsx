@@ -1,150 +1,240 @@
 // Port of packages/react/src/utils/popups/interactions/useListNavigation.test.tsx
-//
-// Solid: rewritten against `test-utils`. Upstream renders through the Floating UI test helper
-// `test/floating-ui-tests/useFloating`, `useTestInteractions` and the Floating UI fixtures
-// (`Menu`, `Grid`, `ComplexGrid`, ...), which aren't ported. The components below spread the
-// hook's prop bags directly, and open on click with a plain handler instead of `useClick`. The
-// fixture-based tests (grids, nested menu fixtures) are replaced by smaller nested-list tests.
-import { createSignal, For, omit, onCleanup, Show } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+// Solid:
+// - `render(() => ...)`; component state and props are signals and getters; `{open && ...}` is
+//   `<Show>`; `items.map` is `<For>`; `act` flushes Solid.
+// - React renders `aria-selected={boolean}` as `"true"`/`"false"`; the components here write the
+//   strings.
 import { vi, it, describe, expect } from 'vitest';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
-import type { HTMLProps } from '../../../internals/types';
-import { mergeProps } from '../../../merge-props';
+import { createEffect, For, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import userEvent from '@testing-library/user-event';
+import { fireEvent, flush, render, screen, waitFor, isJSDOM } from 'test-utils';
+import { signal } from '../../../base-utils/signal';
+import { useTestInteractions } from '../../../../test/useTestInteractions';
+import { useClick } from './useClick';
+import { useDismiss } from './useDismiss';
 import { useListNavigation } from './useListNavigation';
+import { useFloating } from '../../../../test/floating-ui-tests/useFloating';
+import { gridNavigation } from './gridNavigation';
 import type { UseListNavigationProps } from './useListNavigation';
-import { useTestFloating } from '../../../../test/floating-ui-tests/useFloating';
+import { Main as ComplexGrid } from '../../../../test/floating-ui-tests/ComplexGrid';
+import { Main as Grid } from '../../../../test/floating-ui-tests/Grid';
+import { Main as EmojiPicker } from '../../../../test/floating-ui-tests/EmojiPicker';
+import { Main as ListboxFocus } from '../../../../test/floating-ui-tests/ListboxFocus';
+import { Main as NestedMenu } from '../../../../test/floating-ui-tests/Menu';
+import { HorizontalMenu } from '../../../../test/floating-ui-tests/MenuOrientation';
 
-
-/**
- * The floating element. Clears it from the store when it unmounts (Solid never calls a ref with
- * `null`).
- */
-function Floating(
-  props: HTMLProps & {
-    setFloating: (node: HTMLElement | null) => void;
-  },
-) {
-  const others = omit(props, 'setFloating', 'ref');
-  onCleanup(() => props.setFloating(null));
-  // `tabindex` lets the floating element take focus back from a hovered item (jsdom only focuses
-  // focusable elements).
-  return <div tabindex={-1} {...others} ref={(node) => props.setFloating(node)} />;
+async function flushMicrotasks() {
+  await Promise.resolve();
+  flush();
+  await Promise.resolve();
+  flush();
 }
 
-type AppProps = Omit<Partial<UseListNavigationProps>, 'listRef'> & {
-  disableFirstItem?: boolean;
-  hideFirstItem?: boolean;
-  firstItemStyle?: JSX.CSSProperties;
-};
+async function act(fn: () => unknown) {
+  await fn();
+  await flushMicrotasks();
+}
 
-const ITEMS = ['one', 'two', 'three'];
-
-function App(props: AppProps = {}) {
-  const [open, setOpen] = createSignal(false);
-  const listRef: { current: Array<HTMLElement | null> } = { current: [] };
-  const [activeIndex, setActiveIndex] = createSignal<null | number>(null);
-  const { store, setReference, setFloating } = useTestFloating({
-    open,
+function App(
+  props: Omit<Partial<UseListNavigationProps>, 'listRef'> & {
+    disableFirstItem?: boolean;
+    hideFirstItem?: boolean;
+    firstItemStyle?: JSX.CSSProperties;
+  } = {},
+) {
+  const [open, setOpen] = signal(false);
+  const listRef = { current: [] as Array<HTMLLIElement | null> };
+  const [activeIndex, setActiveIndex] = signal<null | number>(null);
+  const { refs, context } = useFloating({
+    get open() {
+      return open();
+    },
     onOpenChange: setOpen,
   });
-  const navigation = useListNavigation(store, {
-    get selectedIndex() {
-      return props.selectedIndex;
-    },
-    get loopFocus() {
-      return props.loopFocus;
-    },
-    get orientation() {
-      return props.orientation;
-    },
-    get rtl() {
-      return props.rtl;
-    },
-    get virtual() {
-      return props.virtual;
-    },
-    get allowEscape() {
-      return props.allowEscape;
-    },
-    get disabledIndices() {
-      return props.disabledIndices;
-    },
-    get openOnArrowKeyDown() {
-      return props.openOnArrowKeyDown;
-    },
-    get focusItemOnOpen() {
-      return props.focusItemOnOpen;
-    },
-    get focusItemOnHover() {
-      return props.focusItemOnHover;
-    },
-    id: 'list',
-    listRef,
-    get activeIndex() {
-      return activeIndex();
-    },
-    onNavigate(index) {
-      setActiveIndex(index);
-      props.onNavigate?.(index, undefined);
-    },
-  });
-
-  function isDisabled(index: number) {
-    return (
-      (props.disableFirstItem && index === 0) ||
-      (typeof props.disabledIndices === 'function'
-        ? props.disabledIndices(index)
-        : props.disabledIndices?.includes(index))
-    );
-  }
+  const { getReferenceProps, getFloatingProps, getItemProps } = useTestInteractions([
+    useClick(context.rootStore),
+    useListNavigation(context.rootStore, {
+      get selectedIndex() {
+        return props.selectedIndex;
+      },
+      get loopFocus() {
+        return props.loopFocus;
+      },
+      get orientation() {
+        return props.orientation;
+      },
+      get rtl() {
+        return props.rtl;
+      },
+      get virtual() {
+        return props.virtual;
+      },
+      get allowEscape() {
+        return props.allowEscape;
+      },
+      get disabledIndices() {
+        return props.disabledIndices;
+      },
+      get openOnArrowKeyDown() {
+        return props.openOnArrowKeyDown;
+      },
+      get focusItemOnOpen() {
+        return props.focusItemOnOpen;
+      },
+      get focusItemOnHover() {
+        return props.focusItemOnHover;
+      },
+      listRef,
+      get activeIndex() {
+        return activeIndex();
+      },
+      onNavigate(index) {
+        setActiveIndex(index);
+        props.onNavigate?.(index, undefined);
+      },
+    }),
+  ]);
 
   return (
     <>
-      <button
-        {...mergeProps<JSX.HTMLAttributes<HTMLButtonElement>>(navigation.reference, {
-          onClick: () => setOpen(!open()),
-        })}
-        ref={(node) => setReference(node)}
-      />
+      <button {...getReferenceProps({ ref: refs.setReference })} />
       <Show when={open()}>
-        <Floating role="menu" {...navigation.floating} setFloating={setFloating}>
+        <div role="menu" {...getFloatingProps({ ref: refs.setFloating })}>
           <ul>
-            <For each={ITEMS}>
-              {(string, index) => (
-                <li
-                  data-testid={`item-${index()}`}
-                  id={`list-${index()}`}
-                  aria-selected={activeIndex() === index() ? 'true' : 'false'}
-                  style={
-                    index() === 0
-                      ? props.hideFirstItem
-                        ? { display: 'none' }
-                        : props.firstItemStyle
-                      : undefined
-                  }
-                  tabindex={-1}
-                  aria-disabled={isDisabled(index()) ? 'true' : undefined}
-                  {...navigation.item}
-                  ref={(node) => {
-                    listRef.current[index()] = node;
-                  }}
-                >
-                  {string}
-                </li>
-              )}
+            <For each={['one', 'two', 'three']}>
+              {(string, index) => {
+                const style = () =>
+                  index() === 0
+                    ? props.hideFirstItem
+                      ? { display: 'none' }
+                      : props.firstItemStyle
+                    : undefined;
+
+                return (
+                  <li
+                    data-testid={`item-${index()}`}
+                    aria-selected={activeIndex() === index() ? 'true' : 'false'}
+                    style={style()}
+                    tabindex={-1}
+                    aria-disabled={
+                      (props.disableFirstItem && index() === 0) ||
+                      (typeof props.disabledIndices === 'function'
+                        ? props.disabledIndices?.(index())
+                        : props.disabledIndices?.includes(index()))
+                        ? 'true'
+                        : undefined
+                    }
+                    {...getItemProps({
+                      ref(node: HTMLLIElement) {
+                        listRef.current[index()] = node;
+                      },
+                    })}
+                  >
+                    {string}
+                  </li>
+                );
+              }}
             </For>
           </ul>
-        </Floating>
+        </div>
       </Show>
     </>
   );
 }
 
-async function expectFocus(testId: string) {
-  await waitFor(() => {
-    expect(screen.getByTestId(testId)).toHaveFocus();
+function VirtualizedGridRows(props: {
+  totalItems?: number;
+  initialActiveIndex?: number;
+  loopFocus?: boolean;
+  disabledIndices?: UseListNavigationProps['disabledIndices'];
+  hiddenIndices?: number[];
+}) {
+  const totalItems = () => props.totalItems ?? 100;
+  const COLUMNS = 5;
+  const VISIBLE_ROWS = 3;
+
+  const [open, setOpen] = signal(true);
+  const [activeIndex, setActiveIndex] = signal<number | null>(props.initialActiveIndex ?? 0);
+  const listRef = { current: [] as Array<HTMLButtonElement | null> };
+
+  const { refs, context } = useFloating({
+    get open() {
+      return open();
+    },
+    onOpenChange: setOpen,
   });
+
+  const { getReferenceProps, getFloatingProps, getItemProps } = useTestInteractions([
+    useListNavigation(context.rootStore, {
+      listRef,
+      get activeIndex() {
+        return activeIndex();
+      },
+      onNavigate: setActiveIndex,
+      virtual: true,
+      get loopFocus() {
+        return props.loopFocus ?? true;
+      },
+      orientation: 'horizontal',
+      get disabledIndices() {
+        return props.disabledIndices;
+      },
+      grid: gridNavigation,
+    }),
+  ]);
+
+  createEffect(totalItems, (total) => {
+    listRef.current.length = total;
+  });
+
+  return (
+    <>
+      <input
+        data-testid="virtual-grid-reference"
+        {...getReferenceProps({ ref: refs.setReference })}
+      />
+      <Show when={open()}>
+        <div
+          role="grid"
+          data-testid="virtual-grid-floating"
+          {...getFloatingProps({ ref: refs.setFloating })}
+        >
+          <For each={Array.from({ length: VISIBLE_ROWS }, (_row, rowIndex) => rowIndex)}>
+            {(rowIndex) => (
+              <div role="row">
+                <For
+                  each={Array.from(
+                    { length: COLUMNS },
+                    (_column, columnIndex) => rowIndex * COLUMNS + columnIndex,
+                  ).filter((itemIndex) => itemIndex < totalItems())}
+                >
+                  {(itemIndex) => (
+                    <button
+                      type="button"
+                      role="gridcell"
+                      style={
+                        props.hiddenIndices?.includes(itemIndex) ? { display: 'none' } : undefined
+                      }
+                      data-active={activeIndex() === itemIndex ? '' : undefined}
+                      {...getItemProps({
+                        ref(node: HTMLButtonElement | null) {
+                          listRef.current[itemIndex] = node;
+                        },
+                      })}
+                    >
+                      {itemIndex}
+                    </button>
+                  )}
+                </For>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+      <span data-testid="virtual-grid-active-index" data-active-index={activeIndex() ?? ''} />
+    </>
+  );
 }
 
 describe('useListNavigation', () => {
@@ -152,7 +242,9 @@ describe('useListNavigation', () => {
     render(() => <App orientation="horizontal" />);
 
     fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowRight' });
-    await expectFocus('item-0');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-0')).toHaveFocus();
+    });
 
     expect(screen.getByRole('menu')).not.toHaveAttribute('aria-orientation');
   });
@@ -162,7 +254,9 @@ describe('useListNavigation', () => {
 
     fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await expectFocus('item-0');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-0')).toHaveFocus();
+    });
   });
 
   it('opens on ArrowUp and focuses last item', async () => {
@@ -170,7 +264,9 @@ describe('useListNavigation', () => {
 
     fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowUp' });
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await expectFocus('item-2');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-2')).toHaveFocus();
+    });
   });
 
   it('navigates down on ArrowDown', async () => {
@@ -178,17 +274,25 @@ describe('useListNavigation', () => {
 
     fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await expectFocus('item-0');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-0')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
-    await expectFocus('item-1');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-1')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
-    await expectFocus('item-2');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-2')).toHaveFocus();
+    });
 
     // Reached the end of the list.
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
-    await expectFocus('item-2');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-2')).toHaveFocus();
+    });
   });
 
   it('navigates up on ArrowUp', async () => {
@@ -196,17 +300,25 @@ describe('useListNavigation', () => {
 
     fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowUp' });
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await expectFocus('item-2');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-2')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-    await expectFocus('item-1');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-1')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-    await expectFocus('item-0');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-0')).toHaveFocus();
+    });
 
     // Reached the end of the list.
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-    await expectFocus('item-0');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-0')).toHaveFocus();
+    });
   });
 
   it('skips disabled item on initial navigation', async () => {
@@ -214,16 +326,24 @@ describe('useListNavigation', () => {
 
     fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await expectFocus('item-1');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-1')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
-    await expectFocus('item-2');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-2')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-    await expectFocus('item-1');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-1')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-    await expectFocus('item-0');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-0')).toHaveFocus();
+    });
   });
 
   it('skips items hidden with CSS in navigation', async () => {
@@ -231,10 +351,14 @@ describe('useListNavigation', () => {
 
     fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await expectFocus('item-1');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-1')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-    await expectFocus('item-2');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-2')).toHaveFocus();
+    });
   });
 
   it('skips visibility:hidden items in navigation', async () => {
@@ -242,23 +366,153 @@ describe('useListNavigation', () => {
 
     fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await expectFocus('item-1');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-1')).toHaveFocus();
+    });
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-    await expectFocus('item-2');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-2')).toHaveFocus();
+    });
   });
 
-  it('resets the active index upon close', async () => {
-    const spy = vi.fn();
-    render(() => <App onNavigate={spy} />);
+  it('resets indexRef to -1 upon close', async () => {
+    const data = ['a', 'ab', 'abc', 'abcd'];
 
-    fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
-    await expectFocus('item-0');
-    expect(spy).toHaveBeenLastCalledWith(0, undefined);
+    function Autocomplete() {
+      const [open, setOpen] = signal(false);
+      const [inputValue, setInputValue] = signal('');
+      const [activeIndex, setActiveIndex] = signal<number | null>(null);
 
-    fireEvent.click(screen.getByRole('button'));
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(spy).toHaveBeenLastCalledWith(null, undefined);
+      const listRef = { current: [] as Array<HTMLElement | null> };
+
+      const floating = useFloating({
+        get open() {
+          return open();
+        },
+        onOpenChange: setOpen,
+      });
+      const { context, refs } = floating;
+
+      const { getReferenceProps, getFloatingProps, getItemProps } = useTestInteractions([
+        useDismiss(context.rootStore),
+        useListNavigation(context.rootStore, {
+          listRef,
+          get activeIndex() {
+            return activeIndex();
+          },
+          onNavigate: setActiveIndex,
+          virtual: true,
+          loopFocus: true,
+        }),
+      ]);
+
+      // Solid: React's `onChange` on a text input is the native `input` event.
+      function onInput(event: InputEvent & { currentTarget: HTMLInputElement }) {
+        const value = event.currentTarget.value;
+        setInputValue(value);
+
+        if (value) {
+          setActiveIndex(null);
+          setOpen(true);
+        } else {
+          setOpen(false);
+        }
+      }
+
+      const items = () =>
+        data.filter((item) => item.toLowerCase().startsWith(inputValue().toLowerCase()));
+
+      return (
+        <>
+          <input
+            {...getReferenceProps({
+              ref: refs.setReference,
+              onInput,
+              get value() {
+                return inputValue();
+              },
+              placeholder: 'Enter fruit',
+              'aria-autocomplete': 'list',
+            })}
+            data-testid="reference"
+          />
+          <Show when={open()}>
+            <div
+              {...getFloatingProps({
+                ref: refs.setFloating,
+                get style() {
+                  return {
+                    position: floating.strategy,
+                    left: floating.x != null ? `${floating.x}px` : '',
+                    top: floating.y != null ? `${floating.y}px` : '',
+                    background: '#eee',
+                    color: 'black',
+                    'overflow-y': 'auto',
+                  };
+                },
+              })}
+              data-testid="floating"
+            >
+              <ul>
+                <For each={items()}>
+                  {(item, index) => (
+                    <li
+                      {...getItemProps({
+                        ref(node: HTMLElement) {
+                          listRef.current[index()] = node;
+                        },
+                        onClick() {
+                          setInputValue(item);
+                          setOpen(false);
+                          (refs.domReference.current as HTMLElement | null)?.focus();
+                        },
+                      })}
+                    >
+                      {item}
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </div>
+          </Show>
+          <div data-testid="active-index">{activeIndex()}</div>
+        </>
+      );
+    }
+
+    render(() => <Autocomplete />);
+
+    await act(async () => screen.getByTestId('reference').focus());
+    await userEvent.keyboard('a');
+    flush();
+
+    expect(screen.getByTestId('floating')).toBeInTheDocument();
+    expect(screen.getByTestId('active-index').textContent).toBe('');
+
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    flush();
+
+    expect(screen.getByTestId('active-index').textContent).toBe('2');
+
+    await userEvent.keyboard('{Escape}');
+    flush();
+
+    expect(screen.getByTestId('active-index').textContent).toBe('');
+
+    await userEvent.keyboard('{Backspace}');
+    await userEvent.keyboard('a');
+    flush();
+
+    expect(screen.getByTestId('floating')).toBeInTheDocument();
+    expect(screen.getByTestId('active-index').textContent).toBe('');
+
+    await userEvent.keyboard('{ArrowDown}');
+    flush();
+
+    expect(screen.getByTestId('active-index').textContent).toBe('0');
   });
 
   describe('prop: loopFocus', () => {
@@ -266,34 +520,52 @@ describe('useListNavigation', () => {
       render(() => <App loopFocus />);
 
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
-      await expectFocus('item-0');
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
-      await expectFocus('item-1');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-1')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
-      await expectFocus('item-2');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
 
       // Reached the end of the list and loops.
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
-      await expectFocus('item-0');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
     });
 
     it('ArrowUp looping', async () => {
       render(() => <App loopFocus />);
 
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowUp' });
-      await expectFocus('item-2');
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-      await expectFocus('item-1');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-1')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-      await expectFocus('item-0');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
 
       // Reached the end of the list and loops.
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-      await expectFocus('item-2');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
     });
   });
 
@@ -302,34 +574,52 @@ describe('useListNavigation', () => {
       render(() => <App orientation="horizontal" />);
 
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowRight' });
-      await expectFocus('item-0');
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowRight' });
-      await expectFocus('item-1');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-1')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowRight' });
-      await expectFocus('item-2');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
 
       // Reached the end of the list.
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowRight' });
-      await expectFocus('item-2');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
     });
 
     it('navigates up on ArrowLeft', async () => {
       render(() => <App orientation="horizontal" />);
 
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowLeft' });
-      await expectFocus('item-2');
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
-      await expectFocus('item-1');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-1')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
-      await expectFocus('item-0');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
 
       // Reached the end of the list.
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
-      await expectFocus('item-0');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
     });
   });
 
@@ -338,56 +628,62 @@ describe('useListNavigation', () => {
       render(() => <App rtl orientation="horizontal" />);
 
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowLeft' });
-      await expectFocus('item-0');
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
-      await expectFocus('item-1');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-1')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
-      await expectFocus('item-2');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
 
       // Reached the end of the list.
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
-      await expectFocus('item-2');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
     });
 
     it('navigates up on ArrowRight', async () => {
       render(() => <App rtl orientation="horizontal" />);
 
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowRight' });
-      await expectFocus('item-2');
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('item-2')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowRight' });
-      await expectFocus('item-1');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-1')).toHaveFocus();
+      });
 
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowRight' });
-      await expectFocus('item-0');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
 
       // Reached the end of the list.
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowRight' });
-      await expectFocus('item-0');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
     });
-  });
-
-  // Solid-only: upstream covers Home/End through the fixture tests.
-  it('moves to the first and last items on Home and End', async () => {
-    render(() => <App />);
-
-    fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
-    await expectFocus('item-0');
-
-    fireEvent.keyDown(screen.getByRole('menu'), { key: 'End' });
-    await expectFocus('item-2');
-
-    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Home' });
-    await expectFocus('item-0');
   });
 
   describe('prop: focusItemOnOpen', () => {
     it('focuses the first item on click when true', async () => {
       render(() => <App focusItemOnOpen />);
       fireEvent.click(screen.getByRole('button'));
-      await expectFocus('item-0');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
     });
 
     it('does not focus the first item on click when false', async () => {
@@ -401,51 +697,49 @@ describe('useListNavigation', () => {
 
   describe('prop: selectedIndex', () => {
     // Solid: upstream asserts that `scrollIntoView` is called. The port scrolls only the popup's
-    // own scroll containers instead, so the page doesn't jump while the popup isn't positioned yet
-    // (see `scrollIntoViewWithinPopup`).
-    it('scrolls the selected item into view within the popup on open, not the page', async ({
-      onTestFinished,
-    }) => {
+    // own scroll containers (`scrollIntoViewWithinPopup` in `useListNavigation.ts`: the popup is
+    // not positioned yet when the frame runs, so `scrollIntoView` would scroll the page), so this
+    // asserts that scroll, on stubbed scroll geometry.
+    it('scrolls the selected item into view on open', async ({ onTestFinished }) => {
+      const requestAnimationFrame = vi
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation(() => 0);
       const scrollIntoView = vi.fn();
       const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
       HTMLElement.prototype.scrollIntoView = scrollIntoView;
-      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
 
       onTestFinished(() => {
+        requestAnimationFrame.mockRestore();
         HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-        focus.mockRestore();
       });
 
-      render(() => <App selectedIndex={2} />);
+      render(() => <App selectedIndex={0} />);
       fireEvent.click(screen.getByRole('button'));
+      await flushMicrotasks();
 
       const menu = screen.getByRole('menu');
-      const item = screen.getByTestId('item-2');
+      const setScrollTop = vi.fn();
       Object.defineProperty(menu, 'scrollHeight', { configurable: true, value: 300 });
       Object.defineProperty(menu, 'clientHeight', { configurable: true, value: 100 });
+      Object.defineProperty(menu, 'scrollTop', {
+        configurable: true,
+        get: () => 0,
+        set: setScrollTop,
+      });
       menu.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 100, height: 100 });
-      item.getBoundingClientRect = () =>
+      screen.getByTestId('item-0').getBoundingClientRect = () =>
         DOMRect.fromRect({ x: 0, y: 200, width: 100, height: 20 });
 
-      await expectFocus('item-2');
-      await waitFor(() => {
-        expect(menu.scrollTop).toBe(120);
-      });
-
+      expect(requestAnimationFrame).toHaveBeenCalled();
+      // Run the timer
+      requestAnimationFrame.mock.calls.forEach((call) => call[0](0));
+      expect(setScrollTop).toHaveBeenCalledWith(120);
       expect(scrollIntoView).not.toHaveBeenCalled();
-      const itemFocusOptions = focus.mock.contexts
-        .map((context, index) => [context, focus.mock.calls[index][0]] as const)
-        .filter(([context]) => context === item)
-        .map(([, options]) => options);
-      expect(itemFocusOptions.length).toBeGreaterThan(0);
-      itemFocusOptions.forEach((options) => {
-        expect(options).toEqual({ preventScroll: true });
-      });
     });
   });
 
   describe('allowEscape + virtual', () => {
-    it('when true', () => {
+    it('when true', async () => {
       render(() => <App allowEscape virtual loopFocus />);
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
       expect(screen.getByTestId('item-0').getAttribute('aria-selected')).toBe('true');
@@ -459,36 +753,26 @@ describe('useListNavigation', () => {
       expect(screen.getByTestId('item-2').getAttribute('aria-selected')).toBe('true');
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
       expect(screen.getByTestId('item-2').getAttribute('aria-selected')).toBe('false');
+      await flushMicrotasks();
     });
 
-    it('when false', () => {
+    it('when false', async () => {
       render(() => <App allowEscape={false} virtual loopFocus />);
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
       expect(screen.getByTestId('item-0').getAttribute('aria-selected')).toBe('true');
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
       expect(screen.getByTestId('item-1').getAttribute('aria-selected')).toBe('true');
+      await flushMicrotasks();
     });
 
-    it('true - onNavigate is called with `null` when escaped', () => {
+    it('true - onNavigate is called with `null` when escaped', async () => {
       const spy = vi.fn();
       render(() => <App allowEscape virtual loopFocus onNavigate={spy} />);
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowUp' });
       expect(spy).toHaveBeenCalledTimes(2);
       expect(spy.mock.calls.some((args) => args[0] === null)).toBe(true);
-    });
-
-    // Solid-only: `aria-activedescendant` follows the active index on the live reference props.
-    it('sets aria-activedescendant on the reference', () => {
-      render(() => <App virtual />);
-      const button = screen.getByRole('button');
-      expect(button).not.toHaveAttribute('aria-activedescendant');
-
-      fireEvent.keyDown(button, { key: 'ArrowDown' });
-      expect(button).toHaveAttribute('aria-activedescendant', 'list-0');
-
-      fireEvent.keyDown(button, { key: 'ArrowDown' });
-      expect(button).toHaveAttribute('aria-activedescendant', 'list-1');
+      await flushMicrotasks();
     });
   });
 
@@ -498,26 +782,31 @@ describe('useListNavigation', () => {
       const reference = screen.getByRole('button');
 
       fireEvent.keyDown(reference, { key: 'ArrowDown' });
-      await expectFocus('item-0');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-0')).toHaveFocus();
+      });
 
-      reference.focus();
-      flush();
+      await act(async () => {
+        reference.focus();
+      });
 
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-selected', 'false');
     });
   });
 
   describe('prop: openOnArrowKeyDown', () => {
-    it('opens on ArrowDown when true', () => {
+    it('opens on ArrowDown when true', async () => {
       render(() => <App openOnArrowKeyDown />);
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
       expect(screen.getByRole('menu')).toBeInTheDocument();
+      await flushMicrotasks();
     });
 
-    it('opens on ArrowUp when true', () => {
+    it('opens on ArrowUp when true', async () => {
       render(() => <App openOnArrowKeyDown />);
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowUp' });
       expect(screen.getByRole('menu')).toBeInTheDocument();
+      await flushMicrotasks();
     });
 
     it('does not open on ArrowDown when false', () => {
@@ -537,14 +826,72 @@ describe('useListNavigation', () => {
     it('indices are skipped in focus order', async () => {
       render(() => <App disabledIndices={[0]} />);
       fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
-      await expectFocus('item-1');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-1')).toHaveFocus();
+      });
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
-      await expectFocus('item-1');
+      await waitFor(() => {
+        expect(screen.getByTestId('item-1')).toHaveFocus();
+      });
     });
   });
 
   describe('prop: focusItemOnHover', () => {
-    it('true - focuses item on hover and syncs the active index', () => {
+    it.skipIf(isJSDOM)(
+      'cancels pending item focus when the pointer leaves before focus lands',
+      async () => {
+        const frameCallbacks = new Map<number, FrameRequestCallback>();
+        let frameId = 0;
+        const requestAnimationFrameSpy = vi
+          .spyOn(window, 'requestAnimationFrame')
+          .mockImplementation((callback) => {
+            frameId += 1;
+            frameCallbacks.set(frameId, callback);
+            return frameId;
+          });
+        const cancelAnimationFrameSpy = vi
+          .spyOn(window, 'cancelAnimationFrame')
+          .mockImplementation((id) => {
+            frameCallbacks.delete(id);
+          });
+        const spy = vi.fn();
+
+        try {
+          render(() => <App focusItemOnOpen onNavigate={(index) => spy(index)} />);
+
+          fireEvent.click(screen.getByRole('button'));
+          await flushMicrotasks();
+
+          const menu = screen.getByRole('menu');
+          const item = screen.getByTestId('item-0');
+
+          expect(item).toHaveAttribute('aria-selected', 'true');
+          expect(item).not.toHaveFocus();
+
+          fireEvent.pointerLeave(item, {
+            pointerType: 'mouse',
+            relatedTarget: document.body,
+          });
+
+          const callbacks = Array.from(frameCallbacks.values());
+          frameCallbacks.clear();
+          callbacks.forEach((callback) => callback(performance.now()));
+          flush();
+
+          expect(item).not.toHaveFocus();
+          expect(menu).not.toHaveFocus();
+          await waitFor(() => {
+            expect(item).toHaveAttribute('aria-selected', 'false');
+          });
+          expect(spy).toHaveBeenLastCalledWith(null);
+        } finally {
+          requestAnimationFrameSpy.mockRestore();
+          cancelAnimationFrameSpy.mockRestore();
+        }
+      },
+    );
+
+    it('true - focuses item on hover and syncs the active index', async () => {
       const spy = vi.fn();
       render(() => <App onNavigate={spy} />);
       fireEvent.click(screen.getByRole('button'));
@@ -553,9 +900,10 @@ describe('useListNavigation', () => {
       fireEvent.pointerLeave(screen.getByTestId('item-1'));
       expect(screen.getByRole('menu')).toHaveFocus();
       expect(spy.mock.calls.some((args) => args[0] === 1)).toBe(true);
+      await flushMicrotasks();
     });
 
-    it('true - syncs an item on hover when activeIndex is null but selectedIndex matches', () => {
+    it('true - syncs an item on hover when activeIndex is null but selectedIndex matches', async () => {
       const spy = vi.fn();
       render(() => (
         <App focusItemOnOpen={false} selectedIndex={1} onNavigate={(index) => spy(index)} />
@@ -566,174 +914,762 @@ describe('useListNavigation', () => {
 
       expect(screen.getByTestId('item-1')).toHaveFocus();
       expect(spy).toHaveBeenCalledWith(1);
+      await flushMicrotasks();
     });
 
-    it('false - does not focus item on hover and does not sync the active index', () => {
+    it('false - does not focus item on hover and does not sync the active index', async () => {
       const spy = vi.fn();
       render(() => <App onNavigate={spy} focusItemOnOpen={false} focusItemOnHover={false} />);
       fireEvent.click(screen.getByRole('button'));
       fireEvent.mouseMove(screen.getByTestId('item-1'), { movementX: 10, movementY: 10 });
       expect(screen.getByTestId('item-1')).not.toHaveFocus();
       expect(spy).toHaveBeenCalledTimes(0);
+      await flushMicrotasks();
+    });
+
+    it('clears the active item when the pointer leaves a clipped container while still within the item bounds', async () => {
+      const spy = vi.fn();
+      render(() => <App onNavigate={spy} />);
+
+      fireEvent.click(screen.getByRole('button'));
+
+      const menu = screen.getByRole('menu');
+      const item = screen.getByTestId('item-1');
+
+      menu.style.overflow = 'auto';
+      menu.style.maxHeight = '40px';
+
+      vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        right: 100,
+        bottom: 40,
+        left: 0,
+        width: 100,
+        height: 40,
+        toJSON() {
+          return {};
+        },
+      });
+
+      vi.spyOn(item, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        right: 100,
+        bottom: 80,
+        left: 0,
+        width: 100,
+        height: 80,
+        toJSON() {
+          return {};
+        },
+      });
+
+      fireEvent.mouseMove(item, { movementX: 10, movementY: 10 });
+
+      await waitFor(() => {
+        expect(item).toHaveFocus();
+      });
+
+      await act(async () => {
+        fireEvent.pointerLeave(item, {
+          clientX: 50,
+          clientY: 60,
+          pointerType: 'mouse',
+          relatedTarget: document.body,
+        });
+      });
+
+      await waitFor(() => {
+        expect(item).toHaveAttribute('aria-selected', 'false');
+      });
+      expect(spy.mock.calls.at(-1)?.[0]).toBe(null);
     });
   });
 
-  // Solid-only: replaces the fixture-based nested menu tests.
-  describe('prop: nested', () => {
-    function NestedList(props: { rtl?: boolean }) {
-      const [open, setOpen] = createSignal(false);
-      const listRef: { current: Array<HTMLElement | null> } = { current: [] };
-      const [activeIndex, setActiveIndex] = createSignal<null | number>(null);
-      const { store, setReference, setFloating } = useTestFloating({
-        open,
-        onOpenChange: setOpen,
-      });
-      const navigation = useListNavigation(store, {
-        listRef,
-        get activeIndex() {
-          return activeIndex();
-        },
-        onNavigate: setActiveIndex,
-        nested: true,
-        parentOrientation: 'vertical',
-        get rtl() {
-          return props.rtl;
-        },
-      });
+  describe('grid navigation', () => {
+    it('ArrowDown focuses first item', async () => {
+      render(() => <Grid />);
 
-      return (
-        <>
-          <button type="button" {...navigation.reference} ref={(node) => setReference(node)}>
-            submenu
-          </button>
-          <Show when={open()}>
-            <Floating role="menu" {...navigation.floating} setFloating={setFloating}>
-              <For each={ITEMS}>
-                {(string, index) => (
-                  <div
-                    data-testid={`item-${index()}`}
-                    tabindex={-1}
-                    {...navigation.item}
-                    ref={(node) => {
-                      listRef.current[index()] = node;
-                    }}
-                  >
-                    {string}
-                  </div>
-                )}
-              </For>
-            </Floating>
-          </Show>
-        </>
-      );
-    }
-
-    it('opens on the cross-orientation key, focuses the first item and returns on close', async () => {
-      render(() => <NestedList />);
-      const trigger = screen.getByRole('button');
-
-      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-
-      fireEvent.keyDown(trigger, { key: 'ArrowRight' });
+      fireEvent.click(screen.getByRole('button'));
       expect(screen.getByRole('menu')).toBeInTheDocument();
-      await expectFocus('item-0');
-
-      fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
-      await expectFocus('item-1');
-
-      fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-      expect(trigger).toHaveFocus();
+      fireEvent.keyDown(document, { key: 'ArrowDown' });
+      await waitFor(() => {
+        expect(screen.getAllByRole('option')[8]).toHaveFocus();
+      });
     });
 
-    it('swaps the open and close keys in RTL', async () => {
-      render(() => <NestedList rtl />);
-      const trigger = screen.getByRole('button');
+    it('focuses first non-disabled item in grid', async () => {
+      render(() => <Grid />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+      await waitFor(() => {
+        expect(screen.getAllByRole('option')[8]).toHaveFocus();
+      });
+    });
 
-      fireEvent.keyDown(trigger, { key: 'ArrowRight' });
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    it('focuses next item using ArrowRight key, skipping disabled items', async () => {
+      render(() => <Grid />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[9]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[11]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[14]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[16]).toHaveFocus();
+      await flushMicrotasks();
+    });
 
-      fireEvent.keyDown(trigger, { key: 'ArrowLeft' });
-      await expectFocus('item-0');
+    it('focuses previous item using ArrowLeft key, skipping disabled items', async () => {
+      render(() => <Grid />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
 
-      fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowRight' });
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-      expect(trigger).toHaveFocus();
+      await act(() => screen.getAllByRole('option')[47].focus());
+
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      expect(screen.getAllByRole('option')[46]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      expect(screen.getAllByRole('option')[44]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      expect(screen.getAllByRole('option')[41]).toHaveFocus();
+      await flushMicrotasks();
+    });
+
+    it('skips row and remains on same column when pressing ArrowDown', async () => {
+      render(() => <Grid />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      expect(screen.getAllByRole('option')[13]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      expect(screen.getAllByRole('option')[18]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      expect(screen.getAllByRole('option')[23]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      expect(screen.getAllByRole('option')[28]).toHaveFocus();
+      await flushMicrotasks();
+    });
+
+    it('skips row and remains on same column when pressing ArrowUp', async () => {
+      render(() => <Grid />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+
+      await act(() => screen.getAllByRole('option')[47].focus());
+
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      expect(screen.getAllByRole('option')[42]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      expect(screen.getAllByRole('option')[37]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      expect(screen.getAllByRole('option')[32]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      expect(screen.getAllByRole('option')[27]).toHaveFocus();
+      await flushMicrotasks();
+    });
+
+    it('loops on the same column with ArrowDown', async () => {
+      render(() => <Grid loopFocus />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+
+      expect(screen.getAllByRole('option')[8]).toHaveFocus();
+      await flushMicrotasks();
+    });
+
+    it('loops on the same column with ArrowUp', async () => {
+      render(() => <Grid loopFocus />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+
+      await act(() => screen.getAllByRole('option')[43].focus());
+
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowUp' });
+
+      expect(screen.getAllByRole('option')[43]).toHaveFocus();
+      await flushMicrotasks();
+    });
+
+    it('does not leave row with "both" orientation while looping', async () => {
+      render(() => <Grid orientation="both" loopFocus />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[9]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[8]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      expect(screen.getAllByRole('option')[9]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      expect(screen.getAllByRole('option')[8]).toHaveFocus();
+
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowDown' });
+      expect(screen.getAllByRole('option')[13]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[14]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[11]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      expect(screen.getAllByRole('option')[14]).toHaveFocus();
+      await flushMicrotasks();
+    });
+
+    it('looping works on last row', async () => {
+      render(() => <Grid orientation="both" loopFocus />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+
+      await act(() => screen.getAllByRole('option')[46].focus());
+
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[47]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowRight' });
+      expect(screen.getAllByRole('option')[46]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      expect(screen.getAllByRole('option')[47]).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('floating'), { key: 'ArrowLeft' });
+      expect(screen.getAllByRole('option')[46]).toHaveFocus();
+      await flushMicrotasks();
+    });
+
+    it('wraps ArrowUp to the last row in the full list for virtualized rows', async () => {
+      render(() => <VirtualizedGridRows />);
+
+      const reference = screen.getByTestId('virtual-grid-reference');
+      await act(async () => {
+        reference.focus();
+      });
+
+      await userEvent.keyboard('{ArrowUp}');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('virtual-grid-active-index')).toHaveAttribute(
+          'data-active-index',
+          '95',
+        );
+      });
+    });
+
+    it('clamps ArrowUp to the last item in a partial last row for virtualized rows', async () => {
+      render(() => <VirtualizedGridRows totalItems={98} initialActiveIndex={4} />);
+
+      const reference = screen.getByTestId('virtual-grid-reference');
+      await act(async () => {
+        reference.focus();
+      });
+
+      await userEvent.keyboard('{ArrowUp}');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('virtual-grid-active-index')).toHaveAttribute(
+          'data-active-index',
+          '97',
+        );
+      });
+    });
+
+    it('clamps ArrowDown into a partial last row for virtualized rows', async () => {
+      render(() => <VirtualizedGridRows totalItems={98} initialActiveIndex={93} />);
+
+      const reference = screen.getByTestId('virtual-grid-reference');
+      await act(async () => {
+        reference.focus();
+      });
+
+      await userEvent.keyboard('{ArrowDown}');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('virtual-grid-active-index')).toHaveAttribute(
+          'data-active-index',
+          '97',
+        );
+      });
+    });
+
+    it('does not wrap ArrowUp when loopFocus is false for virtualized rows', async () => {
+      render(() => (
+        <VirtualizedGridRows totalItems={98} initialActiveIndex={4} loopFocus={false} />
+      ));
+
+      const reference = screen.getByTestId('virtual-grid-reference');
+      await act(async () => {
+        reference.focus();
+      });
+
+      await userEvent.keyboard('{ArrowUp}');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('virtual-grid-active-index')).toHaveAttribute(
+          'data-active-index',
+          '4',
+        );
+      });
+    });
+
+    it('still clamps ArrowDown into a partial last row when loopFocus is false', async () => {
+      render(() => (
+        <VirtualizedGridRows totalItems={98} initialActiveIndex={93} loopFocus={false} />
+      ));
+
+      const reference = screen.getByTestId('virtual-grid-reference');
+      await act(async () => {
+        reference.focus();
+      });
+
+      await userEvent.keyboard('{ArrowDown}');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('virtual-grid-active-index')).toHaveAttribute(
+          'data-active-index',
+          '97',
+        );
+      });
+    });
+
+    it('falls back left in a partial last row when the preferred candidate is disabled', async () => {
+      render(() => (
+        <VirtualizedGridRows totalItems={98} initialActiveIndex={93} disabledIndices={[97]} />
+      ));
+
+      const reference = screen.getByTestId('virtual-grid-reference');
+      await act(async () => {
+        reference.focus();
+      });
+
+      await userEvent.keyboard('{ArrowDown}');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('virtual-grid-active-index')).toHaveAttribute(
+          'data-active-index',
+          '96',
+        );
+      });
+    });
+
+    it('falls back left when the preferred candidate is hidden', async () => {
+      render(() => <VirtualizedGridRows initialActiveIndex={9} hiddenIndices={[14]} />);
+
+      const reference = screen.getByTestId('virtual-grid-reference');
+      await act(async () => {
+        reference.focus();
+      });
+
+      await userEvent.keyboard('{ArrowDown}');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('virtual-grid-active-index')).toHaveAttribute(
+          'data-active-index',
+          '13',
+        );
+      });
     });
   });
 
-  // Solid-only: upstream covers Shift+Tab through the component tests.
-  it('closes on Shift+Tab and returns focus to the reference', async () => {
-    render(() => <App />);
-    const button = screen.getByRole('button');
+  describe('grid navigation in a multi-column grid with disabled items', () => {
+    it('focuses first non-disabled item in grid', async () => {
+      render(() => <ComplexGrid />);
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button'));
+      await waitFor(() => {
+        expect(screen.getAllByRole('option')[7]).toHaveFocus();
+      });
+    });
 
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    await expectFocus('item-0');
+    describe.each([
+      { rtl: false, arrowToStart: 'ArrowLeft', arrowToEnd: 'ArrowRight' },
+      { rtl: true, arrowToStart: 'ArrowRight', arrowToEnd: 'ArrowLeft' },
+    ])('with rtl $rtl', ({ rtl, arrowToStart, arrowToEnd }) => {
+      it(`focuses next item using ${arrowToEnd} key, skipping disabled items`, async () => {
+        render(() => <ComplexGrid rtl={rtl} />);
+        fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('button'));
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[8]).toHaveFocus();
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[10]).toHaveFocus();
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[13]).toHaveFocus();
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[15]).toHaveFocus();
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[20]).toHaveFocus();
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[24]).toHaveFocus();
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[34]).toHaveFocus();
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[36]).toHaveFocus();
+        await flushMicrotasks();
+      });
 
-    fireEvent.keyDown(screen.getByTestId('item-0'), { key: 'Tab', shiftKey: true });
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(button).toHaveFocus();
+      it(`focuses previous item using ${arrowToStart} key, skipping disabled items`, async () => {
+        render(() => <ComplexGrid rtl={rtl} />);
+        fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('button'));
+
+        await act(() => screen.getAllByRole('option')[36].focus());
+
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        await waitFor(() => {
+          expect(screen.getAllByRole('option')[34]).toHaveFocus();
+        });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        await waitFor(() => {
+          expect(screen.getAllByRole('option')[28]).toHaveFocus();
+        });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        await waitFor(() => {
+          expect(screen.getAllByRole('option')[20]).toHaveFocus();
+        });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToStart });
+        await waitFor(() => {
+          expect(screen.getAllByRole('option')[7]).toHaveFocus();
+        });
+      });
+
+      it('looping works on last row', async () => {
+        render(() => <ComplexGrid rtl={rtl} orientation="both" loopFocus />);
+        fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('button'));
+
+        await act(() => screen.getAllByRole('option')[36].focus());
+
+        fireEvent.keyDown(screen.getByTestId('floating'), { key: arrowToEnd });
+        expect(screen.getAllByRole('option')[36]).toHaveFocus();
+        await flushMicrotasks();
+      });
+    });
   });
+
+  it('grid navigation with changing list items', async () => {
+    render(() => <EmojiPicker />);
+
+    fireEvent.click(screen.getByRole('button'));
+
+    await flushMicrotasks();
+
+    const input = screen.getByRole('textbox');
+    const activeIndicator = screen.getByTestId('emoji-picker-active-index');
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+
+    await userEvent.keyboard('appl');
+    flush();
+    const initialActiveIndex = activeIndicator.getAttribute('data-active-index');
+    await userEvent.keyboard('{ArrowDown}');
+
+    await waitFor(() => {
+      expect(activeIndicator.getAttribute('data-active-index')).not.toBe(initialActiveIndex);
+    });
+
+    await userEvent.keyboard('{ArrowDown}');
+
+    await waitFor(() => {
+      expect(activeIndicator.getAttribute('data-active-index')).not.toBe(initialActiveIndex);
+    });
+
+    expect(activeIndicator.getAttribute('data-active-index')).not.toBeNull();
+  });
+
+  it('grid navigation with disabled list items', async () => {
+    const { unmount } = render(() => <EmojiPicker />);
+
+    fireEvent.click(screen.getByRole('button'));
+
+    await flushMicrotasks();
+
+    const input = screen.getByRole('textbox');
+    const activeIndicator = screen.getByTestId('emoji-picker-active-index');
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+
+    await userEvent.keyboard('o');
+    flush();
+    const initialActiveIndex = activeIndicator.getAttribute('data-active-index');
+    await userEvent.keyboard('{ArrowDown}');
+    flush();
+
+    expect(screen.getByLabelText('orange')).not.toHaveAttribute('data-active');
+    await waitFor(() => {
+      expect(activeIndicator.getAttribute('data-active-index')).not.toBe(initialActiveIndex);
+    });
+
+    await userEvent.keyboard('{ArrowDown}');
+
+    await waitFor(() => {
+      expect(activeIndicator.getAttribute('data-active-index')).not.toBe(initialActiveIndex);
+    });
+
+    expect(activeIndicator.getAttribute('data-active-index')).not.toBeNull();
+
+    unmount();
+
+    render(() => <EmojiPicker />);
+
+    fireEvent.click(screen.getByRole('button'));
+
+    await flushMicrotasks();
+
+    const nextInput = screen.getByRole('textbox');
+    const nextActiveIndicator = screen.getByTestId('emoji-picker-active-index');
+    await waitFor(() => {
+      expect(nextInput).toHaveFocus();
+    });
+
+    const nextInitialActiveIndex = nextActiveIndicator.getAttribute('data-active-index');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{ArrowUp}');
+    flush();
+
+    await waitFor(() => {
+      expect(nextActiveIndicator.getAttribute('data-active-index')).not.toBe(
+        nextInitialActiveIndex,
+      );
+    });
+    expect(screen.getByLabelText('cherry')).toHaveAttribute('data-active');
+  });
+
+  it('selectedIndex changing does not steal focus', async () => {
+    render(() => <ListboxFocus />);
+
+    // TODO: This feels like a bug. It's the animation frame callback from `enqueueFocus` sometimes
+    // kicking in after the click instead before, which causes flakeyness in this test as the wrong
+    // element will be focused.
+    await waitFor(() => {
+      expect(document.activeElement).toHaveRole('option');
+    });
+
+    await userEvent.click(screen.getByTestId('reference'));
+    flush();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('reference')).toHaveFocus();
+    });
+  });
+
+  // In JSDOM it will not focus the first item, but will in the browser
+  it.skipIf(!isJSDOM)('focus management in nested lists', async () => {
+    render(() => <NestedMenu />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowRight}');
+    flush();
+
+    expect(screen.getByText('Text')).toHaveFocus();
+  });
+
+  // In JSDOM it will not focus the first item, but will in the browser
+  it.skipIf(!isJSDOM)('keyboard navigation in nested menus lists', async () => {
+    render(() => <NestedMenu />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await flushMicrotasks();
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowRight}'); // opens first submenu
+    await flushMicrotasks();
+
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowRight}'); // opens second submenu
+    await flushMicrotasks();
+
+    expect(screen.getByText('.png')).toHaveFocus();
+
+    // it navigation with orientation = 'both'
+    await userEvent.keyboard('{ArrowRight}');
+    flush();
+    expect(screen.getByText('.jpg')).toHaveFocus();
+
+    await userEvent.keyboard('{ArrowDown}');
+    flush();
+    expect(screen.getByText('.gif')).toHaveFocus();
+
+    await userEvent.keyboard('{ArrowLeft}');
+    flush();
+    expect(screen.getByText('.svg')).toHaveFocus();
+
+    await userEvent.keyboard('{ArrowUp}');
+    flush();
+    expect(screen.getByText('.png')).toHaveFocus();
+
+    // escape closes the submenu
+    await userEvent.keyboard('{Escape}');
+    flush();
+    expect(screen.getByText('Image')).toHaveFocus();
+  });
+
+  // In JSDOM it will not focus the first item, but will in the browser
+  it.skipIf(!isJSDOM)(
+    'keyboard navigation in nested menus with different orientation',
+    async () => {
+      render(() => <HorizontalMenu />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await act(async () => {});
+      await userEvent.keyboard('{ArrowRight}');
+      await userEvent.keyboard('{ArrowRight}');
+      await userEvent.keyboard('{ArrowRight}');
+      await userEvent.keyboard('{ArrowDown}'); // opens the Copy as submenu
+      await act(async () => {});
+
+      await userEvent.keyboard('{ArrowRight}');
+      await userEvent.keyboard('{ArrowDown}'); // opens the Share submenu
+      await act(async () => {});
+
+      expect(screen.getByText('Mail')).toHaveFocus();
+
+      await userEvent.keyboard('{ArrowLeft}');
+      flush();
+      expect(screen.getByText('Copy as')).toHaveFocus();
+    },
+  );
 
   it('Home or End key press is ignored for typeable combobox reference', async () => {
-    function ComboboxApp() {
-      const [open, setOpen] = createSignal(false);
-      const listRef: { current: Array<HTMLElement | null> } = { current: [] };
-      const [activeIndex, setActiveIndex] = createSignal<null | number>(null);
-      const { store, setReference, setFloating } = useTestFloating({
-        open,
+    function App() {
+      const [open, setOpen] = signal(false);
+      const listRef = { current: [] as Array<HTMLLIElement | null> };
+      const [activeIndex, setActiveIndex] = signal<null | number>(null);
+      const { refs, context } = useFloating({
+        get open() {
+          return open();
+        },
         onOpenChange: setOpen,
       });
-      const navigation = useListNavigation(store, {
-        listRef,
-        get activeIndex() {
-          return activeIndex();
-        },
-        onNavigate: setActiveIndex,
-      });
+      const { getReferenceProps, getFloatingProps, getItemProps } = useTestInteractions([
+        useClick(context.rootStore),
+        useListNavigation(context.rootStore, {
+          listRef,
+          get activeIndex() {
+            return activeIndex();
+          },
+          onNavigate: setActiveIndex,
+        }),
+      ]);
 
       return (
         <>
-          <input role="combobox" {...navigation.reference} ref={(node) => setReference(node)} />
+          <input role="combobox" ref={refs.setReference} {...getReferenceProps()} />
           <Show when={open()}>
-            <Floating role="menu" {...navigation.floating} setFloating={setFloating}>
+            <div role="menu" {...getFloatingProps({ ref: refs.setFloating })}>
               <ul>
-                <For each={ITEMS}>
+                <For each={['one', 'two', 'three']}>
                   {(string, index) => (
                     <li
                       data-testid={`item-${index()}`}
+                      aria-selected={activeIndex() === index() ? 'true' : 'false'}
                       tabindex={-1}
-                      {...navigation.item}
-                      ref={(node) => {
-                        listRef.current[index()] = node;
-                      }}
+                      {...getItemProps({
+                        ref(node: HTMLLIElement) {
+                          listRef.current[index()] = node;
+                        },
+                      })}
                     >
                       {string}
                     </li>
                   )}
                 </For>
               </ul>
-            </Floating>
+            </div>
           </Show>
         </>
       );
     }
 
-    render(() => <ComboboxApp />);
+    render(() => <App />);
 
-    screen.getByRole('combobox').focus();
+    await act(async () => {
+      screen.getByRole('combobox').focus();
+    });
 
-    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
-    await expectFocus('item-0');
+    await userEvent.keyboard('{ArrowDown}');
 
-    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    await waitFor(() => {
+      expect(screen.getByTestId('item-0')).toHaveFocus();
+    });
+
+    await userEvent.keyboard('{End}');
+    flush();
 
     expect(screen.getByTestId('item-0')).toHaveFocus();
 
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{Home}');
 
-    await expectFocus('item-1');
+    await waitFor(() => {
+      expect(screen.getByTestId('item-1')).toHaveFocus();
+    });
   });
 });
