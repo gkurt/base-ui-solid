@@ -1,8 +1,4 @@
 // Port of packages/react/src/combobox/input/ComboboxInput.test.tsx
-// Dropped:
-// - `skipIf(isJSDOM)` browser-only cases: 'scrolls to the start and end when pressing Home/End on
-//   overflowing input' (needs text layout) and 'sets data-popup-side to the current popup side'
-//   (needs real positioning).
 // Adapted: React state becomes signals, `key`ed `.map` lists become `<For>`, `render={<textarea />}`
 // becomes a render function, `act(fn)` becomes `await act(fn)`, and `fireEvent.change` on the input
 // becomes `fireEvent.input` (React's text input `onChange` is `onInput` here).
@@ -16,6 +12,7 @@ import { Field } from '../../field';
 import { REASONS } from '../../internals/reasons';
 import { act, setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 function PopupList(props: { children: JSX.Element }) {
   return (
@@ -494,6 +491,42 @@ describe('<Combobox.Input />', () => {
       expect(input.selectionStart).toBe(input.value.length);
       expect(input.selectionEnd).toBe(input.value.length);
     });
+
+    it.skipIf(isJSDOM)(
+      'scrolls to the start and end when pressing Home/End on overflowing input',
+      async () => {
+        const user = setupUser();
+        render(() => (
+          <Combobox.Root>
+            <Combobox.Input style={{ width: '64px', 'font-size': '20px' }} />
+          </Combobox.Root>
+        ));
+
+        const input = screen.getByRole<HTMLInputElement>('combobox');
+        input.focus();
+
+        await user.type(input, 'this is a very long combobox value');
+
+        expect(input.scrollWidth).toBeGreaterThan(input.clientWidth);
+
+        const expectedScroll = input.scrollWidth - input.clientWidth;
+
+        expect(expectedScroll).toBeGreaterThan(0);
+
+        input.scrollLeft = expectedScroll;
+        input.setSelectionRange(input.value.length, input.value.length);
+
+        await user.keyboard('{Home}');
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(0);
+        expect(input.scrollLeft).toBe(0);
+
+        await user.keyboard('{End}');
+        expect(input.selectionStart).toBe(input.value.length);
+        expect(input.selectionEnd).toBe(input.value.length);
+        expect(Math.abs(input.scrollLeft - expectedScroll)).toBeLessThanOrEqual(2);
+      },
+    );
 
     it('preserves caret position when controlled and inserting in the middle', async () => {
       function Controlled() {
@@ -1095,6 +1128,37 @@ describe('<Combobox.Input />', () => {
   });
 
   describe('data state attributes', () => {
+    it.skipIf(isJSDOM)('sets data-popup-side to the current popup side', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root items={['apple']}>
+          <Combobox.Input />
+          <Combobox.Portal>
+            <Combobox.Positioner side="right">
+              <Combobox.Popup>
+                <Combobox.List>
+                  {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+                </Combobox.List>
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole('combobox');
+      expect(input).not.toHaveAttribute('data-popup-side');
+
+      await user.click(input);
+
+      await waitFor(() => expect(screen.queryByRole('listbox')).not.toBe(null));
+      expect(input).toHaveAttribute('data-popup-side', 'right');
+
+      await user.click(document.body);
+
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBe(null));
+      expect(input).not.toHaveAttribute('data-popup-side');
+    });
+
     it('toggles data-list-empty when the filtered list is empty', async () => {
       const user = setupUser();
       render(() => (

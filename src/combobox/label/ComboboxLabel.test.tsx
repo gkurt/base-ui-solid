@@ -11,6 +11,7 @@ import { reset as resetLoggedErrors } from '../../base-utils/error';
 import { Combobox } from '..';
 import { flushMicrotasks } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Combobox.Label />', () => {
   describeConformance((props) => <Combobox.Label {...props} />, () => ({
@@ -56,7 +57,7 @@ describe('<Combobox.Label />', () => {
     }
   });
 
-  it('does not run the development warning in production', async () => {
+  it.skipIf(!isJSDOM)('does not run the development warning in production', async () => {
     const nodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -1,9 +1,4 @@
 // Port of packages/react/src/combobox/popup/ComboboxPopup.test.tsx
-// `popupFocusConformanceTests` (shared suite in `test/`) runs under 'input inside the popup' at
-// the end of the top-level describe.
-// Dropped:
-// - `skipIf(isJSDOM)` browser-only cases that need a running CSS exit animation: 'stays "dismiss"
-//   on the popup while the exit animation runs' and the whole `controlled \`open\` prop` describe.
 // Adapted: `className` becomes `class`, React state becomes signals and `useRef` a `{ current }`
 // object.
 import { beforeEach, expect, describe, it, vi } from 'vitest';
@@ -13,6 +8,7 @@ import { Combobox } from '..';
 import { act, setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 import { popupFocusConformanceTests } from '../../../test/popupFocusConformanceTests';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Combobox.Popup />', () => {
   describeConformance((props) => <Combobox.Popup {...props} />, () => ({
@@ -30,6 +26,38 @@ describe('<Combobox.Popup />', () => {
 
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
+  // With the input outside the popup, focus stays on the input: see `ComboboxRoot.test.tsx`.
+  describe('input inside the popup', () => {
+    popupFocusConformanceTests({
+      triggerRole: 'combobox',
+      // The input inside the popup takes focus on open: see `ComboboxRoot.test.tsx`.
+      initialFocus: false,
+      // Focusing the trigger mounts the list so typeahead works while closed.
+      alwaysMounted: true,
+      focusTrap: false,
+      createComponent: (props) => (
+        <Combobox.Root open={props.open} onOpenChange={(open) => props.onOpenChange?.(open)}>
+          <Combobox.Trigger>Open</Combobox.Trigger>
+          <Combobox.Portal keepMounted={props.keepMounted}>
+            <Combobox.Positioner>
+              <Combobox.Popup
+                data-testid={props['data-testid']}
+                initialFocus={props.initialFocus}
+                finalFocus={props.finalFocus}
+              >
+                {props.children}
+                <Combobox.Input aria-label="Filter" />
+                <Combobox.List>
+                  <Combobox.Item value="close">Close</Combobox.Item>
+                </Combobox.List>
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ),
+    });
   });
 
   it('exposes open state via data attributes mapping', async () => {
@@ -256,6 +284,55 @@ describe('<Combobox.Popup />', () => {
       expect(closingInstants[0]).toBe('dismiss');
     });
 
+    it.skipIf(isJSDOM)('stays "dismiss" on the popup while the exit animation runs', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const style = `
+          @keyframes combobox-instant-exit {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .combobox-instant-exit[data-ending-style] {
+            animation: combobox-instant-exit 10s linear;
+          }
+        `;
+
+      const user = setupUser();
+      render(() => (
+        <>
+          <style>{style}</style>
+          <Combobox.Root items={['Apple']} defaultOpen>
+            <Combobox.Input data-testid="input" />
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup data-testid="popup" class="combobox-instant-exit">
+                  <Combobox.List>
+                    {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        </>
+      ));
+
+      const popup = screen.getByTestId('popup');
+      expect(popup).not.toHaveAttribute('data-instant');
+
+      await act(async () => {
+        screen.getByTestId('input').focus();
+      });
+      await user.keyboard('{Escape}');
+
+      // The exit animation is long, so the popup is still mounted and animating out.
+      await waitFor(() => {
+        expect(popup).toHaveAttribute('data-ending-style');
+      });
+      expect(popup).toHaveAttribute('data-instant', 'dismiss');
+    });
+
     it('is "click" on the popup and the positioner when a keyboard press on the trigger opens the popup', async () => {
       const user = setupUser();
       render(() => <TestCombobox />);
@@ -357,35 +434,109 @@ describe('<Combobox.Popup />', () => {
       expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
       expect(screen.getByTestId('popup')).not.toHaveAttribute('data-instant');
     });
-  });
-  describe('input inside the popup', () => {
-    popupFocusConformanceTests({
-      triggerRole: 'combobox',
-      // The input inside the popup takes focus on open: see `ComboboxRoot.test.tsx`.
-      initialFocus: false,
-      // Focusing the trigger mounts the list so typeahead works while closed.
-      alwaysMounted: true,
-      focusTrap: false,
-      createComponent: (props) => (
-        <Combobox.Root open={props.open} onOpenChange={(open) => props.onOpenChange?.(open)}>
-          <Combobox.Trigger>Open</Combobox.Trigger>
-          <Combobox.Portal keepMounted={props.keepMounted}>
-            <Combobox.Positioner>
-              <Combobox.Popup
-                data-testid={props['data-testid']}
-                initialFocus={props.initialFocus}
-                finalFocus={props.finalFocus}
-              >
-                {props.children}
-                <Combobox.Input aria-label="Filter" />
-                <Combobox.List>
-                  <Combobox.Item value="close">Close</Combobox.Item>
-                </Combobox.List>
-              </Combobox.Popup>
-            </Combobox.Positioner>
-          </Combobox.Portal>
-        </Combobox.Root>
-      ),
+
+    // With animations disabled the popup unmounts in the commit that receives a closing prop, so
+    // these run a long exit animation and read the attribute while the popup animates out.
+    describe.skipIf(isJSDOM)('controlled `open` prop', () => {
+      const style = `
+        @keyframes combobox-controlled-exit {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .combobox-controlled-exit[data-ending-style] {
+          animation: combobox-controlled-exit 10s linear;
+        }
+      `;
+
+      function ControlledCombobox(props: { setOpenRef: { current: ((open: boolean) => void) | null } }) {
+        const [open, setOpen] = signal(false);
+        props.setOpenRef.current = (next) => setOpen(next);
+        return (
+          <>
+            <style>{style}</style>
+            <Combobox.Root items={['Apple']} open={open()} onOpenChange={(next) => setOpen(next)}>
+              <Combobox.Input />
+              <Combobox.Trigger data-testid="trigger">Open</Combobox.Trigger>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup data-testid="popup" class="combobox-controlled-exit">
+                    <Combobox.List>
+                      {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
+          </>
+        );
+      }
+
+      async function renderControlled() {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        const setOpenRef: { current: ((open: boolean) => void) | null } = { current: null };
+        const user = setupUser();
+        render(() => <ControlledCombobox setOpenRef={setOpenRef} />);
+        const setOpen = async (open: boolean) => {
+          await act(async () => {
+            setOpenRef.current?.(open);
+          });
+        };
+        return { user, setOpen };
+      }
+
+      async function openWithKeyboard(user: ReturnType<typeof setupUser>) {
+        await act(async () => {
+          screen.getByTestId('trigger').focus();
+        });
+        await user.keyboard('{Enter}');
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
+        });
+      }
+
+      it('stays "dismiss" when the parent accepts an Escape close', async () => {
+        const { user } = await renderControlled();
+        await openWithKeyboard(user);
+
+        await user.keyboard('{Escape}');
+
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+        });
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-instant', 'dismiss');
+      });
+
+      it('is removed when the prop closes a popup that a keyboard press opened', async () => {
+        const { user, setOpen } = await renderControlled();
+        await openWithKeyboard(user);
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-instant', 'click');
+
+        await setOpen(false);
+
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+        });
+        expect(screen.getByTestId('popup')).not.toHaveAttribute('data-instant');
+      });
+
+      it('is removed when the prop reopens the popup during a dismissal', async () => {
+        const { user, setOpen } = await renderControlled();
+        await openWithKeyboard(user);
+        await user.keyboard('{Escape}');
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+        });
+
+        await setOpen(true);
+
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
+        });
+        expect(screen.getByTestId('popup')).not.toHaveAttribute('data-instant');
+      });
     });
   });
 });

@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/clear/ComboboxClear.test.tsx
-// Dropped:
-// - `animations` describe (2 cases): `skipIf(isJSDOM)`, needs real CSS transitions.
 // Adapted: `key`ed `.map` lists become `<For>`, `className` becomes `class`, and
 // `BASE_UI_ANIMATIONS_DISABLED` is set in `beforeEach` (upstream's renderer does it).
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +8,7 @@ import { Combobox } from '..';
 import { Autocomplete } from '../../autocomplete';
 import { setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Combobox.Clear />', () => {
   describeConformance((props) => <Combobox.Clear {...props} />, () => ({
@@ -262,5 +261,108 @@ describe('<Combobox.Clear />', () => {
     expect(screen.getByTestId('input')).toHaveFocus();
     expect(screen.getByTestId('trigger')).toHaveTextContent('None');
     expect(screen.getByRole('option', { name: 'a' })).toHaveAttribute('aria-selected', 'false');
+  });
+
+  describe.skipIf(isJSDOM)('animations', () => {
+    it('triggers enter animation via data-starting-style when becoming visible', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      let animationFinished = false;
+      const notifyAnimationFinished = () => {
+        animationFinished = true;
+      };
+
+      const style = `
+        .animation-test-indicator {
+          transition: opacity 1ms;
+        }
+
+        .animation-test-indicator[data-starting-style],
+        .animation-test-indicator[data-ending-style] {
+          opacity: 0;
+        }
+      `;
+
+      const user = setupUser();
+      render(() => (
+        <div>
+          <style>{style}</style>
+          <Combobox.Root>
+            <Combobox.Input data-testid="input" />
+            <Combobox.Clear
+              class="animation-test-indicator"
+              data-testid="clear"
+              onTransitionEnd={notifyAnimationFinished}
+            />
+            <Combobox.Portal>
+              <Combobox.Positioner>
+                <Combobox.Popup>
+                  <Combobox.List>
+                    <Combobox.Item value="a">a</Combobox.Item>
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        </div>
+      ));
+
+      expect(screen.queryByTestId('clear')).toBe(null);
+
+      const input = screen.getByTestId('input');
+      await user.click(input);
+      await waitFor(() => expect(screen.getByRole('listbox')).not.toBe(null));
+      await user.click(screen.getByRole('option', { name: 'a' }));
+
+      await waitFor(() => {
+        expect(animationFinished).toBe(true);
+      });
+      expect(screen.getByTestId('clear')).not.toBe(null);
+    });
+
+    it('triggers exit animation via data-ending-style before unmount', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      let animationFinished = false;
+      const notifyAnimationFinished = () => {
+        animationFinished = true;
+      };
+
+      const style = `
+        .animation-test-indicator {
+          transition: opacity 1ms;
+        }
+
+        .animation-test-indicator[data-starting-style],
+        .animation-test-indicator[data-ending-style] {
+          opacity: 0;
+        }
+      `;
+
+      const user = setupUser();
+      render(() => (
+        <div>
+          <style>{style}</style>
+          <Combobox.Root defaultValue="a">
+            <Combobox.Input data-testid="input" />
+            <Combobox.Clear
+              class="animation-test-indicator"
+              data-testid="clear"
+              keepMounted
+              onTransitionEnd={notifyAnimationFinished}
+            />
+          </Combobox.Root>
+        </div>
+      ));
+
+      const clear = screen.getByTestId('clear');
+      expect(clear).not.toBe(null);
+
+      await user.click(clear);
+
+      await waitFor(() => {
+        expect(animationFinished).toBe(true);
+      });
+    });
   });
 });

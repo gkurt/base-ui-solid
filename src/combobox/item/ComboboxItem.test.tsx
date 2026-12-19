@@ -1,7 +1,7 @@
 // Port of packages/react/src/combobox/item/ComboboxItem.test.tsx
 // Dropped:
-// - 'keeps the input focused after selecting an item with touch' (`skipIf(isJSDOM)`: browser-only).
-// - `item re-renders on keystroke`: checks `React.memo` bailouts; Solid components don't re-render.
+// - `item re-renders on keystroke`: counts React renders (`React.memo` bailouts); Solid components
+//   don't re-render.
 // Adapted: `render={<a href />}` elements become render functions, `key`ed `.map` lists become
 // `<For>`, React state becomes signals, and `useFilteredItems()` returns an accessor.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -186,6 +186,39 @@ describe('<Combobox.Item />', () => {
 
     await waitFor(() => expect(input).toHaveValue('one'));
     expect(screen.queryByRole('listbox')).toBe(null);
+  });
+
+  it.skipIf(isJSDOM)('keeps the input focused after selecting an item with touch', async () => {
+    const user = setupUser();
+    render(() => (
+      <Combobox.Root defaultOpen>
+        <Combobox.Input data-testid="input" />
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup>
+              <Combobox.List>
+                <Combobox.Item value="one">one</Combobox.Item>
+                <Combobox.Item value="two">two</Combobox.Item>
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+    ));
+
+    const input = screen.getByTestId('input');
+    await user.click(input);
+    expect(input).toHaveFocus();
+
+    const option = screen.getByRole('option', { name: 'two' });
+
+    await user.pointer([
+      { target: option, keys: '[TouchA>]', pointerName: 'touch' },
+      { target: option, keys: '[/TouchA]', pointerName: 'touch' },
+    ]);
+
+    await waitFor(() => expect(input).toHaveValue('two'));
+    expect(input).toHaveFocus();
   });
 
   it('prevents default on mousedown so pointer selection does not steal input focus', async () => {
