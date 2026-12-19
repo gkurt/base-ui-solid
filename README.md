@@ -63,7 +63,11 @@ Each is commented where it shows, and skipped tests say why in the test file:
 
 - `useDismiss` and `useHoverPopupInteraction` take a fixed store; `NavigationMenu.List` re-creates them per store in a memo (`useClick`, `useFocus`, `useTriggerFocusGuards` and `useHoverTriggerInteraction` accept a store accessor).
 - Which detached trigger claims an already-open popup follows effect order, not tree order.
+<<<<<<< HEAD
 - Select: a close that lands in the same settle as the mount leaves no hidden listbox (upstream keeps it through return focus), and one SelectItem close case without `Select.Popup` is not traced yet (2 tests).
+=======
+- Tooltip: a pending rest timer from a nested trigger re-announces an already open outer tooltip (1 test; not traced yet).
+>>>>>>> worktree-agent-a682aeb90840eed81
 - A Combobox Input/Trigger is still disabled when a parent's effect runs in the same flush (1 test).
 - Listbox: reordering items around the focused one blurs it, since Solid's keyed `For` moves both nodes of a swap (1 test).
 - Text controls that mirror a value (NumberField.Input, OTPField.Input, Combobox and filter inputs) write the DOM value themselves, since Solid has no controlled inputs.
