@@ -15,7 +15,7 @@
 //   disposed.
 // - `usePopupContentKey`'s layout effect and state become a memo over the same comparison.
 // - `ReactDOM.flushSync(fn)` becomes `fn(); flush()`.
-import { createEffect, createMemo, flush, onCleanup, onSettled, Show, type Accessor } from 'solid-js';
+import { createEffect, createMemo, flush, onCleanup, onSettled, Show, untrack, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { inertValue } from '../../../base-utils/inertValue';
 import { useAnimationFrame } from '../../../base-utils/useAnimationFrame';
@@ -258,6 +258,21 @@ export function usePopupViewport(parameters: UsePopupViewportParameters): UsePop
         return;
       }
 
+      // Solid: upstream's trigger-change effect above runs before this one in the same commit,
+      // so it reads the capture of the previous render. Solid can run this effect first in a
+      // flush, so leave the capture alone until a pending trigger change has been handled.
+      const currentTrigger = untrack(activeTrigger);
+      const lastTrigger = untrack(previousActiveTrigger);
+      if (
+        untrack(open) &&
+        currentTrigger &&
+        lastTrigger &&
+        currentTrigger !== lastTrigger &&
+        lastHandledTriggerRef.current !== currentTrigger
+      ) {
+        return;
+      }
+
       const wrapper = ownerDocument(source).createElement('div');
       for (const child of Array.from(source.childNodes)) {
         wrapper.appendChild(child.cloneNode(true));
@@ -429,54 +444,41 @@ export function calculateRelativePosition(from: Element, to: Element): Offset {
 /**
  * Returns a key that forces remounting content when triggers change or a payload is updated.
  *
- * Solid: returns an accessor. Upstream compares against the last committed values in a layout
- * effect and bumps a state counter; here a memo makes the same comparison against its previous run.
+ * Solid: returns an accessor; the layout effect becomes an effect writing a signal. The new key
+ * lands a flush after the trigger change, as upstream's state update lands a render later, so the
+ * new container mounts in the same flush as the transition it enters with.
  */
 function usePopupContentKey(
   activeTriggerId: Accessor<string | null>,
   payload: Accessor<unknown>,
 ): Accessor<string> {
-  const state = createMemo<{
-    activeTriggerId: string | null;
-    payload: unknown;
-    contentKey: number;
-    pendingPayloadUpdate: boolean;
-  }>((prev) => {
-    const currentActiveTriggerId = activeTriggerId();
-    const currentPayload = payload();
+  const [contentKey, setContentKey] = signal(0);
+  let previousActiveTriggerId = untrack(activeTriggerId);
+  let previousPayload = untrack(payload);
+  let pendingPayloadUpdate = false;
 
-    if (prev === undefined) {
-      return {
-        activeTriggerId: currentActiveTriggerId,
-        payload: currentPayload,
-        contentKey: 0,
-        pendingPayloadUpdate: false,
-      };
-    }
+  createEffect(
+    () => ({ activeTriggerId: activeTriggerId(), payload: payload() }),
+    (deps) => {
+      // Compare against the last committed values to decide whether we need a new DOM subtree.
+      const triggerIdChanged = deps.activeTriggerId !== previousActiveTriggerId;
+      const payloadChanged = deps.payload !== previousPayload;
 
-    // Compare against the last committed values to decide whether we need a new DOM subtree.
-    const triggerIdChanged = currentActiveTriggerId !== prev.activeTriggerId;
-    const payloadChanged = currentPayload !== prev.payload;
-    let { contentKey, pendingPayloadUpdate } = prev;
+      if (triggerIdChanged) {
+        // Remount immediately on trigger change; remember if payload hasn't caught up yet.
+        setContentKey((value) => value + 1);
+        pendingPayloadUpdate = !payloadChanged;
+      } else if (pendingPayloadUpdate && payloadChanged) {
+        // Payload arrived a render later, so remount once more to avoid reusing the old <img>.
+        setContentKey((value) => value + 1);
+        pendingPayloadUpdate = false;
+      }
 
-    if (triggerIdChanged) {
-      // Remount immediately on trigger change; remember if payload hasn't caught up yet.
-      contentKey += 1;
-      pendingPayloadUpdate = !payloadChanged;
-    } else if (pendingPayloadUpdate && payloadChanged) {
-      // Payload arrived a render later, so remount once more to avoid reusing the old <img>.
-      contentKey += 1;
-      pendingPayloadUpdate = false;
-    }
+      // Persist current values for the next render's comparison.
+      previousActiveTriggerId = deps.activeTriggerId;
+      previousPayload = deps.payload;
+    },
+  );
 
-    // Persist current values for the next render's comparison.
-    return {
-      activeTriggerId: currentActiveTriggerId,
-      payload: currentPayload,
-      contentKey,
-      pendingPayloadUpdate,
-    };
-  });
-
-  return () => `${state().activeTriggerId ?? 'current'}-${state().contentKey}`;
+  return () => `${activeTriggerId() ?? 'current'}-${contentKey()}`;
 }
