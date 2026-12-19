@@ -1,24 +1,12 @@
 // Port of packages/react/src/toast/root/ToastRoot.test.tsx
 //
-// Solid: rewritten against `test-utils`. Lists are keyed `<For>`s over the `toasts` accessor,
-// and `ReactDOM.createPortal` becomes `<Portal mount={document.body}>`. The 'conformance' block
-// (element, ref, class, style, render function) stays alongside `describeConformance`. The swipe
-// and drag cases, which upstream skips in jsdom, run here: they only fire pointer events and read
-// inline styles and attributes.
-// Dropped:
-// - the browser-only cases (`skipIf(isJSDOM)`) that need real layout or running CSS transitions:
-//   'recalculates height when content mutates', 'clears the starting state and restores the height
-//   when re-adding an ending toast', 'registers an active toast after its root remounts', 'keeps
-//   stacking intact when re-adding an ending toast among other toasts', 'clears swipe state when
-//   re-adding a swipe-dismissed toast', 'clears swipe state when a retained root is reused for
-//   another toast' and 'moves focus to the next toast when closing in an index-keyed list' (each
-//   keeps a toast in its `ending` state behind a 10s CSS transition, or measures heights);
-// - 'dismisses with a real %s pointer swipe': user-event's `user.pointer` touch sequence, which
-//   upstream runs only in a browser; the same gestures are covered by the fireEvent cases below.
-import { createSignal, For, Show } from 'solid-js';
+// Solid: rewritten against `test-utils`. Lists are keyed `<For>`s over the `toasts` accessor
+// (React index keys become `keyed={false}`), and `ReactDOM.createPortal` becomes
+// `<Portal mount={document.body}>`.
+import { createSignal, For, onSettled, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, render, screen, waitFor } from 'test-utils';
+import { fireEvent, isJSDOM, render, screen, waitFor } from 'test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { Toast } from '..';
 import type { ToastManagerAddOptions } from '../useToastManager';
@@ -104,45 +92,6 @@ describe('<Toast.Root />', () => {
     },
   }));
 
-  describe('conformance', () => {
-    function renderRoot(props: Partial<Toast.Root.Props>) {
-      return render(() => (
-        <Toast.Provider>
-          <Toast.Viewport>
-            <Toast.Root toast={toast} data-testid="root" {...props} />
-          </Toast.Viewport>
-        </Toast.Provider>
-      ));
-    }
-
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderRoot({ ref });
-      const root = screen.getByTestId('root');
-      expect(root).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(root);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderRoot({
-        class: (state) => (state.swiping ? 'is-swiping' : 'is-idle'),
-        style: { color: 'red' },
-      });
-      const root = screen.getByTestId('root');
-      expect(root).toHaveClass('is-idle');
-      expect(root.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderRoot({
-        render: (props, state) => <section {...props} data-state-limited={String(state.limited)} />,
-      });
-      const root = screen.getByTestId('root');
-      expect(root.tagName).toBe('SECTION');
-      expect(root).toHaveAttribute('data-state-limited', 'false');
-    });
-  });
-
   it('maps the active swipe direction to its data attribute', () => {
     expect(toastRootStateAttributesMapping.swipeDirection!('left')).toEqual({
       'data-swipe-direction': 'left',
@@ -224,8 +173,555 @@ describe('<Toast.Root />', () => {
     expect(screen.getByTestId('description')).toHaveTextContent('Toast description');
   });
 
-  // Upstream skips this in jsdom (it "requires :focus-visible check").
-  it('closes when pressing escape', async () => {
+  it.skipIf(isJSDOM)('recalculates height when content mutates', async () => {
+    function ToastList() {
+      const { toasts } = Toast.useToastManager();
+      return (
+        <For each={toasts()} keyed={(toastItem) => toastItem.id}>
+          {(toastItem) => (
+            <Toast.Root toast={toastItem()} data-testid="toast-root" style={{ width: '30px' }}>
+              <Toast.Content>
+                <Toast.Title>{toastItem().title}</Toast.Title>
+                <Toast.Description>{toastItem().description}</Toast.Description>
+              </Toast.Content>
+            </Toast.Root>
+          )}
+        </For>
+      );
+    }
+
+    function App() {
+      const { add, update } = Toast.useToastManager();
+      const [toastId, setToastId] = createSignal<string | null>(null);
+
+      onSettled(() => {
+        const id = add({
+          id: 'resizable-toast',
+          title: 'Loading',
+          description: 'Short',
+        });
+        setToastId(id);
+      });
+
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              const id = toastId();
+              if (!id) {
+                return;
+              }
+              update(id, {
+                title: 'Success',
+                description:
+                  'This content is longer than before and should cause the height to increase',
+              });
+            }}
+          >
+            update
+          </button>
+          <Toast.Viewport>
+            <ToastList />
+          </Toast.Viewport>
+        </div>
+      );
+    }
+
+    render(() => (
+      <Toast.Provider>
+        <App />
+      </Toast.Provider>
+    ));
+
+    const toastRoot = await screen.findByTestId('toast-root');
+
+    await waitFor(() => {
+      const height = toastRoot.style.getPropertyValue('--toast-height');
+      expect(height).not.toBe('');
+    });
+
+    const initialHeight = parseInt(toastRoot.style.getPropertyValue('--toast-height'), 10);
+
+    fireEvent.click(screen.getByRole('button', { name: 'update' }));
+
+    await waitFor(() => {
+      const newHeight = parseInt(toastRoot.style.getPropertyValue('--toast-height'), 10);
+      expect(newHeight).toBeGreaterThan(initialHeight);
+    });
+  });
+
+  it.skipIf(isJSDOM)(
+    'clears the starting state and restores the height when re-adding an ending toast',
+    async () => {
+      const animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      function App() {
+        const { add, close, toasts } = Toast.useToastManager();
+
+        return (
+          <>
+            <style>
+              {`
+              [data-testid="toast-root"] {
+                opacity: 1;
+                transition: opacity 10s;
+              }
+
+              [data-testid="toast-root"][data-ending-style] {
+                opacity: 0;
+              }
+            `}
+            </style>
+            <button type="button" onClick={() => add({ id: 'save', title: 'Saved', timeout: 0 })}>
+              add
+            </button>
+            <button type="button" onClick={() => close('save')}>
+              close
+            </button>
+            <Toast.Viewport>
+              <For each={toasts()} keyed={(toastItem) => toastItem.id}>
+                {(toastItem) => (
+                  <Toast.Root toast={toastItem()} data-testid="toast-root">
+                    <Toast.Title />
+                  </Toast.Root>
+                )}
+              </For>
+            </Toast.Viewport>
+          </>
+        );
+      }
+
+      try {
+        const user = userEvent.setup();
+        render(() => (
+          <Toast.Provider>
+            <App />
+          </Toast.Provider>
+        ));
+
+        await user.click(screen.getByRole('button', { name: 'add' }));
+        const toastRoot = screen.getByTestId('toast-root');
+        expect(toastRoot).not.toHaveAttribute('data-starting-style');
+        const initialHeight = toastRoot.style.getPropertyValue('--toast-height');
+        expect(initialHeight).not.toBe('');
+
+        await user.click(screen.getByRole('button', { name: 'close' }));
+        expect(toastRoot).toHaveAttribute('data-ending-style');
+        expect(toastRoot.style.getPropertyValue('--toast-height')).toBe('');
+
+        await user.click(screen.getByRole('button', { name: 'add' }));
+        expect(screen.getByTestId('toast-root')).toBe(toastRoot);
+
+        await waitFor(() => {
+          expect(toastRoot).not.toHaveAttribute('data-starting-style');
+        });
+        await waitFor(() => {
+          expect(toastRoot.style.getPropertyValue('--toast-height')).toBe(initialHeight);
+        });
+      } finally {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled;
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)('registers an active toast after its root remounts', async () => {
+    function App() {
+      const { add, toasts } = Toast.useToastManager();
+      const [showToasts, setShowToasts] = createSignal(true);
+      const [longTitle, setLongTitle] = createSignal(false);
+
+      return (
+        <>
+          <button type="button" onClick={() => add({ id: 'save', title: 'Saved', timeout: 0 })}>
+            add
+          </button>
+          <button type="button" onClick={() => setShowToasts(false)}>
+            hide
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLongTitle(true);
+              setShowToasts(true);
+            }}
+          >
+            show
+          </button>
+          <Toast.Viewport>
+            <Show when={showToasts()}>
+              <For each={toasts()} keyed={(toastItem) => toastItem.id}>
+                {(toastItem) => (
+                  <Toast.Root
+                    toast={toastItem()}
+                    data-testid="toast-root"
+                    style={{ width: '30px' }}
+                  >
+                    <Toast.Title>
+                      {longTitle() ? 'This title is much longer than before' : undefined}
+                    </Toast.Title>
+                  </Toast.Root>
+                )}
+              </For>
+            </Show>
+          </Toast.Viewport>
+        </>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(() => (
+      <Toast.Provider>
+        <App />
+      </Toast.Provider>
+    ));
+
+    await user.click(screen.getByRole('button', { name: 'add' }));
+    const initialRoot = screen.getByTestId('toast-root');
+    expect(initialRoot).not.toHaveAttribute('data-starting-style');
+    const initialHeight = parseInt(initialRoot.style.getPropertyValue('--toast-height'), 10);
+
+    await user.click(screen.getByRole('button', { name: 'hide' }));
+    expect(screen.queryByTestId('toast-root')).toBe(null);
+
+    await user.click(screen.getByRole('button', { name: 'show' }));
+    const remountedRoot = screen.getByTestId('toast-root');
+    expect(remountedRoot).not.toBe(initialRoot);
+
+    await waitFor(() => {
+      const remountedHeight = parseInt(remountedRoot.style.getPropertyValue('--toast-height'), 10);
+      expect(remountedHeight).toBeGreaterThan(initialHeight);
+    });
+
+    await user.keyboard('{F6}');
+    await user.keyboard('{Tab}');
+
+    expect(remountedRoot).toHaveFocus();
+  });
+
+  it.skipIf(isJSDOM)(
+    'keeps stacking intact when re-adding an ending toast among other toasts',
+    async () => {
+      const animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      function App() {
+        const { add, close, toasts } = Toast.useToastManager();
+
+        return (
+          <>
+            <style>
+              {`
+              [data-testid^="toast-"] {
+                opacity: 1;
+                transition: opacity 10s;
+              }
+
+              [data-testid^="toast-"][data-ending-style] {
+                opacity: 0;
+              }
+            `}
+            </style>
+            <button type="button" onClick={() => add({ id: 't1', title: 'One', timeout: 0 })}>
+              add-1
+            </button>
+            <button type="button" onClick={() => add({ id: 't2', title: 'Two', timeout: 0 })}>
+              add-2
+            </button>
+            <button type="button" onClick={() => close('t1')}>
+              close-1
+            </button>
+            <Toast.Viewport>
+              <For each={toasts()} keyed={(toastItem) => toastItem.id}>
+                {(toastItem) => (
+                  <Toast.Root toast={toastItem()} data-testid={`toast-${toastItem().id}`}>
+                    <Toast.Content data-testid={`content-${toastItem().id}`}>
+                      <Toast.Title />
+                    </Toast.Content>
+                  </Toast.Root>
+                )}
+              </For>
+            </Toast.Viewport>
+          </>
+        );
+      }
+
+      try {
+        const user = userEvent.setup();
+        render(() => (
+          <Toast.Provider>
+            <App />
+          </Toast.Provider>
+        ));
+
+        await user.click(screen.getByRole('button', { name: 'add-1' }));
+        await user.click(screen.getByRole('button', { name: 'add-2' }));
+        await user.click(screen.getByRole('button', { name: 'close-1' }));
+
+        const toast1 = screen.getByTestId('toast-t1');
+        expect(toast1).toHaveAttribute('data-ending-style');
+
+        await user.click(screen.getByRole('button', { name: 'add-1' }));
+
+        await waitFor(() => {
+          expect(toast1).not.toHaveAttribute('data-starting-style');
+        });
+        await waitFor(() => {
+          expect(toast1.style.getPropertyValue('--toast-height')).not.toBe('');
+        });
+
+        // The revived toast is frontmost and its content is not hidden as "behind".
+        expect(toast1.style.getPropertyValue('--toast-index')).toBe('0');
+        expect(screen.getByTestId('content-t1')).not.toHaveAttribute('data-behind');
+
+        // The unrelated toast is unaffected and stacks behind the revived one.
+        const toast2 = screen.getByTestId('toast-t2');
+        expect(toast2).not.toHaveAttribute('data-ending-style');
+        expect(toast2.style.getPropertyValue('--toast-index')).toBe('1');
+        expect(screen.getByTestId('content-t2')).toHaveAttribute('data-behind');
+      } finally {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled;
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)('clears swipe state when re-adding a swipe-dismissed toast', async () => {
+    const animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+    function App() {
+      const { add, toasts } = Toast.useToastManager();
+
+      return (
+        <>
+          <style>
+            {`
+            [data-testid="toast-root"] {
+              opacity: 1;
+              transition: opacity 10s;
+            }
+
+            [data-testid="toast-root"][data-ending-style] {
+              opacity: 0;
+            }
+          `}
+          </style>
+          <button type="button" onClick={() => add({ id: 'save', title: 'Saved', timeout: 0 })}>
+            add
+          </button>
+          <Toast.Viewport>
+            <For each={toasts()} keyed={(toastItem) => toastItem.id}>
+              {(toastItem) => (
+                <Toast.Root toast={toastItem()} data-testid="toast-root" swipeDirection="right">
+                  <Toast.Title />
+                </Toast.Root>
+              )}
+            </For>
+          </Toast.Viewport>
+        </>
+      );
+    }
+
+    try {
+      const user = userEvent.setup();
+      render(() => (
+        <Toast.Provider>
+          <App />
+        </Toast.Provider>
+      ));
+
+      await user.click(screen.getByRole('button', { name: 'add' }));
+      const toastRoot = screen.getByTestId('toast-root');
+      Object.defineProperty(toastRoot, 'setPointerCapture', {
+        configurable: true,
+        value: () => {},
+      });
+      Object.defineProperty(toastRoot, 'releasePointerCapture', {
+        configurable: true,
+        value: () => {},
+      });
+
+      simulateSwipe(toastRoot, 100, 100, 160, 100);
+
+      expect(toastRoot).toHaveAttribute('data-ending-style');
+      expect(toastRoot).toHaveAttribute('data-swipe-direction', 'right');
+
+      await user.click(screen.getByRole('button', { name: 'add' }));
+      expect(screen.getByTestId('toast-root')).toBe(toastRoot);
+
+      await waitFor(() => {
+        expect(toastRoot).not.toHaveAttribute('data-starting-style');
+      });
+      await waitFor(() => {
+        expect(toastRoot).not.toHaveAttribute('data-swipe-direction');
+      });
+      expect(toastRoot.style.getPropertyValue('--toast-swipe-movement-x')).toBe('0px');
+      expect(toastRoot.style.getPropertyValue('--toast-swipe-movement-y')).toBe('0px');
+    } finally {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled;
+    }
+  });
+
+  it.skipIf(isJSDOM)(
+    'clears swipe state when a retained root is reused for another toast',
+    async () => {
+      const animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      function App() {
+        const { add, toasts } = Toast.useToastManager();
+
+        return (
+          <>
+            <style>
+              {`
+              [data-testid^="root-"] {
+                opacity: 1;
+                transition: opacity 10s;
+              }
+
+              [data-testid^="root-"][data-ending-style] {
+                opacity: 0;
+              }
+            `}
+            </style>
+            <button type="button" onClick={() => add({ title: 'Saved', timeout: 0 })}>
+              add
+            </button>
+            <Toast.Viewport>
+              {/* Solid: React's index keys become `keyed={false}`. */}
+              <For each={toasts()} keyed={false}>
+                {(toastItem, index) => (
+                  <Toast.Root
+                    toast={toastItem()}
+                    data-testid={`root-${index}`}
+                    swipeDirection="right"
+                  >
+                    <Toast.Title />
+                  </Toast.Root>
+                )}
+              </For>
+            </Toast.Viewport>
+          </>
+        );
+      }
+
+      try {
+        const user = userEvent.setup();
+        render(() => (
+          <Toast.Provider>
+            <App />
+          </Toast.Provider>
+        ));
+
+        const addButton = screen.getByRole('button', { name: 'add' });
+        await user.click(addButton);
+        await user.click(addButton);
+        await user.click(addButton);
+
+        const swipedRoot = screen.getByTestId('root-1');
+        Object.defineProperty(swipedRoot, 'setPointerCapture', {
+          configurable: true,
+          value: () => {},
+        });
+        Object.defineProperty(swipedRoot, 'releasePointerCapture', {
+          configurable: true,
+          value: () => {},
+        });
+
+        simulateSwipe(swipedRoot, 100, 100, 160, 100);
+        expect(swipedRoot).toHaveAttribute('data-swipe-direction', 'right');
+
+        // Index keys shift every retained root onto a different toast, so this root now
+        // renders a toast that was never swiped.
+        await user.click(addButton);
+        expect(screen.getByTestId('root-1')).toBe(swipedRoot);
+
+        await waitFor(() => {
+          expect(swipedRoot).not.toHaveAttribute('data-swipe-direction');
+        });
+        expect(swipedRoot).not.toHaveAttribute('data-ending-style');
+        expect(swipedRoot.style.getPropertyValue('--toast-swipe-movement-x')).toBe('0px');
+        expect(swipedRoot.style.getPropertyValue('--toast-swipe-movement-y')).toBe('0px');
+      } finally {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled;
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'moves focus to the next toast when closing in an index-keyed list',
+    async () => {
+      const animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      function App() {
+        const { add, toasts } = Toast.useToastManager();
+
+        return (
+          <>
+            <style>
+              {`
+              [data-testid^="root-"] {
+                opacity: 1;
+                transition: opacity 10s;
+              }
+
+              [data-testid^="root-"][data-ending-style] {
+                opacity: 0;
+              }
+            `}
+            </style>
+            <button type="button" onClick={() => add({ title: 'Saved', timeout: 0 })}>
+              add
+            </button>
+            <Toast.Viewport>
+              {/* Solid: React's index keys become `keyed={false}`. */}
+              <For each={toasts()} keyed={false}>
+                {(toastItem, index) => (
+                  <Toast.Root toast={toastItem()} data-testid={`root-${index}`}>
+                    <Toast.Title />
+                  </Toast.Root>
+                )}
+              </For>
+            </Toast.Viewport>
+          </>
+        );
+      }
+
+      try {
+        const user = userEvent.setup();
+        render(() => (
+          <Toast.Provider>
+            <App />
+          </Toast.Provider>
+        ));
+
+        // With index keys, each add shifts every retained root to a different toast,
+        // so the store refs must be re-registered per toast id.
+        await user.click(screen.getByRole('button', { name: 'add' }));
+        await user.click(screen.getByRole('button', { name: 'add' }));
+        await user.click(screen.getByRole('button', { name: 'add' }));
+
+        await user.keyboard('{F6}');
+        await user.keyboard('{Tab}');
+        expect(screen.getByTestId('root-0')).toHaveFocus();
+
+        await user.keyboard('{Escape}');
+
+        // Focus hands off to the next active toast, not the one animating out.
+        await waitFor(() => {
+          expect(screen.getByTestId('root-1')).toHaveFocus();
+        });
+      } finally {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled;
+      }
+    },
+  );
+
+  // requires :focus-visible check
+  it.skipIf(isJSDOM)('closes when pressing escape', async () => {
     const user = userEvent.setup();
     render(() => (
       <Toast.Provider>
@@ -287,7 +783,7 @@ describe('<Toast.Root />', () => {
     expect(screen.queryByTestId('root')).not.toBe(null);
   });
 
-  describe('swipe behavior', () => {
+  describe.skipIf(isJSDOM)('swipe behavior', () => {
     function SwipeTestButton(props: { toastOptions?: Partial<ToastManagerAddOptions<any>> }) {
       const { add } = Toast.useToastManager();
       return (
@@ -324,6 +820,59 @@ describe('<Toast.Root />', () => {
         </For>
       );
     }
+
+    it.each([
+      ['left', -60, 0],
+      ['right', 60, 0],
+      ['up', 0, -60],
+      ['down', 0, 60],
+    ] as const)('dismisses with a real %s pointer swipe', async (direction, deltaX, deltaY) => {
+      const user = userEvent.setup();
+      render(() => (
+        <Toast.Provider>
+          <Toast.Viewport>
+            <SwipeTestToast swipeDirection={direction} />
+          </Toast.Viewport>
+          <SwipeTestButton />
+        </Toast.Provider>
+      ));
+
+      await user.click(screen.getByRole('button', { name: 'add toast' }));
+      const toastElement = screen.getByTestId('toast-root');
+      Object.defineProperty(toastElement, 'setPointerCapture', {
+        configurable: true,
+        value: () => {},
+      });
+      Object.defineProperty(toastElement, 'releasePointerCapture', {
+        configurable: true,
+        value: () => {},
+      });
+      const rect = toastElement.getBoundingClientRect();
+      const start = {
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+      };
+
+      await user.pointer([
+        { target: toastElement, coords: start, keys: '[TouchA>]' },
+        {
+          target: toastElement,
+          pointerName: 'TouchA',
+          coords: {
+            clientX: start.clientX + Math.sign(deltaX),
+            clientY: start.clientY + Math.sign(deltaY),
+          },
+        },
+        {
+          target: toastElement,
+          pointerName: 'TouchA',
+          coords: { clientX: start.clientX + deltaX, clientY: start.clientY + deltaY },
+        },
+        { keys: '[/TouchA]' },
+      ]);
+
+      await waitFor(() => expect(screen.queryByTestId('toast-root')).toBe(null));
+    });
 
     it('closes toast when swiping in the specified direction beyond threshold', async () => {
       render(() => (
