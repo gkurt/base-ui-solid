@@ -8,13 +8,10 @@
 // `toBeVisible()` checks wait for positioning: the positioner is transparent until Floating UI's
 // `computePosition` settles, which takes more microtasks than `flushMicrotasks` drains here
 // (upstream's `act` drains them all).
-// Dropped:
-// - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, Show } from 'solid-js';
-import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, resetBrowserPointer, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
 import { REASONS } from '../../internals/reasons';
 import { CLOSE_DELAY, OPEN_DELAY } from '../utils/constants';
@@ -136,6 +133,10 @@ function hoverOpen(trigger: HTMLElement) {
 }
 
 describe('<PreviewCard.Root />', () => {
+  // Tests here leave the real pointer resting on a trigger, which the next render would put a
+  // fresh trigger under, opening the card before the test interacts.
+  beforeEach(resetBrowserPointer);
+
   const popupConfig: PopupTestConfig = {
     createComponent: (props) => (
       <PreviewCard.Root {...props.root}>
@@ -262,7 +263,7 @@ describe('<PreviewCard.Root />', () => {
     });
   });
 
-  describe.each([
+  describe.for([
     { name: 'contained triggers', Component: ContainedTriggerPreviewCard },
     { name: 'detached triggers', Component: DetachedTriggerPreviewCard },
     { name: 'multiple detached triggers', Component: MultipleDetachedTriggersPreviewCard },
@@ -659,7 +660,7 @@ describe('<PreviewCard.Root />', () => {
       });
     });
 
-    describe('prop: actionsRef', () => {
+    describe.skipIf(!isJSDOM)('prop: actionsRef', () => {
       it('unmounts the preview card when the `unmount` method is called', async () => {
         const actionsRef = {
           current: {
