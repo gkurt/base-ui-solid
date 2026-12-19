@@ -17,11 +17,7 @@
 //   `onClick` has none), so the mouse open is pressed by hand.
 // - `skip` (Solid-only option) lists case titles a config can't pass; skipped cases stay visible
 //   as `it.skip`, and each call site comments why.
-// - The `skipIf(isJSDOM)` cases run here: frames are held by `holdFrames` (rAF is a `setTimeout` in
-//   `test/setup.ts`; it also restores them when a test fails while they are held), and the removed
-//   button blurs itself and unmounts synchronously (`blurOnRemoval`), standing in for the browser's
-//   blur on removal. Exception: 'moves focus into the popup right away when a screen reader press
-//   opens it' stays `skipIf(isJSDOM)`, since `isVirtualPointerEvent` returns false under jsdom.
+// - `holdFrames` also restores the frame functions when a test fails while they are held.
 import { expect, vi, describe, it, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { isInaccessible } from '@testing-library/dom';
@@ -53,6 +49,11 @@ export function popupFocusConformanceTests(config: PopupFocusConformanceTestsCon
 
   function testCase(title: string, fn: () => Promise<void>) {
     (skip.includes(title) ? it.skip : it)(title, fn);
+  }
+
+  /** `testCase` with upstream's `it.skipIf(isJSDOM)`. */
+  function browserTestCase(title: string, fn: () => Promise<void>) {
+    (skip.includes(title) ? it.skip : it.skipIf(isJSDOM))(title, fn);
   }
 
   function Test(props: {
@@ -900,8 +901,7 @@ export function popupFocusConformanceTests(config: PopupFocusConformanceTestsCon
           <Show when={mounted()}>
             <button
               tabindex={props.tabindex}
-              onClick={(event) => {
-                blurOnRemoval(event.currentTarget);
+              onClick={() => {
                 setMounted(false);
                 flush();
               }}
@@ -938,7 +938,7 @@ export function popupFocusConformanceTests(config: PopupFocusConformanceTestsCon
         return { user, remove };
       }
 
-      testCase(
+      browserTestCase(
         'moves focus to the last tabbable element in the popup when the focused element inside it is removed',
         async () => {
           const { user, remove } = await renderAndFocusRemovable(() => <RemovedOnClick />);
@@ -951,7 +951,7 @@ export function popupFocusConformanceTests(config: PopupFocusConformanceTestsCon
         },
       );
 
-      testCase(
+      browserTestCase(
         'moves focus back to the tabbable element focused before a removed element that is not tabbable',
         async () => {
           const { user, remove } = await renderAndFocusRemovable(() => (
@@ -975,8 +975,7 @@ export function popupFocusConformanceTests(config: PopupFocusConformanceTestsCon
         return (
           <Show when={mounted()}>
             <button
-              onClick={(event) => {
-                blurOnRemoval(event.currentTarget);
+              onClick={() => {
                 setMounted(false);
                 flush();
               }}
@@ -1012,7 +1011,7 @@ export function popupFocusConformanceTests(config: PopupFocusConformanceTestsCon
 
       // Focus moves to the popup right away and again on the next frame, as focus can be lost
       // twice when the removed element was the last one focused.
-      it.each([
+      it.skipIf(isJSDOM).each([
         {
           name: 'keeps focus that moved elsewhere before the next frame',
           moveFocus: () => screen.getByTestId('inside-1').focus(),
@@ -1040,7 +1039,7 @@ export function popupFocusConformanceTests(config: PopupFocusConformanceTestsCon
         expect(getFocused()).toHaveFocus();
       });
 
-      testCase(
+      browserTestCase(
         'moves focus to the popup when the focused element inside it is removed',
         async () => {
           const user = setupUser();
@@ -1126,16 +1125,6 @@ function InsideInput(props: { insideRef: { current: HTMLInputElement | null } })
       }}
     />
   );
-}
-
-// Browsers blur the focused element when it is removed, which `FloatingFocusManager`'s
-// `focusout` listener reacts to; jsdom only resets `activeElement`. Solid-only stand-in: the
-// handler blurs the element, then removes it with a synchronous flush, so it is gone by the time
-// the listener's microtask runs, as in a browser.
-function blurOnRemoval(element: HTMLElement) {
-  if (document.activeElement === element) {
-    element.blur();
-  }
 }
 
 // Holds the animation frames requested from now on until the test runs them.
