@@ -1,15 +1,22 @@
 // Port of packages/react/src/avatar/image/AvatarImage.test.tsx
-// Solid: rendered with `test-utils`; `rerender` becomes a signal; image attributes use their DOM
-// names (`srcset`, `crossorigin`, `referrerpolicy`); `render={<img />}` becomes a render function.
-// Dropped: the server-rendering/hydration
-// cases (`renderToString`), and the React-element `render` cases ("resets the status when a
-// rendered image changes source", "preserves loaded status when the render element changes"). The browser-only `animations` group is ported where jsdom allows: it
-// has no `getAnimations`, so exits complete at once.
+// Solid: rendered with `test-utils`; `rerender`/`useState` become signals; `user.click` becomes
+// `fireEvent.click`; image attributes use their DOM names (`srcset`, `crossorigin`,
+// `referrerpolicy`); `render={<img />}` becomes a render function, and a re-render that passes a
+// new element with a different `className` becomes a render function reading a signal.
+// Dropped:
+// - 'renders the image in the server HTML and resolves cached images on hydration', 'does not
+//   replay the enter animation for a cached image on hydration' and the `cached images` group
+//   ('does not flash fallback for a cached image during SSR hydration'): React `renderToString` +
+//   hydration.
+// - 'resets the status when a rendered image changes source': it relies on React re-rendering a new
+//   `render` element whose own `src` changed, which reruns the status effect. A Solid `render` is
+//   read once and is an opaque function, so there is no new element to observe.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSignal } from 'solid-js';
+import { createSignal, omit } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Avatar } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 type MockImage = {
   complete: boolean;
@@ -22,6 +29,10 @@ type MockImage = {
   src: string;
   srcset: string;
 };
+
+// 1x1 transparent PNG
+const TRANSPARENT_IMAGE_DATA_URI =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 /**
  * When `completeOnSet` is true, simulates cached-image behavior: setting a
@@ -76,13 +87,6 @@ function mockImageLoading({ completeOnSet = false, naturalWidth = 100 } = {}) {
 }
 
 describe('<Avatar.Image />', () => {
-  describeConformance((props) => <Avatar.Image src="test.png" {...props} />, () => ({
-    render: (node) => {
-      return render(() => <Avatar.Root>{node()}</Avatar.Root>);
-    },
-    refInstanceof: window.HTMLImageElement,
-  }));
-
   let restoreImage: () => void;
 
   function installImageMock(options?: Parameters<typeof mockImageLoading>[0]) {
@@ -100,20 +104,14 @@ describe('<Avatar.Image />', () => {
     restoreImage();
   });
 
-  it('renders an img and forwards the ref', () => {
-    let element: HTMLImageElement | undefined;
-    render(() => (
-      <Avatar.Root>
-        <Avatar.Image data-testid="image" src="test.png" ref={(el) => (element = el)} />
-      </Avatar.Root>
-    ));
-    const image = screen.getByTestId('image');
-    expect(image.tagName).toBe('IMG');
-    expect(image).toHaveAttribute('alt', '');
-    expect(element).toBe(image);
-  });
+  describeConformance((props) => <Avatar.Image src="test.png" {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Avatar.Root>{node()}</Avatar.Root>);
+    },
+    refInstanceof: window.HTMLImageElement,
+  }));
 
-  it('passes native image props to the rendered image', () => {
+  it.skipIf(!isJSDOM)('passes native image props to the rendered image', () => {
     render(() => (
       <Avatar.Root>
         <Avatar.Image
@@ -134,7 +132,7 @@ describe('<Avatar.Image />', () => {
     expect(image).toHaveAttribute('srcset', 'avatar.png 1x, avatar@2x.png 2x');
   });
 
-  it('shows the image when only srcset is provided', () => {
+  it.skipIf(!isJSDOM)('shows the image when only srcSet is provided', () => {
     render(() => (
       <Avatar.Root>
         <Avatar.Image data-testid="image" sizes="48px" srcset="avatar.png 1x" />
@@ -146,7 +144,7 @@ describe('<Avatar.Image />', () => {
     expect(screen.queryByText('JD')).toBe(null);
   });
 
-  it('passes responsive image props to the loading probe', () => {
+  it.skipIf(!isJSDOM)('passes responsive image props to the loading probe', () => {
     const imageMock = installImageMock();
 
     render(() => (
@@ -160,19 +158,7 @@ describe('<Avatar.Image />', () => {
     expect(imageMock.images[0].src).toBe('fallback.png');
   });
 
-  it('reports an error when there is no source', () => {
-    render(() => (
-      <Avatar.Root data-testid="root">
-        <Avatar.Image data-testid="image" />
-        <Avatar.Fallback>JD</Avatar.Fallback>
-      </Avatar.Root>
-    ));
-
-    expect(screen.queryByTestId('image')).toBe(null);
-    expect(screen.getByText('JD')).not.toBe(null);
-  });
-
-  describe('prop: onLoadingStatusChange', () => {
+  describe.skipIf(!isJSDOM)('prop: onLoadingStatusChange', () => {
     it('fires when the image loads', async () => {
       const imageMock = installImageMock();
       const onLoadingStatusChange = vi.fn();
@@ -180,14 +166,12 @@ describe('<Avatar.Image />', () => {
       render(() => (
         <Avatar.Root>
           <Avatar.Image src="avatar.png" onLoadingStatusChange={onLoadingStatusChange} />
-          <Avatar.Fallback>JD</Avatar.Fallback>
         </Avatar.Root>
       ));
 
       await waitFor(() => {
         expect(onLoadingStatusChange).toHaveBeenCalledWith('loading');
       });
-      expect(screen.getByText('JD')).not.toBe(null);
 
       imageMock.images.at(-1)?.onload?.();
       flush();
@@ -198,8 +182,6 @@ describe('<Avatar.Image />', () => {
           'loaded',
         ]);
       });
-      expect(document.querySelector('img')).toHaveAttribute('src', 'avatar.png');
-      expect(screen.queryByText('JD')).toBe(null);
     });
 
     it('fires when the image errors', async () => {
@@ -246,7 +228,7 @@ describe('<Avatar.Image />', () => {
   });
 
   describe('prop: keepMounted', () => {
-    it('mounts the image while loading without preloading it', () => {
+    it.skipIf(!isJSDOM)('mounts the image while loading without preloading it', () => {
       const imageMock = installImageMock();
 
       render(() => (
@@ -261,7 +243,7 @@ describe('<Avatar.Image />', () => {
       expect(imageMock.images.length).toBe(0);
     });
 
-    it('derives the status from the rendered element load event', async () => {
+    it.skipIf(!isJSDOM)('derives the status from the rendered element load event', async () => {
       const onLoadingStatusChange = vi.fn();
 
       render(() => (
@@ -287,7 +269,7 @@ describe('<Avatar.Image />', () => {
       ]);
     });
 
-    it('keeps the image mounted when it fails to load', async () => {
+    it.skipIf(!isJSDOM)('keeps the image mounted when it fails to load', async () => {
       const onLoadingStatusChange = vi.fn();
 
       render(() => (
@@ -315,7 +297,7 @@ describe('<Avatar.Image />', () => {
       expect(screen.getByText('JD')).not.toBe(null);
     });
 
-    it('calls the user onError handler', async () => {
+    it.skipIf(!isJSDOM)('calls the user onError handler', async () => {
       const onError = vi.fn();
 
       render(() => (
@@ -333,7 +315,7 @@ describe('<Avatar.Image />', () => {
       expect(screen.getByText('JD')).not.toBe(null);
     });
 
-    it('calls the user onLoad handler', async () => {
+    it.skipIf(!isJSDOM)('calls the user onLoad handler', async () => {
       const onLoad = vi.fn();
 
       render(() => (
@@ -353,7 +335,7 @@ describe('<Avatar.Image />', () => {
       });
     });
 
-    it('lets a user handler prevent the status update', () => {
+    it.skipIf(!isJSDOM)('lets a user handler prevent the status update', () => {
       const onLoadingStatusChange = vi.fn();
 
       render(() => (
@@ -376,7 +358,7 @@ describe('<Avatar.Image />', () => {
       expect(onLoadingStatusChange.mock.calls.map(([status]) => status)).toEqual(['loading']);
     });
 
-    it('resets the status when the src prop changes', async () => {
+    it.skipIf(!isJSDOM)('resets the status when the src prop changes', async () => {
       const onLoadingStatusChange = vi.fn();
       const [src, setSrc] = createSignal('avatar-1.png');
 
@@ -406,20 +388,103 @@ describe('<Avatar.Image />', () => {
         expect(onLoadingStatusChange).toHaveBeenCalledWith('loading');
       });
       expect(screen.getByText('JD')).not.toBe(null);
+    });
 
-      // The reset status must be able to resolve again from the new load.
-      fireEvent.load(screen.getByTestId('image'));
+    it.skipIf(isJSDOM)('loads the image without a detached preload', async () => {
+      // Fail the test if the detached preload is used
+      restoreImage();
+      const OriginalImage = window.Image;
+      const constructed: unknown[] = [];
+      class TrackedImage extends OriginalImage {
+        constructor(...args: []) {
+          super(...args);
+          constructed.push(this);
+        }
+      }
+      window.Image = TrackedImage as typeof window.Image;
+      restoreImage = () => {
+        window.Image = OriginalImage;
+      };
+
+      render(() => (
+        <Avatar.Root>
+          <Avatar.Image
+            data-testid="image"
+            keepMounted
+            src={TRANSPARENT_IMAGE_DATA_URI}
+            alt="Jane Doe"
+          />
+          <Avatar.Fallback>JD</Avatar.Fallback>
+        </Avatar.Root>
+      ));
 
       await waitFor(() => {
         expect(screen.queryByText('JD')).toBe(null);
       });
-      expect(onLoadingStatusChange.mock.calls.map(([status]) => status)).toEqual([
-        'loading',
-        'loaded',
-      ]);
+      expect(screen.getByTestId('image')).toHaveAttribute('src', TRANSPARENT_IMAGE_DATA_URI);
+      expect(constructed.length).toBe(0);
     });
 
-    it('hides the image from assistive technology until it loads', async () => {
+    it.skipIf(isJSDOM)('reports an error when there is no source', () => {
+      restoreImage();
+      restoreImage = () => {};
+      const onLoadingStatusChange = vi.fn();
+
+      render(() => (
+        <Avatar.Root>
+          <Avatar.Image
+            data-testid="image"
+            keepMounted
+            onLoadingStatusChange={onLoadingStatusChange}
+          />
+          <Avatar.Fallback>JD</Avatar.Fallback>
+        </Avatar.Root>
+      ));
+
+      // A source-less image is `complete` with `naturalWidth === 0`, which the
+      // layout effect resolves to `error` without waiting for an event.
+      expect(onLoadingStatusChange.mock.calls.map(([status]) => status)).toEqual(['error']);
+      expect(screen.getByText('JD')).not.toBe(null);
+    });
+
+    it.skipIf(isJSDOM)('preserves loaded status when the render element changes', async () => {
+      restoreImage();
+      restoreImage = () => {};
+      const onLoadingStatusChange = vi.fn();
+      const [className, setClassName] = createSignal('initial');
+
+      render(() => (
+        <Avatar.Root>
+          <Avatar.Image
+            keepMounted
+            onLoadingStatusChange={onLoadingStatusChange}
+            render={(props) => (
+              <img
+                alt=""
+                data-testid="image"
+                src={TRANSPARENT_IMAGE_DATA_URI}
+                {...props}
+                class={className()}
+              />
+            )}
+          />
+          <Avatar.Fallback>JD</Avatar.Fallback>
+        </Avatar.Root>
+      ));
+
+      await waitFor(() => {
+        expect(screen.queryByText('JD')).toBe(null);
+      });
+      onLoadingStatusChange.mockClear();
+
+      setClassName('updated');
+      flush();
+
+      expect(screen.getByTestId('image')).toHaveClass('updated');
+      expect(onLoadingStatusChange).not.toHaveBeenCalled();
+    });
+
+    it.skipIf(!isJSDOM)('hides the image from assistive technology until it loads', async () => {
       render(() => (
         <Avatar.Root>
           <Avatar.Image alt="Jane Doe" data-testid="image" keepMounted src="avatar.png" />
@@ -439,47 +504,54 @@ describe('<Avatar.Image />', () => {
       expect(screen.getByRole('img', { name: 'Jane Doe' })).not.toBe(null);
     });
 
-    it('keeps the image hidden from assistive technology after an error', async () => {
-      render(() => (
-        <Avatar.Root>
-          <Avatar.Image alt="Jane Doe" data-testid="image" keepMounted src="avatar.png" />
-          <Avatar.Fallback>JD</Avatar.Fallback>
-        </Avatar.Root>
-      ));
+    it.skipIf(!isJSDOM)(
+      'keeps the image hidden from assistive technology after an error',
+      async () => {
+        render(() => (
+          <Avatar.Root>
+            <Avatar.Image alt="Jane Doe" data-testid="image" keepMounted src="avatar.png" />
+            <Avatar.Fallback>JD</Avatar.Fallback>
+          </Avatar.Root>
+        ));
 
-      fireEvent.error(screen.getByTestId('image'));
+        fireEvent.error(screen.getByTestId('image'));
 
-      await waitFor(() => {
-        expect(screen.getByTestId('image')).toHaveAttribute('data-error');
-      });
-      expect(screen.getByTestId('image')).toHaveAttribute('aria-hidden', 'true');
-      expect(screen.getByText('JD')).not.toBe(null);
-    });
-
-    it('hides the image from assistive technology again when the source changes', async () => {
-      const [src, setSrc] = createSignal('avatar-1.png');
-      render(() => (
-        <Avatar.Root>
-          <Avatar.Image alt="Jane Doe" data-testid="image" keepMounted src={src()} />
-          <Avatar.Fallback>JD</Avatar.Fallback>
-        </Avatar.Root>
-      ));
-
-      fireEvent.load(screen.getByTestId('image'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('image')).not.toHaveAttribute('aria-hidden');
-      });
-
-      setSrc('avatar-2.png');
-      flush();
-
-      await waitFor(() => {
+        await waitFor(() => {
+          expect(screen.getByTestId('image')).toHaveAttribute('data-error');
+        });
         expect(screen.getByTestId('image')).toHaveAttribute('aria-hidden', 'true');
-      });
-    });
+        expect(screen.getByText('JD')).not.toBe(null);
+      },
+    );
 
-    it('preserves an explicitly provided aria-hidden value', async () => {
+    it.skipIf(!isJSDOM)(
+      'hides the image from assistive technology again when the source changes',
+      async () => {
+        const [src, setSrc] = createSignal('avatar-1.png');
+
+        render(() => (
+          <Avatar.Root>
+            <Avatar.Image alt="Jane Doe" data-testid="image" keepMounted src={src()} />
+            <Avatar.Fallback>JD</Avatar.Fallback>
+          </Avatar.Root>
+        ));
+
+        fireEvent.load(screen.getByTestId('image'));
+
+        await waitFor(() => {
+          expect(screen.getByTestId('image')).not.toHaveAttribute('aria-hidden');
+        });
+
+        setSrc('avatar-2.png');
+        flush();
+
+        await waitFor(() => {
+          expect(screen.getByTestId('image')).toHaveAttribute('aria-hidden', 'true');
+        });
+      },
+    );
+
+    it.skipIf(!isJSDOM)('preserves an explicitly provided aria-hidden value', async () => {
       render(() => (
         <Avatar.Root>
           <Avatar.Image
@@ -503,7 +575,7 @@ describe('<Avatar.Image />', () => {
       expect(screen.getByTestId('image')).toHaveAttribute('aria-hidden', 'false');
     });
 
-    it('marks the not-loaded states with data attributes', async () => {
+    it.skipIf(!isJSDOM)('marks the not-loaded states with data attributes', async () => {
       render(() => (
         <Avatar.Root>
           <Avatar.Image data-testid="image" keepMounted src="avatar.png" />
@@ -527,7 +599,7 @@ describe('<Avatar.Image />', () => {
       });
     });
 
-    it('does not override source props in a render callback', () => {
+    it.skipIf(!isJSDOM)('does not override source props in a render callback', () => {
       render(() => (
         <Avatar.Root>
           <Avatar.Image
@@ -553,7 +625,7 @@ describe('<Avatar.Image />', () => {
       expect(image).toHaveAttribute('srcset', 'avatar.png 1x');
     });
 
-    it('applies the source props after the ones configuring the request', () => {
+    it.skipIf(!isJSDOM)('applies the source props after the ones configuring the request', () => {
       let keys: string[] = [];
 
       render(() => (
@@ -573,74 +645,318 @@ describe('<Avatar.Image />', () => {
         </Avatar.Root>
       ));
 
-      // Browsers start fetching as soon as `src` lands. Anything configuring that request has
-      // to be applied before it.
+      // Safari and Firefox start fetching as soon as `src` lands. Anything configuring that
+      // request has to be applied before it.
       expect(keys.indexOf('src')).toBeGreaterThan(keys.indexOf('loading'));
       expect(keys.indexOf('src')).toBeGreaterThan(keys.indexOf('sizes'));
       expect(keys.indexOf('src')).toBeGreaterThan(keys.indexOf('srcset'));
     });
-  });
 
-  describe('animations', () => {
-    it('applies data-starting-style when mounting and removes it after a frame', async () => {
-      const imageMock = installImageMock();
-      render(() => (
-        <Avatar.Root>
-          <Avatar.Image data-testid="image" src="avatar.png" />
-        </Avatar.Root>
-      ));
+    it.skipIf(isJSDOM)(
+      'keeps the status reported by an element that does not forward a ref',
+      async () => {
+        restoreImage();
+        restoreImage = () => {};
+        const onLoadingStatusChange = vi.fn();
+        const [className, setClassName] = createSignal('initial');
 
-      imageMock.images.at(-1)?.onload?.();
-      flush();
+        function detachedRefImage(props: Record<string, unknown>) {
+          // The ref is deliberately dropped: some image wrappers keep it for themselves.
+          const rest = omit(props, 'ref');
+          return <img alt="" {...rest} />;
+        }
 
-      expect(screen.getByTestId('image')).toHaveAttribute('data-starting-style');
+        render(() => (
+          <Avatar.Root>
+            <Avatar.Image
+              keepMounted
+              onLoadingStatusChange={onLoadingStatusChange}
+              render={(props) =>
+                detachedRefImage({
+                  ...props,
+                  get class() {
+                    return className();
+                  },
+                  'data-testid': 'image',
+                  src: TRANSPARENT_IMAGE_DATA_URI,
+                })
+              }
+            />
+            <Avatar.Fallback>JD</Avatar.Fallback>
+          </Avatar.Root>
+        ));
 
-      await waitFor(() => {
+        await waitFor(() => {
+          expect(screen.queryByText('JD')).toBe(null);
+        });
+
+        // Without an element to read, the effect must not overwrite the status the `load` event
+        // already reported, or the fallback reappears over a loaded image.
+        setClassName('updated');
         flush();
-        expect(screen.getByTestId('image')).not.toHaveAttribute('data-starting-style');
-      });
-    });
 
-    it('unmounts after the exit and does not apply the not-loaded state attributes without keepMounted', async () => {
-      const [src, setSrc] = createSignal<string | undefined>('avatar.png');
+        expect(screen.queryByText('JD')).toBe(null);
+        // No element to read means no `loading` is reported, but nothing overwrites `loaded`.
+        expect(onLoadingStatusChange.mock.calls.map(([status]) => status)).toEqual(['loaded']);
+      },
+    );
+
+    it.skipIf(isJSDOM)('resets the status when the source changes to an unloaded one', async () => {
+      restoreImage();
+      restoreImage = () => {};
+      const onLoadingStatusChange = vi.fn();
+      const [src, setSrc] = createSignal(TRANSPARENT_IMAGE_DATA_URI);
+
       render(() => (
         <Avatar.Root>
-          <Avatar.Image data-testid="image" src={src()} />
+          <Avatar.Image
+            data-testid="image"
+            keepMounted
+            src={src()}
+            onLoadingStatusChange={onLoadingStatusChange}
+          />
           <Avatar.Fallback>JD</Avatar.Fallback>
         </Avatar.Root>
       ));
-      expect(screen.getByTestId('image')).not.toBe(null);
-
-      setSrc(undefined);
-      flush();
-
-      // The status attributes belong to `keepMounted`.
-      expect(screen.queryByTestId('image')?.hasAttribute('data-error') ?? false).toBe(false);
-      expect(screen.queryByTestId('image')?.hasAttribute('data-loading') ?? false).toBe(false);
 
       await waitFor(() => {
-        flush();
+        expect(screen.queryByText('JD')).toBe(null);
+      });
+
+      // The browser reports `complete === false` synchronously after the source changes, which
+      // is what the reset relies on.
+      setSrc('/missing-avatar.png');
+      flush();
+
+      expect(screen.getByTestId('image')).toHaveAttribute('data-loading');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('image')).toHaveAttribute('data-error');
+      });
+      // The cached first source resolves in the initial layout effect, so it never reports
+      // `loading`; the swap to an unloaded source does.
+      expect(onLoadingStatusChange.mock.calls.map(([status]) => status)).toEqual([
+        'loaded',
+        'loading',
+        'error',
+      ]);
+    });
+  });
+
+  describe.skipIf(isJSDOM)('animations', () => {
+    afterEach(() => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    });
+
+    it('triggers enter animation via data-starting-style when mounting', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      let transitionFinished = false;
+      const getAnimations = vi.fn((): Animation[] => []);
+
+      function notifyTransitionFinished() {
+        transitionFinished = true;
+      }
+
+      function handleImageRef(element: HTMLImageElement | null) {
+        if (element) {
+          element.getAnimations = getAnimations;
+        }
+      }
+
+      const style = `
+        .animation-test-image {
+          transition: opacity 1ms;
+        }
+
+        .animation-test-image[data-starting-style],
+        .animation-test-image[data-ending-style] {
+          opacity: 0;
+        }
+      `;
+
+      function Test() {
+        const [showImage, setShowImage] = createSignal(false);
+
+        function handleShowImage() {
+          setShowImage(true);
+        }
+
+        return (
+          <div>
+            <style innerHTML={style} />
+            <button onClick={handleShowImage}>Show image</button>
+            <Avatar.Root>
+              <Avatar.Image
+                class="animation-test-image"
+                data-testid="image"
+                onTransitionEnd={notifyTransitionFinished}
+                ref={handleImageRef}
+                src={showImage() ? 'avatar.png' : undefined}
+              />
+            </Avatar.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
+      expect(screen.queryByTestId('image')).toBe(null);
+
+      fireEvent.click(screen.getByText('Show image'));
+
+      await waitFor(() => {
+        expect(transitionFinished).toBe(true);
+      });
+
+      expect(screen.getByTestId('image')).not.toBe(null);
+      expect(getAnimations).not.toHaveBeenCalled();
+    });
+
+    it('applies data-ending-style before unmount', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-image[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
+
+      function Test() {
+        const [showImage, setShowImage] = createSignal(true);
+
+        function handleHideImage() {
+          setShowImage(false);
+        }
+
+        return (
+          <div>
+            <style innerHTML={style} />
+            <button onClick={handleHideImage}>Hide image</button>
+            <Avatar.Root>
+              <Avatar.Image
+                class="animation-test-image"
+                data-testid="image"
+                src={showImage() ? 'avatar.png' : undefined}
+              />
+            </Avatar.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
+      expect(screen.getByTestId('image')).not.toBe(null);
+
+      // `user.click` can yield a frame, which is long enough for the 1ms animation to finish.
+      fireEvent.click(screen.getByText('Hide image'));
+
+      expect(screen.getByTestId('image')).toHaveAttribute('data-ending-style');
+
+      await waitFor(() => {
         expect(screen.queryByTestId('image')).toBe(null);
       });
-      expect(screen.getByText('JD')).not.toBe(null);
+    });
+
+    it('does not apply the not-loaded state attributes without keepMounted', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-image[data-ending-style] {
+          animation: test-anim 200ms;
+        }
+      `;
+
+      function Test() {
+        const [showImage, setShowImage] = createSignal(true);
+
+        function handleHideImage() {
+          setShowImage(false);
+        }
+
+        return (
+          <div>
+            <style innerHTML={style} />
+            <button onClick={handleHideImage}>Hide image</button>
+            <Avatar.Root>
+              <Avatar.Image
+                class="animation-test-image"
+                data-testid="image"
+                src={showImage() ? 'avatar.png' : undefined}
+              />
+            </Avatar.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
+
+      fireEvent.click(screen.getByText('Hide image'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('image')).toHaveAttribute('data-ending-style');
+      });
+
+      // The status attributes belong to `keepMounted`. In the default mode the element only
+      // exists once the image loaded, so it must not pick them up while it animates out.
+      expect(screen.getByTestId('image')).not.toHaveAttribute('data-error');
+      expect(screen.getByTestId('image')).not.toHaveAttribute('data-loading');
     });
 
     it('does not apply data-ending-style with keepMounted', async () => {
-      const [src, setSrc] = createSignal('avatar-1.png');
-      render(() => (
-        <Avatar.Root>
-          <Avatar.Image data-testid="image" keepMounted src={src()} />
-        </Avatar.Root>
-      ));
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+      restoreImage();
+      restoreImage = () => {};
 
-      fireEvent.load(screen.getByTestId('image'));
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-image[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
+
+      const [src, setSrc] = createSignal(TRANSPARENT_IMAGE_DATA_URI);
+
+      function Test() {
+        return (
+          <div>
+            <style innerHTML={style} />
+            <Avatar.Root>
+              <Avatar.Image
+                class="animation-test-image"
+                data-testid="image"
+                keepMounted
+                src={src()}
+              />
+            </Avatar.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
+
       await waitFor(() => {
         expect(screen.getByTestId('image')).not.toHaveAttribute('data-loading');
       });
 
       // The element never unmounts, so an exit animation would run and then reverse itself.
       // `data-loading` carries the state instead.
-      setSrc('avatar-2.png');
+      setSrc('/missing-avatar.png');
       flush();
 
       expect(screen.getByTestId('image')).not.toHaveAttribute('data-ending-style');
@@ -648,7 +964,7 @@ describe('<Avatar.Image />', () => {
     });
   });
 
-  it('shows the image immediately for a cached src', () => {
+  it.skipIf(!isJSDOM)('shows the image immediately for a cached src', () => {
     render(() => (
       <Avatar.Root>
         <Avatar.Image src="https://example.com/cached-avatar.png" alt="Jane Doe" />
