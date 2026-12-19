@@ -3,8 +3,6 @@
 // - `describeConformance` and `positionerConformanceTests` (React conformance suites). The ref is
 //   checked directly instead.
 // - "enables lazy flipping for a filter menu": the filter parts are not ported.
-// - "uses the dropdown default for a context menu / menubar menu", `layout viewport` and
-//   `Menubar parent`: ContextMenu and Menubar are not ported.
 // - `prop: anchor`, `prop: keepMounted` and `Menubar parent` are browser-only upstream
 //   (`skipIf(isJSDOM)`).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,13 +11,15 @@ import { createEffect, Errored } from 'solid-js';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { REASONS } from '../../internals/reasons';
-import { POPUP_COLLISION_AVOIDANCE } from '../../internals/constants';
+import { DROPDOWN_COLLISION_AVOIDANCE, POPUP_COLLISION_AVOIDANCE } from '../../internals/constants';
 import { Popover } from '../../popover';
 import { usePopoverRootContext } from '../../popover/root/PopoverRootContext';
 import { useMenuRootContext } from '../root/MenuRootContext';
 import { getMenuTreeEvents } from '../utils/menuTreeEvents';
 import type { MenuNodeOpenChangeDetails } from '../utils/menuTreeEvents';
 import { Menu } from '..';
+import { ContextMenu } from '../../context-menu';
+import { Menubar } from '../../menubar';
 
 const useAnchorPositioningSpy = vi.hoisted(() => vi.fn());
 
@@ -117,6 +117,42 @@ describe('<Menu.Positioner />', () => {
       return calls[calls.length - 1]?.[0];
     }
 
+    it('uses the dropdown default for a context menu', () => {
+      render(() => (
+        <ContextMenu.Root>
+          <ContextMenu.Trigger>Area</ContextMenu.Trigger>
+          <ContextMenu.Portal keepMounted>
+            <ContextMenu.Positioner data-testid="positioner">
+              <ContextMenu.Popup />
+            </ContextMenu.Positioner>
+          </ContextMenu.Portal>
+        </ContextMenu.Root>
+      ));
+
+      expect(lastCallFor(screen.getByTestId('positioner'))?.collisionAvoidance).toEqual(
+        DROPDOWN_COLLISION_AVOIDANCE,
+      );
+    });
+
+    it('uses the dropdown default for a menubar menu', () => {
+      render(() => (
+        <Menubar>
+          <Menu.Root open>
+            <Menu.Trigger>File</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner data-testid="positioner">
+                <Menu.Popup />
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </Menubar>
+      ));
+
+      expect(lastCallFor(screen.getByTestId('positioner'))?.collisionAvoidance).toEqual(
+        DROPDOWN_COLLISION_AVOIDANCE,
+      );
+    });
+
     it('uses the popup default for a submenu', () => {
       render(() => <SubmenuApp />);
 
@@ -182,6 +218,78 @@ describe('<Menu.Positioner />', () => {
       expect(onSubmenuOpenChange.mock.lastCall?.[0]).toBe(false);
     });
     expect(onSubmenuOpenChange.mock.lastCall?.[1].reason).toBe('sibling-open');
+  });
+
+  describe('layout viewport', () => {
+    it('uses the layout viewport for a root context menu', () => {
+      render(() => (
+        <ContextMenu.Root open>
+          <ContextMenu.Portal>
+            <ContextMenu.Positioner>
+              <ContextMenu.Popup>Popup</ContextMenu.Popup>
+            </ContextMenu.Positioner>
+          </ContextMenu.Portal>
+        </ContextMenu.Root>
+      ));
+
+      expect(useAnchorPositioningSpy.mock.lastCall?.[0].shift).toEqual({
+        crossAxis: true,
+        rootBoundary: 'layoutViewport',
+      });
+    });
+
+    it('disables cross-axis shifting when side collision avoidance is flip', () => {
+      render(() => (
+        <ContextMenu.Root open>
+          <ContextMenu.Portal>
+            <ContextMenu.Positioner collisionAvoidance={{ side: 'flip' }}>
+              <ContextMenu.Popup>Popup</ContextMenu.Popup>
+            </ContextMenu.Positioner>
+          </ContextMenu.Portal>
+        </ContextMenu.Root>
+      ));
+
+      expect(useAnchorPositioningSpy.mock.lastCall?.[0].shift).toEqual({
+        crossAxis: false,
+        rootBoundary: 'layoutViewport',
+      });
+    });
+
+    it('preserves explicit context-menu placement and offsets', () => {
+      render(() => (
+        <ContextMenu.Root open>
+          <ContextMenu.Portal>
+            <ContextMenu.Positioner side="right" align="center" sideOffset={11} alignOffset={13}>
+              <ContextMenu.Popup>Popup</ContextMenu.Popup>
+            </ContextMenu.Positioner>
+          </ContextMenu.Portal>
+        </ContextMenu.Root>
+      ));
+
+      expect(useAnchorPositioningSpy.mock.lastCall?.[0]).toMatchObject({
+        side: 'right',
+        align: 'center',
+        sideOffset: 11,
+        alignOffset: 13,
+      });
+    });
+
+    it('uses the visual viewport for a context menu submenu', () => {
+      render(() => (
+        <ContextMenu.Root open>
+          <ContextMenu.SubmenuRoot defaultOpen>
+            <ContextMenu.Portal>
+              <ContextMenu.Positioner>
+                <ContextMenu.Popup>Popup</ContextMenu.Popup>
+              </ContextMenu.Positioner>
+            </ContextMenu.Portal>
+          </ContextMenu.SubmenuRoot>
+        </ContextMenu.Root>
+      ));
+
+      expect(useAnchorPositioningSpy).toHaveBeenCalled();
+      expect(useAnchorPositioningSpy.mock.lastCall?.[0].shift).toBe(undefined);
+    });
   });
 
   describe('nodeOpenChange across popup families', () => {

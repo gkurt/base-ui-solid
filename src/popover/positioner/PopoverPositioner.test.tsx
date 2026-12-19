@@ -493,12 +493,7 @@ describe('<Popover.Positioner />', () => {
   });
 
   // Upstream: `skipIf(isJSDOM)`; it only needs a stubbed ResizeObserver.
-  // SKIP(shared bug): `useAnchorPositioning`'s keepMounted `autoUpdate` effect
-  // (src/internals/useAnchorPositioning.ts, ~line 590) reads `elements.reference` /
-  // `elements.floating`, which `useBaseUIFloating` (utils/popups/positioning/useFloating.ts) returns
-  // untracked. The effect first runs before the positioner element exists and never re-runs, so a
-  // keepMounted popup never gets `autoUpdate` (no ResizeObserver, no scroll/resize tracking).
-  it.skip('observes a custom anchor for keepMounted auto-updates', async () => {
+  it('observes a custom anchor for keepMounted auto-updates', async () => {
     const observedElements: Element[] = [];
 
     class TestResizeObserver {
