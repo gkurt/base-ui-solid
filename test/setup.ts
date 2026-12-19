@@ -3,12 +3,12 @@
 // Solid: `@mui/internal-test-utils/setupVitest` (React testing-library setup and console checks) is
 // replaced by `@solidjs/testing-library`'s `cleanup`. Upstream's second reset of the source module
 // copies (compiler tests with workspace aliases disabled) has no counterpart here.
-import './addVitestMatchers';
-import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@solidjs/testing-library';
-import { afterEach } from 'vitest';
-import { reset as resetBuiltError } from '../src/base-utils/error';
-import { resetAnimationFrameScheduler as resetBuiltScheduler } from '../src/base-utils/useAnimationFrame';
+import "./addVitestMatchers";
+import "@testing-library/jest-dom/vitest";
+import { cleanup } from "@solidjs/testing-library";
+import { afterEach } from "vitest";
+import { reset as resetBuiltError } from "../src/base-utils/error";
+import { resetAnimationFrameScheduler as resetBuiltScheduler } from "../src/base-utils/useAnimationFrame";
 
 afterEach(cleanup);
 
@@ -27,7 +27,10 @@ globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
 // Solid: upstream's replacement always returns 0, so `cancelAnimationFrame` cancels nothing. Its
 // `render` is async, which lets mount-time frames (e.g. `FloatingFocusManager`'s initial focus) run
 // before a test acts; ours is synchronous, so a stale frame must be cancellable as in a browser.
-if (typeof window !== 'undefined' && window?.navigator?.userAgent?.includes('jsdom')) {
+if (
+  typeof window !== "undefined" &&
+  window?.navigator?.userAgent?.includes("jsdom")
+) {
   globalThis.requestAnimationFrame = (cb) =>
     setTimeout(() => cb(0), 0) as unknown as number;
   globalThis.cancelAnimationFrame = (id) => clearTimeout(id);

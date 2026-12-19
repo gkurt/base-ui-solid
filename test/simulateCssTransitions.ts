@@ -52,23 +52,25 @@ export function simulateCssTransitions(options: SimulatedTransitionOptions) {
         getTiming: () => ({ duration, iterations: 1 }),
       },
       pending: false,
-      playState: 'running' as AnimationPlayState,
+      playState: "running" as AnimationPlayState,
       finished,
       finish() {
-        if (animation.playState !== 'running') {
+        if (animation.playState !== "running") {
           return;
         }
-        animation.playState = 'finished';
+        animation.playState = "finished";
         remove(animation as unknown as SimulatedAnimation);
         resolveFinished(animation as unknown as Animation);
       },
       cancel() {
-        if (animation.playState !== 'running') {
+        if (animation.playState !== "running") {
           return;
         }
-        animation.playState = 'idle';
+        animation.playState = "idle";
         remove(animation as unknown as SimulatedAnimation);
-        rejectFinished(new DOMException('The animation was aborted', 'AbortError'));
+        rejectFinished(
+          new DOMException("The animation was aborted", "AbortError"),
+        );
       },
     };
     return animation as unknown as SimulatedAnimation;
@@ -95,13 +97,20 @@ export function simulateCssTransitions(options: SimulatedTransitionOptions) {
   }
 
   const observer = new MutationObserver(computeStyles);
-  observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+  });
 
   const originalElementGetAnimations = Object.getOwnPropertyDescriptor(
     Element.prototype,
-    'getAnimations',
+    "getAnimations",
   );
-  const originalDocumentGetAnimations = Object.getOwnPropertyDescriptor(document, 'getAnimations');
+  const originalDocumentGetAnimations = Object.getOwnPropertyDescriptor(
+    document,
+    "getAnimations",
+  );
 
   Element.prototype.getAnimations = function getAnimations(this: Element) {
     computeStyles();
@@ -117,14 +126,22 @@ export function simulateCssTransitions(options: SimulatedTransitionOptions) {
     observer.disconnect();
     running.forEach((animation) => animation.cancel());
     if (originalElementGetAnimations) {
-      Object.defineProperty(Element.prototype, 'getAnimations', originalElementGetAnimations);
+      Object.defineProperty(
+        Element.prototype,
+        "getAnimations",
+        originalElementGetAnimations,
+      );
     } else {
-      Reflect.deleteProperty(Element.prototype, 'getAnimations');
+      Reflect.deleteProperty(Element.prototype, "getAnimations");
     }
     if (originalDocumentGetAnimations) {
-      Object.defineProperty(document, 'getAnimations', originalDocumentGetAnimations);
+      Object.defineProperty(
+        document,
+        "getAnimations",
+        originalDocumentGetAnimations,
+      );
     } else {
-      Reflect.deleteProperty(document, 'getAnimations');
+      Reflect.deleteProperty(document, "getAnimations");
     }
   };
 }

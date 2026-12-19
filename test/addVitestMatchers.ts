@@ -1,9 +1,12 @@
 // Port of packages/react/test/addVitestMatchers.ts (verbatim)
-import { expect } from 'vitest';
+import { expect } from "vitest";
 
-declare module 'vitest' {
+declare module "vitest" {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Match Vitest's type parameters for declaration merging.
-  interface Matchers<R extends void | Promise<void> = void | Promise<void>, T = unknown> {
+  interface Matchers<
+    R extends void | Promise<void> = void | Promise<void>,
+    T = unknown,
+  > {
     toEqualDateTime(expected: any): R;
   }
 
@@ -13,11 +16,11 @@ declare module 'vitest' {
 }
 
 function cleanDate(value: any): Date {
-  if (typeof value?.toJSDate === 'function') {
+  if (typeof value?.toJSDate === "function") {
     return value.toJSDate();
   }
 
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return new Date(value);
   }
 
