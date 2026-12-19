@@ -7,8 +7,7 @@
 // `className` is `class`, a React element in `render` becomes a render function, and
 // `useRefWithInit(() => new Menu.Handle())` is a plain `Menu.createHandle()`. Exit animations run
 // against a stubbed `getAnimations` (jsdom has no Web Animations).
-// Skipped (`it.skip`, reasons at each case): "releases a popup id override when the prop is
-// removed" (shared `Menu.Popup` id bug) and "re-filters an item whose rendered text changes while it
+// Skipped (`it.skip`, reason at the case): "re-filters an item whose rendered text changes while it
 // is hidden" (documented Solid deviation in `useFilterDropdownItem.ts`).
 // Mainline tests assert the non-WebKit path.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -708,10 +707,7 @@ describe('<Menu.FilterProvider><Menu.Root/></Menu.FilterProvider>', () => {
       expect(screen.getByRole('menu')).toHaveAttribute('aria-labelledby', 'custom-trigger');
     });
 
-    // Skipped: a shared-layer bug, not a filter one. The trigger's `aria-controls` reads the popup
-    // element's `id` through the store (`popupIdSelector`), which an id change alone does not
-    // notify, so it keeps the removed override; a plain `Menu.Popup` fails the same way.
-    it.skip('releases a popup id override when the prop is removed', async () => {
+    it('releases a popup id override when the prop is removed', async () => {
       function Test() {
         const [customId, setCustomId] = signal(true);
         return (

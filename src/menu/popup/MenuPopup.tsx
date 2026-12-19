@@ -82,6 +82,17 @@ export function MenuPopupPlain(componentProps: MenuPopupPlainProps): JSX.Element
     setRenderedPopupId,
   );
 
+  // Solid: the trigger reads `aria-controls` off the stored popup element, which an id change alone
+  // leaves in place (upstream re-renders the trigger with the tree), so subscribers are told to read
+  // it again, as `MenuList` does. Mounting publishes the element itself.
+  const renderedIdRef = { current: untrack(id) };
+  createEffect(id, (nextId) => {
+    if (renderedIdRef.current !== nextId) {
+      renderedIdRef.current = nextId;
+      store.notifyAll();
+    }
+  });
+
   const ariaLabelledBy = () =>
     resolvePopupLabel(componentProps as Parameters<typeof resolvePopupLabel>[0], activeTriggerElement(), activeTriggerId());
 
