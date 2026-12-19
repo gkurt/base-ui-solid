@@ -3,27 +3,29 @@
 // header for the Solid deviations).
 //
 // Solid: `setProps` becomes signals, `act(fn)` becomes `fn(); flush()`, `{cond && <X />}` becomes
-// `<Show>`. Payload render functions read `state.payload` where it renders. The `nested menus`
-// cases are `skipIf(isJSDOM)` upstream only for real focus timing; they run here.
+// `<Show>`. Payload render functions read `state.payload` where it renders. The popup `render`
+// functions that upstream re-runs on every render record `state.instant` from a render effect
+// instead (a Solid render function runs once).
 //
-// Dropped:
-// - The `multiple detached triggers` hover cases with real CSS transitions (`trigger-change`
-//   instant while ending): browser-only (`skipIf(isJSDOM)`, need `getAnimations()` and layout).
-// - The `StoreInspector` part of `controlled open and triggerId fed from the change details`:
-//   `StoreInspector` is a React dev tool that is not ported. The open/close flow is kept.
-// - `selects nested items with click, drag, release`: relies on real pointer timing between the
-//   press and the release over a submenu item (`ignoreActWarnings` + `wait(200)` in a browser).
+// Title deviation: `controlled open and triggerId fed from the change details, while
+// StoreInspector serializes the store` keeps upstream's title, but does not render
+// `<StoreInspector handle={handle} />`: `StoreInspector` is a React dev tool that is not ported.
+// The open/close flow it wraps is kept unchanged.
+//
+// Dropped: none.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createSignal, For, Show, untrack } from 'solid-js';
+import { createRenderEffect, createSignal, For, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
 import { Popover } from '../../popover';
 import { usePopoverRootContext } from '../../popover/root/PopoverRootContext';
 import { useMenuRootContext } from './MenuRootContext';
 import type { MenuStore } from '../store/MenuStore';
 import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
+import { wait } from '../../../test/wait';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 type MenuHandle = ReturnType<typeof Menu.createHandle>;
 
@@ -46,7 +48,333 @@ describe('<MenuRoot />', () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
 
-  describe('nested menus', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: Menu.createHandle,
+    Root: Menu.Root,
+    Trigger: Menu.Trigger,
+    Portal: Menu.Portal,
+    Positioner: Menu.Positioner,
+    Popup: Menu.Popup,
+    Viewport: Menu.Viewport,
+    openInteractions: ['click'],
+    ariaExpanded: true,
+    throwOnMissingTrigger: true,
+  });
+
+  describe.skipIf(isJSDOM)('multiple detached triggers', () => {
+    type NumberPayload = { payload: number | undefined };
+
+    /**
+     * Mirrors the Popover detached-trigger hover fixture: two detached hover
+     * triggers with a real position transition on the positioner and a real exit
+     * transition on the popup, handed off from trigger 1 to trigger 2 so
+     * `instantType` is `trigger-change`.
+     */
+    async function renderHoverDetachedTriggers({
+      settleTriggerChange = true,
+    }: {
+      /**
+       * Set to `false` to return while the positioner is still animating to the
+       * new trigger, so the delayed `trigger-change` restoration is still pending.
+       */
+      settleTriggerChange?: boolean;
+    } = {}) {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const testMenu = Menu.createHandle<number>();
+      const instantsWhileEnding: (string | undefined)[] = [];
+
+      const utils = render(() => (
+        <div style={{ position: 'relative', width: '400px', height: '200px' }}>
+          <style>
+            {`
+              .positioner {
+                transition:
+                  top 120ms linear,
+                  left 120ms linear,
+                  transform 120ms linear;
+              }
+
+              .popup {
+                opacity: 1;
+                transition: opacity 250ms linear;
+              }
+
+              .popup[data-ending-style] {
+                opacity: 0;
+              }
+
+              .positioner[data-instant],
+              .popup[data-instant] {
+                transition: none;
+              }
+            `}
+          </style>
+
+          <Menu.Trigger
+            handle={testMenu}
+            payload={1}
+            openOnHover
+            delay={0}
+            style={{ position: 'absolute', top: '20px', left: '20px' }}
+          >
+            Trigger 1
+          </Menu.Trigger>
+          <Menu.Trigger
+            handle={testMenu}
+            payload={2}
+            openOnHover
+            delay={0}
+            style={{ position: 'absolute', top: '20px', left: '220px' }}
+          >
+            Trigger 2
+          </Menu.Trigger>
+
+          <Menu.Root handle={testMenu}>
+            {(state: NumberPayload) => (
+              <Menu.Portal>
+                <Menu.Positioner data-testid="positioner" class="positioner">
+                  <Menu.Popup
+                    data-testid="popup"
+                    class="popup"
+                    render={(props: any, popupState: Menu.Popup.State) => {
+                      // Upstream records on every render; a Solid render function runs once.
+                      createRenderEffect(
+                        () => [popupState.transitionStatus, popupState.instant] as const,
+                        ([transitionStatus, instant]) => {
+                          if (transitionStatus === 'ending') {
+                            instantsWhileEnding.push(instant);
+                          }
+                        },
+                      );
+                      return <div {...props} />;
+                    }}
+                  >
+                    <Menu.Item data-testid="content">{state.payload}</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            )}
+          </Menu.Root>
+        </div>
+      ));
+
+      const trigger1 = screen.getByRole('button', { name: 'Trigger 1' });
+      const trigger2 = screen.getByRole('button', { name: 'Trigger 2' });
+
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('1');
+      });
+
+      await user.hover(trigger2);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('2');
+      });
+
+      if (settleTriggerChange) {
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-instant', 'trigger-change');
+        });
+      }
+
+      // The handoff itself legitimately renders `trigger-change` while closing
+      // the previous trigger's popup. Only the close that follows matters.
+      instantsWhileEnding.length = 0;
+
+      return {
+        ...utils,
+        user,
+        trigger1,
+        trigger2,
+        instantsWhileEnding,
+        popup: screen.getByTestId('popup'),
+      };
+    }
+
+    it('does not apply the trigger-change instant to a hover close after switching triggers', async () => {
+      const { trigger2, popup, instantsWhileEnding } = await renderHoverDetachedTriggers();
+
+      await user.unhover(trigger2);
+      await waitFor(() => {
+        expect(popup).toHaveAttribute('data-ending-style');
+      });
+
+      expect(instantsWhileEnding).not.toContain('trigger-change');
+    });
+
+    it('does not restore the trigger-change instant when a controlled close commits late', async () => {
+      // A controlled consumer can accept the close but commit `open={false}`
+      // later. That commit goes straight through the prop without passing back
+      // through `setOpen`, so a `trigger-change` restored in the meantime would
+      // never be cleared and would collapse the exit transition.
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const instantsWhileEnding: (string | undefined)[] = [];
+      // Renders between the close request and its late commit. The restoration
+      // has to land in this window, or the test isn't exercising the race.
+      const instantsWhileClosePending: (string | undefined)[] = [];
+      const openedTriggerIds: (string | undefined)[] = [];
+      let closeRequested = false;
+      const switchDuration = 200;
+      const commitDelay = 400;
+
+      function Test() {
+        const [open, setOpen] = createSignal(false);
+        const [activeTrigger, setActiveTrigger] = createSignal<string | null>(null);
+
+        return (
+          <div style={{ position: 'relative', width: '400px', height: '200px' }}>
+            <style>
+              {`
+                .positioner {
+                  transition:
+                    top ${switchDuration}ms linear,
+                    left ${switchDuration}ms linear,
+                    transform ${switchDuration}ms linear;
+                }
+
+                .popup {
+                  opacity: 1;
+                  transition: opacity 250ms linear;
+                }
+
+                .popup[data-ending-style] {
+                  opacity: 0;
+                }
+
+                .positioner[data-instant],
+                .popup[data-instant] {
+                  transition: none;
+                }
+              `}
+            </style>
+
+            <Menu.Root
+              open={open()}
+              triggerId={activeTrigger()}
+              onOpenChange={(nextOpen, details) => {
+                if (nextOpen) {
+                  openedTriggerIds.push(details.trigger?.id);
+                  setActiveTrigger(details.trigger?.id ?? null);
+                  setOpen(true);
+                  return;
+                }
+
+                closeRequested = true;
+                setTimeout(() => {
+                  setOpen(false);
+                  flush();
+                }, commitDelay);
+              }}
+            >
+              <Menu.Trigger
+                id="trigger-1"
+                openOnHover
+                delay={0}
+                style={{ position: 'absolute', top: '20px', left: '20px' }}
+              >
+                Trigger 1
+              </Menu.Trigger>
+              <Menu.Trigger
+                id="trigger-2"
+                openOnHover
+                delay={0}
+                style={{ position: 'absolute', top: '20px', left: '220px' }}
+              >
+                Trigger 2
+              </Menu.Trigger>
+
+              <Menu.Portal>
+                <Menu.Positioner data-testid="positioner" class="positioner">
+                  <Menu.Popup
+                    data-testid="popup"
+                    class="popup"
+                    render={(props: any, state: Menu.Popup.State) => {
+                      // Upstream records on every render; a Solid render function runs once.
+                      createRenderEffect(
+                        () => [state.transitionStatus, state.instant] as const,
+                        ([transitionStatus, instant]) => {
+                          if (transitionStatus === 'ending') {
+                            instantsWhileEnding.push(instant);
+                          } else if (closeRequested) {
+                            instantsWhileClosePending.push(instant);
+                          }
+                        },
+                      );
+                      return <div {...props} />;
+                    }}
+                  >
+                    <Menu.Item>Item</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
+
+      const trigger1 = screen.getByRole('button', { name: 'Trigger 1' });
+      const trigger2 = screen.getByRole('button', { name: 'Trigger 2' });
+
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.queryByTestId('popup')).not.toBe(null);
+      });
+
+      // Let the first open settle so moving to trigger 2 is a real switch.
+      await wait(100);
+
+      await user.hover(trigger2);
+      // Request the close while the switch is still animating.
+      await user.unhover(trigger2);
+
+      await waitFor(
+        () => {
+          expect(instantsWhileEnding.length).toBeGreaterThan(0);
+        },
+        { timeout: 2000 },
+      );
+
+      expect(openedTriggerIds).toEqual(['trigger-1', 'trigger-2']);
+      expect(instantsWhileClosePending).toContain('trigger-change');
+      expect(instantsWhileEnding).not.toContain('trigger-change');
+    });
+
+    it('does not restore the trigger-change instant after a hover close has started', async () => {
+      const { trigger2, popup } = await renderHoverDetachedTriggers({
+        settleTriggerChange: false,
+      });
+
+      const positioner = screen.getByTestId('positioner');
+      await waitFor(() => {
+        expect(positioner.getAnimations().length).toBeGreaterThan(0);
+      });
+      const switchAnimations = positioner.getAnimations();
+
+      await user.unhover(trigger2);
+      await waitFor(() => {
+        expect(popup).toHaveAttribute('data-ending-style');
+      });
+
+      await Promise.all(switchAnimations.map((animation) => animation.finished));
+      flush();
+
+      // Still mid-exit: the stale callback must not have marked it instant and
+      // collapsed the transition.
+      expect(screen.getByTestId('popup')).toBe(popup);
+      expect(popup).toHaveAttribute('data-ending-style');
+      expect(popup).not.toHaveAttribute('data-instant');
+    });
+  });
+
+  describe.skipIf(isJSDOM)('nested menus', () => {
     describe.each([{ mode: 'contained' as const }, { mode: 'detached' as const }])(
       'with $mode triggers',
       ({ mode }) => {
@@ -265,11 +593,62 @@ describe('<MenuRoot />', () => {
           expect(screen.queryByTestId('level-2')).toBe(null);
           expect(screen.queryByTestId('level-3')).toBe(null);
         });
+
+        it('selects nested items with click, drag, release', async () => {
+          const clickSpy = vi.fn();
+          render(() => (
+            <TwoTriggerMenu>
+              <Menu.Portal>
+                <Menu.Positioner data-testid="menu">
+                  <Menu.Popup>
+                    <Menu.Item>Item 1</Menu.Item>
+                    <Menu.SubmenuRoot>
+                      <Menu.SubmenuTrigger data-testid="submenu-trigger">More</Menu.SubmenuTrigger>
+                      <Menu.Portal>
+                        <Menu.Positioner data-testid="submenu">
+                          <Menu.Popup>
+                            <Menu.Item data-testid="submenu-item" onClick={clickSpy}>
+                              Nested Action
+                            </Menu.Item>
+                          </Menu.Popup>
+                        </Menu.Positioner>
+                      </Menu.Portal>
+                    </Menu.SubmenuRoot>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </TwoTriggerMenu>
+          ));
+
+          const trigger1 = screen.getByRole('button', { name: 'Trigger 1' });
+          fireEvent.mouseDown(trigger1);
+
+          await screen.findByTestId('menu');
+
+          const submenuTrigger = await screen.findByTestId('submenu-trigger');
+          await user.hover(submenuTrigger);
+          await screen.findByTestId('submenu');
+
+          // Wait 200ms to enable mouseup on menu items
+          await wait(200);
+
+          const submenuItem = await screen.findByTestId('submenu-item');
+          fireEvent.mouseUp(submenuItem);
+
+          await waitFor(() => {
+            expect(screen.queryByTestId('menu')).toBe(null);
+          });
+          expect(clickSpy.mock.calls.length).toBe(1);
+
+          const trigger2 = screen.getByRole('button', { name: 'Trigger 2' });
+          await click(trigger2);
+          await screen.findByTestId('menu');
+        });
       },
     );
   });
 
-  describe('controlled open and triggerId fed from the change details', () => {
+  describe('controlled open and triggerId fed from the change details, while StoreInspector serializes the store', () => {
     function App(props: { handle: ReturnType<typeof Menu.createHandle<string>> }) {
       const [open, setOpen] = createSignal(false);
       const [triggerId, setTriggerId] = createSignal<string | null>(null);
@@ -536,20 +915,4 @@ describe('<MenuRoot />', () => {
     });
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  detachedTriggersConformanceTests({
-    createHandle: Menu.createHandle,
-    Root: Menu.Root,
-    Trigger: Menu.Trigger,
-    Portal: Menu.Portal,
-    Positioner: Menu.Positioner,
-    Popup: Menu.Popup,
-    Viewport: Menu.Viewport,
-    openInteractions: ['click'],
-    ariaExpanded: true,
-    throwOnMissingTrigger: true,
-  });
 });
