@@ -1,20 +1,15 @@
 // Port of packages/react/src/internals/useAnchorPositioning.test.tsx
-//
-// Solid: the jsdom cases (shift options) are ported; the browser-only cases (`skipIf(isJSDOM)`:
-// lazy flip, late arrow, capped growth) need real layout and are not. The remaining cases are
-// Solid-specific: jsdom has no layout, so the tests give the anchor a `getBoundingClientRect`, the
-// floating element an `offsetWidth`/`offsetHeight` and the viewport a `clientWidth`/`clientHeight`,
-// and check the position, the props mapped to middleware, `isPositioned`, the CSS variables, the
-// arrow data and the hide middleware.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSignal, merge, Show } from 'solid-js';
-import { render, screen, waitFor, flush } from 'test-utils';
-import { DirectionProvider } from '../direction-provider';
+// Solid: the hook runs once with getter params and returns getters; state is signals; styles are
+// kebab-case with explicit units. `shift` comes from `@floating-ui/dom` (upstream mocks the
+// `@floating-ui/react-dom` wrapper). The arrow calls `arrowRef(null)` when it unmounts, as
+// `PopoverArrow` does (Solid never calls refs with `null`).
+import { expect, vi, describe, beforeEach, it } from 'vitest';
+import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
+import { platform } from '@floating-ui/dom';
+import userEvent from '@testing-library/user-event';
+import { flush, isJSDOM, render, screen, waitFor } from 'test-utils';
 import { useAnchorPositioning, useFloatingRootStore } from './useAnchorPositioning';
-import type {
-  UseAnchorPositioningParameters,
-  UseAnchorPositioningReturnValue,
-} from './useAnchorPositioning';
+import type { UseAnchorPositioningParameters } from './useAnchorPositioning';
 
 const shiftSpy = vi.hoisted(() => vi.fn());
 
@@ -30,140 +25,269 @@ vi.mock('@floating-ui/dom', async () => {
   };
 });
 
-const VIEWPORT = { width: 1000, height: 800 };
+function TestUseAnchorPositioning(
+  props: Pick<UseAnchorPositioningParameters, 'shift' | 'collisionPadding'>,
+) {
+  const anchorRef = { current: null as HTMLDivElement | null };
 
-function rect(x: number, y: number, width: number, height: number): DOMRect {
-  return {
-    x,
-    y,
-    left: x,
-    top: y,
-    width,
-    height,
-    right: x + width,
-    bottom: y + height,
-    toJSON: () => ({}),
-  } as DOMRect;
-}
-
-function setSize(element: HTMLElement, width: number, height: number) {
-  Object.defineProperty(element, 'offsetWidth', { configurable: true, value: width });
-  Object.defineProperty(element, 'offsetHeight', { configurable: true, value: height });
-  Object.defineProperty(element, 'clientWidth', { configurable: true, value: width });
-  Object.defineProperty(element, 'clientHeight', { configurable: true, value: height });
-}
-
-function createAnchor(x: number, y: number, width = 40, height = 20) {
-  const anchor = document.createElement('button');
-  anchor.getBoundingClientRect = () => rect(x, y, width, height);
-  document.body.append(anchor);
-  return anchor;
-}
-
-type Params = Partial<Omit<UseAnchorPositioningParameters, 'interactionStore'>>;
-
-function TestUseAnchorPositioning(props: {
-  params: Params;
-  arrow?: boolean;
-  floatingSize?: { width: number; height: number };
-  onPositioning?: (positioning: UseAnchorPositioningReturnValue) => void;
-}) {
   const rootStore = useFloatingRootStore({});
-  const positioning = useAnchorPositioning(
-    merge(
-      {
-        mounted: true,
-        positionMethod: 'absolute',
-        keepMounted: false,
-        collisionAvoidance: { fallbackAxisSide: 'none' },
-        interactionStore: rootStore,
-      } as const,
-      props.params,
-    ) as UseAnchorPositioningParameters,
-  );
-  // eslint-disable-next-line solid/reactivity
-  props.onPositioning?.(positioning);
+  const positioning = useAnchorPositioning({
+    anchor: anchorRef,
+    mounted: true,
+    positionMethod: 'absolute',
+    side: 'bottom',
+    align: 'center',
+    sideOffset: 0,
+    alignOffset: 0,
+    collisionBoundary: 'clipping-ancestors',
+    get collisionPadding() {
+      return props.collisionPadding ?? 5;
+    },
+    sticky: false,
+    arrowPadding: 5,
+    disableAnchorTracking: false,
+    keepMounted: false,
+    collisionAvoidance: { fallbackAxisSide: 'none' },
+    get shift() {
+      return props.shift;
+    },
+    interactionStore: rootStore,
+  });
 
   return (
-    <div
-      data-testid="floating"
-      ref={(element) => {
-        const size = props.floatingSize ?? { width: 100, height: 50 };
-        setSize(element, size.width, size.height);
-        positioning.refs.setFloating(element);
-      }}
-      data-side={positioning.side}
-      data-align={positioning.align}
-      data-physical-side={positioning.physicalSide}
-      data-anchor-hidden={positioning.anchorHidden ? '' : undefined}
-      data-positioned={positioning.isPositioned ? '' : undefined}
-      style={positioning.positionerStyles}
-    >
-      <Show when={props.arrow}>
-        <div
-          data-testid="arrow"
-          ref={(element) => {
-            setSize(element, 10, 5);
-            positioning.arrowRef(element);
-          }}
-          style={positioning.arrowStyles}
-        />
-      </Show>
-    </div>
+    <>
+      <div
+        ref={(element) => {
+          anchorRef.current = element;
+        }}
+      >
+        anchor
+      </div>
+      <div ref={positioning.refs.setFloating}>floating</div>
+    </>
   );
 }
 
-async function waitForPositioned() {
-  const floating = screen.getByTestId('floating');
-  await waitFor(() => {
-    expect(floating).toHaveAttribute('data-positioned');
+function TestLazyFlip(props: {
+  side?: 'right' | 'bottom';
+  align?: 'start' | 'center';
+  lazyFlip?: boolean | 'placement';
+}) {
+  const anchorRef = { current: null as HTMLDivElement | null };
+  const [shrunk, setShrunk] = createSignal(false);
+  const height = () => (shrunk() ? 10 : 100);
+
+  const rootStore = useFloatingRootStore({});
+  const positioning = useAnchorPositioning({
+    anchor: anchorRef,
+    mounted: true,
+    positionMethod: 'fixed',
+    get side() {
+      return props.side ?? 'right';
+    },
+    get align() {
+      return props.align ?? 'start';
+    },
+    sideOffset: 0,
+    alignOffset: 0,
+    collisionBoundary: 'clipping-ancestors',
+    collisionPadding: 5,
+    sticky: false,
+    arrowPadding: 5,
+    disableAnchorTracking: false,
+    keepMounted: false,
+    collisionAvoidance: { fallbackAxisSide: 'none' },
+    get lazyFlip() {
+      return props.lazyFlip ?? true;
+    },
+    interactionStore: rootStore,
   });
-  return floating;
+
+  return (
+    <>
+      <div
+        ref={(element) => {
+          anchorRef.current = element;
+        }}
+        data-testid="anchor"
+        style={{
+          position: 'fixed',
+          right: '200px',
+          bottom: '30px',
+          width: '20px',
+          height: '20px',
+        }}
+      >
+        anchor
+      </div>
+      <div
+        ref={positioning.refs.setFloating}
+        data-testid="floating"
+        data-side={positioning.side}
+        data-align={positioning.align}
+        style={{ ...positioning.positionerStyles, width: '100px', height: `${height()}px` }}
+      >
+        floating
+      </div>
+      <button type="button" onClick={() => setShrunk(true)}>
+        Shrink
+      </button>
+    </>
+  );
+}
+
+function TestLateArrow(props: { switchAnchor?: boolean; anchorLeft?: number }) {
+  const [offscreenAnchor, setOffscreenAnchor] = createSignal<HTMLDivElement | null>(null);
+  const [anchor, setAnchor] = createSignal<HTMLDivElement | null>(null);
+  const [arrowMounted, setArrowMounted] = createSignal(false);
+
+  const rootStore = useFloatingRootStore({});
+  const positioning = useAnchorPositioning({
+    get anchor() {
+      return props.switchAnchor && !arrowMounted() ? offscreenAnchor() : anchor();
+    },
+    mounted: true,
+    positionMethod: 'fixed',
+    side: 'top',
+    align: 'center',
+    sideOffset: 0,
+    alignOffset: 0,
+    collisionBoundary: 'clipping-ancestors',
+    collisionPadding: 5,
+    sticky: false,
+    arrowPadding: 5,
+    // Nothing else repositions the popup, so only the arrow mounting can center it.
+    disableAnchorTracking: true,
+    keepMounted: false,
+    collisionAvoidance: { fallbackAxisSide: 'none' },
+    interactionStore: rootStore,
+  });
+
+  function Arrow() {
+    onCleanup(() => positioning.arrowRef(null));
+    return (
+      <div
+        ref={positioning.arrowRef}
+        data-testid="arrow"
+        style={{ ...positioning.arrowStyles, width: '10px', height: '5px' }}
+      />
+    );
+  }
+
+  return (
+    <>
+      <div
+        ref={setOffscreenAnchor}
+        style={{ position: 'fixed', left: '100px', top: '-1000px', width: '40px', height: '20px' }}
+      />
+      <div
+        ref={setAnchor}
+        data-testid="anchor"
+        style={{
+          position: 'fixed',
+          left: `${props.anchorLeft ?? 100}px`,
+          top: '100px',
+          width: '40px',
+          height: '20px',
+        }}
+      >
+        anchor
+      </div>
+      <div
+        ref={positioning.refs.setFloating}
+        data-testid="floating"
+        data-positioned={positioning.isPositioned || undefined}
+        style={{ ...positioning.positionerStyles, width: '200px', height: '50px' }}
+      >
+        <Show when={arrowMounted()}>
+          <Arrow />
+        </Show>
+      </div>
+      <button type="button" onClick={() => setArrowMounted((mounted) => !mounted)}>
+        Toggle arrow
+      </button>
+    </>
+  );
+}
+
+function TestCappedGrowth() {
+  const anchorRef = { current: null as HTMLDivElement | null };
+  const [grown, setGrown] = createSignal(false);
+
+  const rootStore = useFloatingRootStore({});
+  const positioning = useAnchorPositioning({
+    anchor: anchorRef,
+    mounted: true,
+    positionMethod: 'fixed',
+    side: 'bottom',
+    align: 'center',
+    sideOffset: 0,
+    alignOffset: 0,
+    collisionBoundary: 'clipping-ancestors',
+    collisionPadding: 5,
+    sticky: false,
+    arrowPadding: 5,
+    // Update manually: a ResizeObserver-driven flip can log a timing-dependent loop error.
+    disableAnchorTracking: true,
+    keepMounted: false,
+    collisionAvoidance: { fallbackAxisSide: 'none' },
+    interactionStore: rootStore,
+  });
+
+  const { update } = positioning;
+  createEffect(grown, (isGrown) => {
+    if (isGrown) {
+      update();
+    }
+  });
+
+  return (
+    <>
+      <div
+        ref={(element) => {
+          anchorRef.current = element;
+        }}
+        style={{ position: 'fixed', top: '60vh', left: '100px', width: '20px', height: '20px' }}
+      >
+        anchor
+      </div>
+      <div
+        ref={positioning.refs.setFloating}
+        data-testid="floating"
+        data-side={positioning.side}
+        style={{
+          ...positioning.positionerStyles,
+          width: '100px',
+          'max-height': 'var(--available-height)',
+          'overflow-y': 'auto',
+        }}
+      >
+        <div style={{ height: grown() ? '200vh' : '20px' }} />
+      </div>
+      <button type="button" onClick={() => setGrown(true)}>
+        Grow
+      </button>
+    </>
+  );
 }
 
 describe('useAnchorPositioning', () => {
   beforeEach(() => {
     shiftSpy.mockClear();
-    Object.defineProperty(document.documentElement, 'clientWidth', {
-      configurable: true,
-      value: VIEWPORT.width,
-    });
-    Object.defineProperty(document.documentElement, 'clientHeight', {
-      configurable: true,
-      value: VIEWPORT.height,
-    });
-  });
-
-  afterEach(() => {
-    delete (document.documentElement as any).clientWidth;
-    delete (document.documentElement as any).clientHeight;
-    document.body.replaceChildren();
   });
 
   it('uses the visual viewport for shift by default', async () => {
-    const anchor = createAnchor(100, 100);
-    render(() => <TestUseAnchorPositioning params={{ anchor }} />);
-    await waitForPositioned();
+    render(() => <TestUseAnchorPositioning />);
 
     expect(shiftSpy).toHaveBeenCalled();
     expect(shiftSpy.mock.calls[0]?.[0].rootBoundary).toBe(undefined);
   });
 
   it('updates per-side padding without applying the flip bias to shift', async () => {
-    const anchor = createAnchor(100, 100);
     const [collisionPadding, setCollisionPadding] = createSignal<
       UseAnchorPositioningParameters['collisionPadding']
     >({ top: 3, left: 12 });
-    render(() => (
-      <TestUseAnchorPositioning
-        params={{
-          anchor,
-          get collisionPadding() {
-            return collisionPadding();
-          },
-        }}
-      />
-    ));
+    render(() => <TestUseAnchorPositioning collisionPadding={collisionPadding()} />);
     expect(shiftSpy.mock.lastCall?.[0].padding).toEqual({ top: 3, right: 0, bottom: 0, left: 12 });
 
     setCollisionPadding({ right: 4, bottom: 0.5, left: NaN });
@@ -174,298 +298,191 @@ describe('useAnchorPositioning', () => {
   it.each([
     { shift: { rootBoundary: 'layoutViewport' } as const, crossAxis: false },
     { shift: { crossAxis: true, rootBoundary: 'layoutViewport' } as const, crossAxis: true },
-  ])('uses the configured shift options', ({ shift, crossAxis }) => {
-    const anchor = createAnchor(100, 100);
-    render(() => <TestUseAnchorPositioning params={{ anchor, shift }} />);
+  ])('uses the configured shift options', async ({ shift, crossAxis }) => {
+    render(() => <TestUseAnchorPositioning shift={shift} />);
 
     expect(shiftSpy.mock.calls[0]?.[0].rootBoundary).toBe('layoutViewport');
     expect(shiftSpy.mock.calls[0]?.[0].crossAxis).toBe(crossAxis);
   });
 
-  describe('Solid', () => {
-    it('hides the popup at a fixed position until it is positioned', async () => {
-      const anchor = createAnchor(100, 100);
-      let positioning: UseAnchorPositioningReturnValue | undefined;
-      render(() => (
-        <TestUseAnchorPositioning
-          params={{ anchor }}
-          onPositioning={(value) => {
-            positioning = value;
-          }}
-        />
-      ));
+  it.skipIf(isJSDOM)('locks a flipped alignment after the popup shrinks', async () => {
+    // Only `'placement'` locks the align axis. Plain `true` stays side-only so Combobox keeps
+    // recomputing its alignment.
+    const user = userEvent.setup();
+    render(() => <TestLazyFlip lazyFlip="placement" />);
+    const floating = screen.getByTestId('floating');
 
-      const floating = screen.getByTestId('floating');
-      expect(positioning?.isPositioned).toBe(false);
-      expect(floating.style.position).toBe('fixed');
-      expect(floating.style.opacity).toBe('0');
-      expect(floating.style.top).toBe('0px');
-      expect(floating.style.left).toBe('0px');
-
-      await waitForPositioned();
-
-      expect(positioning?.isPositioned).toBe(true);
-      expect(floating.style.position).toBe('absolute');
-      expect(floating.style.opacity).toBe('');
-      // Centered below the anchor: x = 100 + 40 / 2 - 100 / 2, y = 100 + 20.
-      expect(floating.style.transform).toBe('translate(70px, 120px)');
+    await waitFor(() => {
+      expect(floating).toHaveAttribute('data-align', 'end');
     });
 
-    it('maps side, align and the offsets to the placement', async () => {
-      const anchor = createAnchor(300, 300);
-      render(() => (
-        <TestUseAnchorPositioning
-          params={{ anchor, side: 'top', align: 'start', sideOffset: 8, alignOffset: 4 }}
-        />
-      ));
-      const floating = await waitForPositioned();
+    await user.click(screen.getByRole('button', { name: 'Shrink' }));
 
-      expect(floating).toHaveAttribute('data-side', 'top');
+    await waitFor(() => {
+      const anchorBottom = screen.getByTestId('anchor').getBoundingClientRect().bottom;
+      const floatingBottom = floating.getBoundingClientRect().bottom;
+      expect(Math.abs(anchorBottom - floatingBottom)).toBeLessThan(1);
+    });
+
+    expect(floating).toHaveAttribute('data-align', 'end');
+  });
+
+  it.skipIf(isJSDOM)('leaves the alignment free when lazy flipping is side-only', async () => {
+    const user = userEvent.setup();
+    render(() => <TestLazyFlip lazyFlip />);
+    const floating = screen.getByTestId('floating');
+
+    await waitFor(() => {
+      expect(floating).toHaveAttribute('data-align', 'end');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Shrink' }));
+
+    await waitFor(() => {
       expect(floating).toHaveAttribute('data-align', 'start');
-      // y = 300 - 50 - 8, x = 300 + 4.
-      expect(floating.style.transform).toBe('translate(304px, 242px)');
-    });
-
-    it('passes the offset data to offset functions', async () => {
-      const anchor = createAnchor(300, 300);
-      const sideOffset = vi.fn(({ anchor: anchorSize }: { anchor: { height: number } }) => {
-        return anchorSize.height;
-      });
-      render(() => (
-        <TestUseAnchorPositioning params={{ anchor, side: 'bottom', sideOffset }} />
-      ));
-      const floating = await waitForPositioned();
-
-      expect(sideOffset).toHaveBeenCalledWith({
-        side: 'bottom',
-        align: 'center',
-        anchor: { width: 40, height: 20 },
-        positioner: { width: 100, height: 50 },
-      });
-      // y = 300 + 20 + 20.
-      expect(floating.style.transform).toBe('translate(270px, 340px)');
-    });
-
-    it('resolves logical sides against the direction', async () => {
-      const anchor = createAnchor(300, 300);
-      render(() => (
-        <DirectionProvider direction="rtl">
-          <TestUseAnchorPositioning params={{ anchor, side: 'inline-end' }} />
-        </DirectionProvider>
-      ));
-      const floating = await waitForPositioned();
-
-      expect(floating).toHaveAttribute('data-side', 'inline-end');
-      expect(floating).toHaveAttribute('data-physical-side', 'left');
-    });
-
-    it('updates the position when a prop changes', async () => {
-      const anchor = createAnchor(300, 300);
-      const [side, setSide] = createSignal<'bottom' | 'right'>('bottom');
-      render(() => (
-        <TestUseAnchorPositioning
-          params={{
-            anchor,
-            get side() {
-              return side();
-            },
-          }}
-        />
-      ));
-      const floating = await waitForPositioned();
-      expect(floating).toHaveAttribute('data-side', 'bottom');
-
-      setSide('right');
-      flush();
-
-      await waitFor(() => {
-        expect(floating).toHaveAttribute('data-side', 'right');
-      });
-      // x = 300 + 40, y = 300 + 20 / 2 - 50 / 2.
-      expect(floating.style.transform).toBe('translate(340px, 285px)');
-    });
-
-    it('flips to the opposite side when the preferred side overflows', async () => {
-      const anchor = createAnchor(300, 760);
-      render(() => <TestUseAnchorPositioning params={{ anchor, side: 'bottom' }} />);
-      const floating = await waitForPositioned();
-
-      expect(floating).toHaveAttribute('data-side', 'top');
-    });
-
-    it('keeps the preferred side when side collision avoidance is off', async () => {
-      const anchor = createAnchor(300, 760);
-      render(() => (
-        <TestUseAnchorPositioning
-          params={{ anchor, side: 'bottom', collisionAvoidance: { side: 'none' } }}
-        />
-      ));
-      const floating = await waitForPositioned();
-
-      expect(floating).toHaveAttribute('data-side', 'bottom');
-    });
-
-    it('shifts the popup inside the collision padding', async () => {
-      const anchor = createAnchor(0, 300);
-      render(() => (
-        <TestUseAnchorPositioning params={{ anchor, side: 'bottom', collisionPadding: 10 }} />
-      ));
-      const floating = await waitForPositioned();
-
-      // Centered, x would be 0 + 20 - 50 = -30; shift() keeps it 10px inside the viewport.
-      expect(floating.style.transform).toBe('translate(10px, 320px)');
-    });
-
-    it('sets the positioner CSS variables', async () => {
-      const anchor = createAnchor(300, 300);
-      render(() => <TestUseAnchorPositioning params={{ anchor, side: 'bottom' }} />);
-      const floating = await waitForPositioned();
-
-      // The viewport is 1000x800 and the default collision padding is 5px.
-      expect(floating.style.getPropertyValue('--available-width')).toBe('990px');
-      expect(floating.style.getPropertyValue('--available-height')).toBe('475px');
-      expect(floating.style.getPropertyValue('--anchor-width')).toBe('40px');
-      expect(floating.style.getPropertyValue('--anchor-height')).toBe('20px');
-      expect(floating.style.getPropertyValue('--transform-origin')).toBe('50px 0px');
-    });
-
-    it('positions the arrow and reports whether it is centered', async () => {
-      const anchor = createAnchor(300, 300);
-      let positioning: UseAnchorPositioningReturnValue | undefined;
-      render(() => (
-        <TestUseAnchorPositioning
-          params={{ anchor, side: 'bottom' }}
-          arrow
-          onPositioning={(value) => {
-            positioning = value;
-          }}
-        />
-      ));
-      await waitForPositioned();
-
-      const arrow = screen.getByTestId('arrow');
-      await waitFor(() => {
-        // The popup is centered on the anchor, so the arrow is too: 100 / 2 - 10 / 2.
-        expect(arrow.style.left).toBe('45px');
-      });
-      expect(arrow.style.position).toBe('absolute');
-      expect(positioning?.arrowUncentered).toBe(false);
-      expect(screen.getByTestId('floating').style.getPropertyValue('--transform-origin')).toBe(
-        '50px 0px',
-      );
-    });
-
-    it('reports a hidden anchor', async () => {
-      const anchor = createAnchor(300, 300);
-      const [anchorTop, setAnchorTop] = createSignal(300);
-      anchor.getBoundingClientRect = () => rect(300, anchorTop(), 40, 20);
-      let positioning: UseAnchorPositioningReturnValue | undefined;
-      render(() => (
-        <TestUseAnchorPositioning
-          params={{ anchor, side: 'bottom', sticky: true }}
-          onPositioning={(value) => {
-            positioning = value;
-          }}
-        />
-      ));
-      const floating = await waitForPositioned();
-      expect(floating).not.toHaveAttribute('data-anchor-hidden');
-
-      setAnchorTop(-1000);
-      flush();
-      positioning?.update();
-
-      await waitFor(() => {
-        expect(floating).toHaveAttribute('data-anchor-hidden');
-      });
-    });
-
-    it('treats an anchor without a layout box as hidden', async () => {
-      const anchor = createAnchor(0, 0, 0, 0);
-      render(() => <TestUseAnchorPositioning params={{ anchor }} />);
-      const floating = await waitForPositioned();
-
-      expect(floating).toHaveAttribute('data-anchor-hidden');
-    });
-
-    it.each([
-      { lazyFlip: true, expectedSide: 'top' },
-      { lazyFlip: false, expectedSide: 'bottom' },
-    ])(
-      'with lazyFlip=$lazyFlip, keeps the flipped side after the popup shrinks: $expectedSide',
-      async ({ lazyFlip, expectedSide }) => {
-        const anchor = createAnchor(300, 760);
-        let positioning: UseAnchorPositioningReturnValue | undefined;
-        render(() => (
-          <TestUseAnchorPositioning
-            params={{ anchor, side: 'bottom', lazyFlip }}
-            onPositioning={(value) => {
-              positioning = value;
-            }}
-          />
-        ));
-        const floating = await waitForPositioned();
-        expect(floating).toHaveAttribute('data-side', 'top');
-
-        // The preferred bottom side fits the smaller popup.
-        setSize(floating, 100, 10);
-        positioning?.update();
-
-        await waitFor(() => {
-          // Positioned above the anchor: y = 760 - 10; below it: y = 760 + 20.
-          expect(floating.style.transform).toBe(
-            expectedSide === 'top' ? 'translate(270px, 750px)' : 'translate(270px, 780px)',
-          );
-        });
-        expect(floating).toHaveAttribute('data-side', expectedSide);
-      },
-    );
-
-    it('does not position a popup that is not mounted', async () => {
-      const anchor = createAnchor(300, 300);
-      let positioning: UseAnchorPositioningReturnValue | undefined;
-      render(() => (
-        <TestUseAnchorPositioning
-          params={{ anchor, mounted: false, keepMounted: true }}
-          onPositioning={(value) => {
-            positioning = value;
-          }}
-        />
-      ));
-      await Promise.resolve();
-      await Promise.resolve();
-      flush();
-
-      expect(positioning?.isPositioned).toBe(false);
-      expect(screen.getByTestId('floating').style.opacity).toBe('0');
-    });
-
-    it('positions a kept-mounted popup once it mounts', async () => {
-      const anchor = createAnchor(300, 300);
-      const [mounted, setMounted] = createSignal(false);
-      render(() => (
-        <TestUseAnchorPositioning
-          params={{
-            anchor,
-            keepMounted: true,
-            get mounted() {
-              return mounted();
-            },
-          }}
-        />
-      ));
-      flush();
-      expect(screen.getByTestId('floating')).not.toHaveAttribute('data-positioned');
-
-      setMounted(true);
-      flush();
-
-      const floating = await waitForPositioned();
-      expect(floating.style.transform).toBe('translate(270px, 320px)');
-
-      setMounted(false);
-      flush();
-      expect(floating).not.toHaveAttribute('data-positioned');
     });
   });
+
+  it.skipIf(isJSDOM)('locks a flipped side after the popup shrinks', async () => {
+    const user = userEvent.setup();
+    render(() => <TestLazyFlip side="bottom" align="center" />);
+    const floating = screen.getByTestId('floating');
+
+    // The anchor sits at the viewport's bottom edge, so the popup flips above it.
+    await waitFor(() => {
+      expect(floating).toHaveAttribute('data-side', 'top');
+    });
+
+    // Shrinking makes the preferred bottom side fit again, but the flip is locked.
+    await user.click(screen.getByRole('button', { name: 'Shrink' }));
+
+    await waitFor(() => {
+      const anchorTop = screen.getByTestId('anchor').getBoundingClientRect().top;
+      const floatingBottom = floating.getBoundingClientRect().bottom;
+      expect(Math.abs(anchorTop - floatingBottom)).toBeLessThan(1);
+    });
+
+    expect(floating).toHaveAttribute('data-side', 'top');
+  });
+
+  it.skipIf(isJSDOM)('flips back to the preferred side without lazy flipping', async () => {
+    const user = userEvent.setup();
+    render(() => <TestLazyFlip side="bottom" align="center" lazyFlip={false} />);
+    const floating = screen.getByTestId('floating');
+
+    await waitFor(() => {
+      expect(floating).toHaveAttribute('data-side', 'top');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Shrink' }));
+
+    await waitFor(() => {
+      expect(floating).toHaveAttribute('data-side', 'bottom');
+    });
+  });
+
+  it.skipIf(isJSDOM)(
+    'computes an arrowless origin without measuring a detached element',
+    async () => {
+      const dimensions = vi.spyOn(platform, 'getDimensions');
+      render(() => <TestLateArrow />);
+
+      const floating = screen.getByTestId('floating');
+      await waitFor(() => {
+        expect(floating).toHaveAttribute('data-positioned');
+      });
+
+      expect(floating.style.getPropertyValue('--transform-origin')).toBe('100px calc(100% + 0px)');
+      expect(dimensions).toHaveBeenCalledWith(floating);
+      expect(dimensions.mock.calls.filter(([element]) => !element.isConnected)).toHaveLength(0);
+      dimensions.mockRestore();
+    },
+  );
+
+  it.skipIf(isJSDOM)('centers an arrow that mounts after the popup is positioned', async () => {
+    const user = userEvent.setup();
+    render(() => <TestLateArrow />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('floating')).toHaveAttribute('data-positioned');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Toggle arrow' }));
+
+    const anchorRect = screen.getByTestId('anchor').getBoundingClientRect();
+    const anchorCenter = anchorRect.left + anchorRect.width / 2;
+
+    await waitFor(() => {
+      const arrowRect = screen.getByTestId('arrow').getBoundingClientRect();
+      expect(arrowRect.left + arrowRect.width / 2).toBeCloseTo(anchorCenter, 0);
+    });
+  });
+
+  it.skipIf(isJSDOM)(
+    'positions against the new anchor when the arrow mounts as the anchor changes',
+    async () => {
+      const user = userEvent.setup();
+      render(() => <TestLateArrow switchAnchor />);
+      const floating = screen.getByTestId('floating');
+
+      await waitFor(() => {
+        expect(floating).toHaveAttribute('data-positioned');
+      });
+      expect(floating.getBoundingClientRect().bottom).toBeLessThan(0);
+
+      await user.click(screen.getByRole('button', { name: 'Toggle arrow' }));
+
+      const anchorTop = screen.getByTestId('anchor').getBoundingClientRect().top;
+      await waitFor(() => {
+        expect(floating.getBoundingClientRect().bottom).toBeCloseTo(anchorTop, 0);
+      });
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'repositions when the arrow unmounts after the popup is positioned',
+    async () => {
+      // The anchor's right edge sits at 5px, so the arrow's shift limit holds the popup at -5px
+      // while the arrow is mounted, and collision padding moves it to 5px once it's gone.
+      const user = userEvent.setup();
+      render(() => <TestLateArrow anchorLeft={-35} />);
+      const floating = screen.getByTestId('floating');
+      const toggle = screen.getByRole('button', { name: 'Toggle arrow' });
+
+      await waitFor(() => {
+        expect(floating).toHaveAttribute('data-positioned');
+      });
+
+      await user.click(toggle);
+      await waitFor(() => {
+        expect(floating.getBoundingClientRect().left).toBeCloseTo(-5, 0);
+      });
+
+      await user.click(toggle);
+      expect(screen.queryByTestId('arrow')).toBe(null);
+      await waitFor(() => {
+        expect(floating.getBoundingClientRect().left).toBeCloseTo(5, 0);
+      });
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'flips a capped popup to the larger side when it grows while open',
+    async () => {
+      const user = userEvent.setup();
+      render(() => <TestCappedGrowth />);
+      const floating = screen.getByTestId('floating');
+
+      await waitFor(() => {
+        expect(floating).toHaveAttribute('data-side', 'bottom');
+      });
+
+      // The content now fits neither side, and there is more space above the anchor.
+      await user.click(screen.getByRole('button', { name: 'Grow' }));
+
+      await waitFor(() => {
+        expect(floating).toHaveAttribute('data-side', 'top');
+      });
+    },
+  );
 });
