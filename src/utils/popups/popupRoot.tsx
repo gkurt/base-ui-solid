@@ -638,6 +638,10 @@ function useOpenStateTransitions<State extends PopupStoreState<unknown>>(
       store.set('preventUnmountingOnClose', preventUnmountOnClose),
     animateInitialOpen,
     onUnmount() {
+      // Solid: effects run in creation order, so an effect created before this one (such as a
+      // parent's reacting to the same `open` change) can unmount the popup before the effect above
+      // applies the prop. React runs the Root's layout effect first. `applyOpenProp` is idempotent.
+      store.applyOpenProp(untrack(openProp));
       store.resetOnUnmount();
       store.context.onOpenChangeComplete?.(false);
     },

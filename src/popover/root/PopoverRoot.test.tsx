@@ -3492,12 +3492,7 @@ describe('<Popover.Root />', () => {
         });
       });
 
-      // SKIP(shared bug): `useOpenStateTransitions` (utils/popups/popupRoot.tsx) applies a controlled
-      // `open: false` to the store (`applyOpenProp`) from an effect. An earlier-created effect that
-      // calls `actionsRef.current.unmount()` on the same flip runs first, so `resetOnUnmount` still
-      // sees `state.open === true` and keeps the active trigger (React runs the Root's layout effect
-      // first, and defers the unmount to the closing commit).
-      it.skip('clears the active trigger when `unmount` is called right after a controlled close', async () => {
+      it('clears the active trigger when `unmount` is called right after a controlled close', async () => {
         let setOpenExternal!: (open: boolean) => void;
 
         function App() {
