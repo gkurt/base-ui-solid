@@ -134,7 +134,7 @@ describe('<Tooltip.Trigger />', () => {
           <Tooltip.Root>
             <Tooltip.Trigger
               delay={20}
-              render={(props) => <Toolbar.Button {...props} disabled data-testid="trigger" />}
+              render={(props) => <Toolbar.Button {...(props as any)} disabled data-testid="trigger" />}
             >
               Push
             </Tooltip.Trigger>
