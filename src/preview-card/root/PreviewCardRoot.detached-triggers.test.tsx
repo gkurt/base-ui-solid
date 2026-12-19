@@ -21,6 +21,7 @@ import { createSignal, For, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
 import type { PreviewCardHandle } from '../store/PreviewCardHandle';
+import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -670,5 +671,20 @@ describe('<PreviewCard.Root />', () => {
       expect(screen.queryByRole('link', { name: 'Trigger 1' })).toBe(null);
       expect(trigger2).not.toHaveAttribute('data-popup-open');
     });
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: PreviewCard.createHandle,
+    Root: PreviewCard.Root,
+    Trigger: PreviewCard.Trigger,
+    Portal: PreviewCard.Portal,
+    Positioner: PreviewCard.Positioner,
+    Popup: PreviewCard.Popup,
+    Viewport: PreviewCard.Viewport,
+    // Keeps the real browser pointer from hovering the triggers; the suite dispatches the events.
+    triggerProps: { href: '#', delay: 0, closeDelay: 0, style: { 'pointer-events': 'none' } },
+    openInteractions: ['hover', 'focus'],
+    ariaExpanded: false,
+    throwOnMissingTrigger: true,
   });
 });

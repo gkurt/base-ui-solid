@@ -13,6 +13,7 @@ import { signal } from '../../base-utils/signal';
 import { AlertDialog } from '..';
 import { useDialogRootContext } from '../../dialog/root/DialogRootContext';
 import { dialogRootSharedTests } from '../../../test/dialogRootSharedTests';
+import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -293,6 +294,18 @@ describe('<AlertDialog.Root />', () => {
 
       expect(screen.getByRole('presentation', { hidden: true })).not.toBe(null);
     });
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: AlertDialog.createHandle,
+    Root: AlertDialog.Root,
+    Trigger: AlertDialog.Trigger,
+    Portal: AlertDialog.Portal,
+    Popup: AlertDialog.Popup,
+    Close: AlertDialog.Close,
+    openInteractions: ['click'],
+    ariaExpanded: true,
+    throwOnMissingTrigger: false,
   });
 });
 

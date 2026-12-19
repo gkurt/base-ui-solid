@@ -30,6 +30,7 @@ import { fireEvent, flush, render, screen, waitFor, within } from 'test-utils';
 import { REASONS } from '../../internals/reasons';
 import { Dialog } from '..';
 import { Popover } from '../../popover';
+import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -2087,5 +2088,17 @@ describe('<Dialog.Root />', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(trigger).not.toHaveAttribute('aria-controls');
     });
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: Dialog.createHandle,
+    Root: Dialog.Root,
+    Trigger: Dialog.Trigger,
+    Portal: Dialog.Portal,
+    Popup: Dialog.Popup,
+    Close: Dialog.Close,
+    openInteractions: ['click'],
+    ariaExpanded: true,
+    throwOnMissingTrigger: false,
   });
 });

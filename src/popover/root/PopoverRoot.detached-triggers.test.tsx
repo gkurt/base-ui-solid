@@ -35,6 +35,7 @@ import { Popover } from '..';
 import type { PopoverHandle } from '../store/PopoverHandle';
 import { PATIENT_CLICK_THRESHOLD } from '../../internals/constants';
 import { REASONS } from '../../internals/reasons';
+import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -1355,5 +1356,19 @@ describe('<Popover.Root />', () => {
       expect(onOpenChange.mock.calls[1][0]).toBe(false);
       expect(onOpenChange.mock.calls[1][1].trigger).toBe(trigger2);
     });
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: Popover.createHandle,
+    Root: Popover.Root,
+    Trigger: Popover.Trigger,
+    Portal: Popover.Portal,
+    Positioner: Popover.Positioner,
+    Popup: Popover.Popup,
+    Viewport: Popover.Viewport,
+    Close: Popover.Close,
+    openInteractions: ['click'],
+    ariaExpanded: true,
+    throwOnMissingTrigger: true,
   });
 });

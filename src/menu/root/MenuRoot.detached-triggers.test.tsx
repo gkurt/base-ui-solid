@@ -36,6 +36,7 @@ import { Popover } from '../../popover';
 import { usePopoverRootContext } from '../../popover/root/PopoverRootContext';
 import { useMenuRootContext } from './MenuRootContext';
 import type { MenuStore } from '../store/MenuStore';
+import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -1066,5 +1067,18 @@ describe('<MenuRoot />', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: Menu.createHandle,
+    Root: Menu.Root,
+    Trigger: Menu.Trigger,
+    Portal: Menu.Portal,
+    Positioner: Menu.Positioner,
+    Popup: Menu.Popup,
+    Viewport: Menu.Viewport,
+    openInteractions: ['click'],
+    ariaExpanded: true,
+    throwOnMissingTrigger: true,
   });
 });

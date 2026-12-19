@@ -30,6 +30,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
 import type { TooltipHandle } from '../store/TooltipHandle';
 import { REASONS } from '../../internals/reasons';
+import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -1053,5 +1054,20 @@ describe('<Tooltip.Root />', () => {
         expect(trigger2).toHaveAttribute('data-popup-open');
       });
     });
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: Tooltip.createHandle,
+    Root: Tooltip.Root,
+    Trigger: Tooltip.Trigger,
+    Portal: Tooltip.Portal,
+    Positioner: Tooltip.Positioner,
+    Popup: Tooltip.Popup,
+    Viewport: Tooltip.Viewport,
+    // Keeps the real browser pointer from hovering the triggers; the suite dispatches the events.
+    triggerProps: { delay: 0, style: { 'pointer-events': 'none' } },
+    openInteractions: ['hover', 'focus'],
+    ariaExpanded: false,
+    throwOnMissingTrigger: true,
   });
 });
