@@ -1,8 +1,8 @@
 // Port of packages/react/src/select/root/SelectRoot.test.tsx (lines 1-2855: from the start up to
 // and including `prop: actionsRef`; the rest lives in SelectRoot.part2/part3.test.tsx).
 // Dropped:
-// - `conformance` (popupConformanceTests / popupDismissConformanceTests / popupListConformanceTests
-//   suites are not ported).
+// - `conformance` (popupConformanceTests / popupDismissConformanceTests suites are not ported).
+//   `popupListConformanceTests` runs from `test/` (see its header).
 // - `server-side rendering` (renderToString / hydration).
 // - `skipIf(isJSDOM)` browser-only cases: 'opens on the value that onOpenChange sets when reopened
 //   during the exit animation' and the whole `scroll locking` describe (openMethod tracking and
@@ -25,6 +25,7 @@ import { Field } from '../../field';
 import { Form } from '../../form';
 import { REASONS } from '../../internals/reasons';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
+import { popupListConformanceTests } from '../../../test/popupListConformanceTests';
 
 describe('<Select.Root />', () => {
   beforeEach(() => {
@@ -2290,5 +2291,39 @@ describe('<Select.Root />', () => {
       expect(screen.getByRole('listbox')).not.toHaveAttribute('data-open');
       expect(option).toHaveAttribute('tabindex', '-1');
     });
+  });
+
+  // The suite owns the scroller geometry, which item-aligned positioning would override.
+  popupListConformanceTests({
+    createComponent: (props) => (
+      <Select.Root {...props.root}>
+        <Select.Trigger data-testid="trigger">
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner alignItemWithTrigger={false}>
+            <Select.Popup data-testid="popup">
+              <Select.List data-testid="scroller" style={props.scrollerStyle}>
+                <For each={props.items}>
+                  {(item) => (
+                    <Select.Item
+                      value={item}
+                      disabled={props.disabledItems.includes(item)}
+                      style={props.itemStyle}
+                      onClick={props.onItemClick}
+                    >
+                      <Select.ItemText>{item}</Select.ItemText>
+                    </Select.Item>
+                  )}
+                </For>
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    ),
+    itemRole: 'option',
+    selectable: true,
+    listEnd: 'stop',
   });
 });

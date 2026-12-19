@@ -1,8 +1,8 @@
 // Port of packages/react/src/combobox/root/ComboboxRoot.test.tsx (lines 1-4059: from the start up
 // to and including `selection behavior`; the rest lives in ComboboxRoot.part2/3/4.test.tsx).
 // Dropped:
-// - `popupConformanceTests` / `popupDismissConformanceTests` / `popupListConformanceTests`
-//   (shared conformance suites are not ported).
+// - `popupConformanceTests` / `popupDismissConformanceTests` (shared conformance suites are not
+//   ported). `popupListConformanceTests` runs from `test/` (see its header).
 // - `server-side rendering` (renderToString / hydration): 'sets combobox aria attributes on the
 //   input', 'sets combobox aria attributes on the trigger when input is inside popup', 'does not
 //   link Combobox.Label to trigger before hydration'.
@@ -51,6 +51,7 @@ import { Popover } from '../../popover';
 import { REASONS } from '../../internals/reasons';
 import { useComboboxRootContext } from './ComboboxRootContext';
 import { act, flushMicrotasks, focus, setupUser } from '../testUtils';
+import { popupListConformanceTests } from '../../../test/popupListConformanceTests';
 
 function ItemsList(props: { testId?: string }) {
   return (
@@ -2803,5 +2804,40 @@ describe('<Combobox.Root />', () => {
         expect(screen.getByTestId('chip-a')).not.toBe(null);
       });
     });
+  });
+
+  popupListConformanceTests({
+    createComponent: (props) => (
+      <Combobox.Root items={props.items as string[]} {...props.root}>
+        <Combobox.Input data-testid="trigger" />
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup data-testid="popup">
+              <Combobox.List data-testid="scroller" style={props.scrollerStyle}>
+                {(item: string) => (
+                  <Combobox.Item
+                    value={item}
+                    disabled={props.disabledItems.includes(item)}
+                    style={props.itemStyle}
+                    onClick={props.onItemClick}
+                  >
+                    <span>{item}</span>
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+    ),
+    itemRole: 'option',
+    focusModel: 'virtual',
+    homeEnd: false,
+    selectable: true,
+    enterSpaceOpen: false,
+    typeahead: false,
+    modal: false,
+    triggerClickCloses: false,
+    listEnd: 'escape',
   });
 });

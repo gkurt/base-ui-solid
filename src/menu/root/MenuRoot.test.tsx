@@ -2,20 +2,21 @@
 //
 // Solid: rewritten against `test-utils`. `act(...)` becomes `flush()`; `user-event` drives the
 // pointer and keyboard cases, fake timers the hover delays. Dropped: the browser-only cases
-// (`it.skipIf(isJSDOM)`: layout, animations, CSS visibility, real pointer paths), the shared
+// (`it.skipIf(isJSDOM)`: layout, animations, CSS visibility, real pointer paths), the other shared
 // conformance suites (their behaviours are covered below), the React-only cases (layout effects
 // closing on mount, StrictMode, render counts, React 17 legacy mode), and the cases that need parts
 // not ported yet (`Dialog`/`AlertDialog` nesting). The filtering cases are ported with the filter
 // parts (`menu/filter-root`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createSignal } from 'solid-js';
+import { createSignal, For } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
 import { DirectionProvider } from '../../direction-provider';
 import { REASONS } from '../../internals/reasons';
 import type { MenuRoot } from './MenuRoot';
+import { popupListConformanceTests } from '../../../test/popupListConformanceTests';
 
 type TestMenuProps = {
   rootProps?: Partial<MenuRoot.Props>;
@@ -1144,5 +1145,35 @@ describe('<Menu.Root />', () => {
       });
       expect(onItemHighlighted.mock.lastCall?.[1].reason).toBe(REASONS.pointer);
     });
+  });
+
+  // `popupListConformanceTests` runs from `test/` (see its header).
+  popupListConformanceTests({
+    createComponent: (props) => (
+      <Menu.Root {...props.root}>
+        <Menu.Trigger data-testid="trigger">Open menu</Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner>
+            <Menu.Popup data-testid="popup">
+              <Menu.List data-testid="scroller" style={props.scrollerStyle}>
+                <For each={props.items}>
+                  {(item) => (
+                    <Menu.Item
+                      disabled={props.disabledItems.includes(item)}
+                      style={props.itemStyle}
+                      onClick={props.onItemClick}
+                    >
+                      <span>{item}</span>
+                    </Menu.Item>
+                  )}
+                </For>
+              </Menu.List>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ),
+    itemRole: 'menuitem',
+    listEnd: 'wrap',
   });
 });
