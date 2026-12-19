@@ -5,6 +5,8 @@
 // `middlewareData`, `isPositioned`, `floatingStyles`, and `elements.*`. `refs`, `update` and
 // `context` are stable objects, and `context` reads through to the same getters.
 // `@floating-ui/react-dom`'s `useFloating` is ported in `./floatingUIReactDOM`.
+// `rootStore` is read lazily (it may be a getter): Navigation Menu positions against the active
+// trigger's store, which changes while the positioner stays mounted (upstream re-renders with it).
 import { createEffect, merge, untrack } from 'solid-js';
 import { useFloating as usePosition } from './floatingUIReactDOM';
 import type { VirtualElement } from '@floating-ui/dom';
@@ -26,17 +28,18 @@ import type {
 export function useBaseUIFloating(
   options: UseFloatingOptions & { rootStore: PopupInteractionStore },
 ): UseFloatingReturn {
-  const store = untrack(() => options.rootStore);
+  // Solid: see the file header.
+  const store = () => options.rootStore;
 
-  const anchor = store.useState('anchor');
-  const positionerElement = store.useState('positionerElement');
-  const anchorElement = store.useState('anchorElement');
-  const open = store.useState('open');
+  const anchor = () => store().select('anchor');
+  const positionerElement = () => store().select('positionerElement');
+  const anchorElement = () => store().select('anchorElement');
+  const open = () => store().select('open');
 
   const [positionerAnchor, setPositionerAnchor] = signal<ReferenceType | null>(null);
 
-  const tree = store.useState('popupTree');
-  const popupNodeId = store.useState('popupNodeId');
+  const tree = () => store().select('popupTree');
+  const popupNodeId = () => store().select('popupNodeId');
 
   const storeElements = {
     get reference() {
@@ -122,15 +125,17 @@ export function useBaseUIFloating(
     },
     refs,
     elements,
-    rootStore: store,
+    get rootStore() {
+      return untrack(store);
+    },
   };
 
   // Solid: upstream assigns the context after every render. The context is a stable object that
   // reads the latest values, so it is assigned again only when the tree node it belongs to changes.
   createEffect(
-    () => ({ popupTree: tree(), nodeId: popupNodeId() }),
-    ({ popupTree, nodeId }) => {
-      store.context.positioning = context;
+    () => ({ currentStore: store(), popupTree: tree(), nodeId: popupNodeId() }),
+    ({ currentStore, popupTree, nodeId }) => {
+      currentStore.context.positioning = context;
 
       const node = popupTree?.getNode(nodeId);
       if (node) {
