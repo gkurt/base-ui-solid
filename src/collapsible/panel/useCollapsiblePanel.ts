@@ -145,119 +145,121 @@ export function useCollapsiblePanel(
 
   onCleanup(() => untrack(handleEffectTeardown));
 
-  createEffect(
-    () =>
-      [
-        context.mounted,
-        context.open,
-        shouldPreventOpenAnimation(),
-        context.transitionStatus,
-      ] as const,
-    ([mounted, open, preventOpenAnimation, transitionStatus]) => {
-      // A render function can remove the panel on close. Clear one-shot open animation
-      // suppression even without an element, so the next open animates normally.
-      if (!open) {
-        shouldPreventMountAnimationRef.current = false;
-        shouldPreventActivityResumeAnimationRef.current = false;
+  // Solid: this effect measures the panel. Its apply takes no argument and reads the same values
+  // untracked, so Solid treats the dimension writes as measurements (the tear is the cost of
+  // measuring) rather than as state copied from the compute output (EFFECT_RELAY_TEAR).
+  const measureDeps = () =>
+    [
+      context.mounted,
+      context.open,
+      shouldPreventOpenAnimation(),
+      context.transitionStatus,
+    ] as const;
+  createEffect(measureDeps, () => {
+    const [mounted, open, preventOpenAnimation, transitionStatus] = untrack(measureDeps);
+    // A render function can remove the panel on close. Clear one-shot open animation
+    // suppression even without an element, so the next open animates normally.
+    if (!open) {
+      shouldPreventMountAnimationRef.current = false;
+      shouldPreventActivityResumeAnimationRef.current = false;
+    }
+
+    const panel = panelRef.current;
+    // Solid: refs are never called with `null`, so an element a render function removed is
+    // still referenced; a disconnected element counts as missing.
+    if (!panel || !panel.isConnected) {
+      return undefined;
+    }
+
+    // `beforematch` can temporarily force a `0s` motion duration so the matched
+    // content reveals immediately. Restore the authored duration before detecting
+    // the next close animation type, otherwise that first close is misread as
+    // "no motion" and the close transition or keyframe gets skipped.
+    if (!open) {
+      restorePendingTemporaryStyle();
+    }
+
+    const animationType = getAnimationType(panel, preventOpenAnimation);
+    animationTypeRef.current = animationType;
+
+    // Handle the opening pass: measure the expanded size and, when necessary,
+    // neutralize author-defined motion so the panel can open immediately.
+    if (open && transitionStatus === 'starting') {
+      // `beforematch` opens should reveal the panel immediately so find-in-page
+      // does not wait for the author-defined transition or animation to finish.
+      const skipNextOpen = shouldSkipNextOpenRef.current;
+      shouldSkipNextOpenRef.current = false;
+
+      const restoreLayoutStyles =
+        animationType === 'css-transition' ? resetLayoutStyles(panel) : undefined;
+      setMeasuredDimensions(getDimensions(panel));
+
+      if (animationType === 'css-animation') {
+        const restoreAnimationName = setTemporaryStyle(panel, 'animation-name', 'none');
+        restoreAnimationName();
       }
 
-      const panel = panelRef.current;
-      // Solid: refs are never called with `null`, so an element a render function removed is
-      // still referenced; a disconnected element counts as missing.
-      if (!panel || !panel.isConnected) {
-        return undefined;
-      }
-
-      // `beforematch` can temporarily force a `0s` motion duration so the matched
-      // content reveals immediately. Restore the authored duration before detecting
-      // the next close animation type, otherwise that first close is misread as
-      // "no motion" and the close transition or keyframe gets skipped.
-      if (!open) {
+      if (skipNextOpen && animationType !== 'none') {
+        const restoreDuration = setTemporaryStyle(
+          panel,
+          animationType === 'css-transition' ? 'transition-duration' : 'animation-duration',
+          '0s',
+        );
         restorePendingTemporaryStyle();
+        pendingTemporaryStyleRestoreRef.current = restoreDuration;
       }
 
-      const animationType = getAnimationType(panel, preventOpenAnimation);
-      animationTypeRef.current = animationType;
+      if (skipNextOpen || animationType === 'none') {
+        setForcePanelIdle(true);
+      }
 
-      // Handle the opening pass: measure the expanded size and, when necessary,
-      // neutralize author-defined motion so the panel can open immediately.
-      if (open && transitionStatus === 'starting') {
-        // `beforematch` opens should reveal the panel immediately so find-in-page
-        // does not wait for the author-defined transition or animation to finish.
-        const skipNextOpen = shouldSkipNextOpenRef.current;
-        shouldSkipNextOpenRef.current = false;
+      return restoreLayoutStyles;
+    }
 
-        const restoreLayoutStyles =
-          animationType === 'css-transition' ? resetLayoutStyles(panel) : undefined;
+    if (
+      open &&
+      transitionStatus === 'idle' &&
+      shouldPreventMountAnimationRef.current &&
+      animationType === 'css-animation'
+    ) {
+      // Initially open keyframe panels skip their first paint animation to avoid
+      // layout shift, but we still need to cache the expanded size so the first
+      // close animation can start from pixels instead of `auto`.
+      lastMeasuredDimensionsRef.current = getDimensions(panel);
+    } else if (
+      !open &&
+      mounted &&
+      (transitionStatus === 'idle' || transitionStatus === 'starting')
+    ) {
+      // Capture the current size as soon as close is requested, before the
+      // deferred ending phase applies closed styles. This keeps close transitions
+      // starting from a measured pixel value, including interrupted opens.
+      if (animationType === 'none') {
+        setDimensions(EMPTY_DIMENSIONS);
+        setMounted(false);
+      } else {
         setMeasuredDimensions(getDimensions(panel));
+      }
+    } else if (transitionStatus === 'ending') {
+      // Reachable when `transitionStatus` already flipped to `ending` before this effect ran, so
+      // the close branch above was skipped. Without motion or a measurable size there is nothing
+      // to wait for, so unmount here instead of deferring to the animation-finished path below.
+      const nextDimensions = animationType !== 'none' && getDimensions(panel);
+
+      if (nextDimensions && (nextDimensions.height > 0 || nextDimensions.width > 0)) {
+        setMeasuredDimensions(nextDimensions);
 
         if (animationType === 'css-animation') {
           const restoreAnimationName = setTemporaryStyle(panel, 'animation-name', 'none');
           restoreAnimationName();
         }
-
-        if (skipNextOpen && animationType !== 'none') {
-          const restoreDuration = setTemporaryStyle(
-            panel,
-            animationType === 'css-transition' ? 'transition-duration' : 'animation-duration',
-            '0s',
-          );
-          restorePendingTemporaryStyle();
-          pendingTemporaryStyleRestoreRef.current = restoreDuration;
-        }
-
-        if (skipNextOpen || animationType === 'none') {
-          setForcePanelIdle(true);
-        }
-
-        return restoreLayoutStyles;
+      } else {
+        setMounted(false);
       }
+    }
 
-      if (
-        open &&
-        transitionStatus === 'idle' &&
-        shouldPreventMountAnimationRef.current &&
-        animationType === 'css-animation'
-      ) {
-        // Initially open keyframe panels skip their first paint animation to avoid
-        // layout shift, but we still need to cache the expanded size so the first
-        // close animation can start from pixels instead of `auto`.
-        lastMeasuredDimensionsRef.current = getDimensions(panel);
-      } else if (
-        !open &&
-        mounted &&
-        (transitionStatus === 'idle' || transitionStatus === 'starting')
-      ) {
-        // Capture the current size as soon as close is requested, before the
-        // deferred ending phase applies closed styles. This keeps close transitions
-        // starting from a measured pixel value, including interrupted opens.
-        if (animationType === 'none') {
-          setDimensions(EMPTY_DIMENSIONS);
-          setMounted(false);
-        } else {
-          setMeasuredDimensions(getDimensions(panel));
-        }
-      } else if (transitionStatus === 'ending') {
-        // Reachable when `transitionStatus` already flipped to `ending` before this effect ran, so
-        // the close branch above was skipped. Without motion or a measurable size there is nothing
-        // to wait for, so unmount here instead of deferring to the animation-finished path below.
-        const nextDimensions = animationType !== 'none' && getDimensions(panel);
-
-        if (nextDimensions && (nextDimensions.height > 0 || nextDimensions.width > 0)) {
-          setMeasuredDimensions(nextDimensions);
-
-          if (animationType === 'css-animation') {
-            const restoreAnimationName = setTemporaryStyle(panel, 'animation-name', 'none');
-            restoreAnimationName();
-          }
-        } else {
-          setMounted(false);
-        }
-      }
-
-      return undefined;
-    },
-  );
+    return undefined;
+  });
 
   useOpenChangeComplete({
     get enabled() {

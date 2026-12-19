@@ -48,3 +48,22 @@ Same as upstream's `packages/`:
 - Refs passed as props (`actionsRef`, `inputRef`, `initialFocus`...) are functions or `{ current }` objects.
 - Attributes use Solid's names: `tabindex`, `for`, `autofocus`; style objects use CSS property names with units.
 - Text inputs fire `onInput` per keystroke (Solid's `onChange` is the native `change` event).
+
+## Known issues
+
+Shared-layer bugs, each worked around or skipped where it shows (see the test file headers):
+
+- `usePopupPositioner` publishes `positionerElement` from its ref, before the positioner's children exist; Menu, Select and Popover publish it in `onSettled` instead.
+- `useClick`, `useFocus` and `useTriggerFocusGuards` take a fixed store; triggers re-create them per store in a memo.
+- FloatingFocusManager resolves `finalFocus` after the popup content's own cleanup has cleared its refs (2 Popover tests).
+- A controlled `open: false` reaches the popup store from an effect, so a parent effect reacting to it sees the stale state (3 Popover tests).
+- `useDismiss` closes a parent when a press starts in a separately portaled child and ends outside (4 Popover tests).
+- `useAnchorPositioning` never starts `autoUpdate` for a `keepMounted` popup whose floating element appears later (1 Popover test).
+- Which detached trigger claims an already-open popup follows effect order, not tree order.
+- `test/setup.ts` lacks upstream's rAF → `setTimeout` replacement.
+
+Solid dev diagnostics the playground still shows, all from upstream's two-pass layout-effect patterns that React tolerates:
+
+- Field controls (Checkbox, Input, ...) push `filled`/`dirty` into FieldRoot from an effect (`EFFECT_RELAY_TEAR`). The fix is the registered-source pattern Avatar and Tabs use.
+- `useListNavigation` sets the highlighted index on open from an effect that reads it (Menu, Select: `EFFECT_WRITES_OWN_SOURCE`).
+- Select's align-item-with-trigger fallback turns itself off from the effect that reads it, which then re-runs for the non-aligned layout.

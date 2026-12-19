@@ -5,7 +5,7 @@
 //   effect, is a writable derived signal (PORTING.md: React's derived-state pattern).
 // - The element renders inside the providers (as `CompositeList`'s child) so the children
 //   resolve the contexts.
-import { createEffect, createSignal, omit, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../../base-utils/useControlled';
 import { signal } from '../../base-utils/signal';
@@ -13,7 +13,7 @@ import type { BaseUIComponentProps, Orientation as BaseOrientation } from '../..
 import { useRenderElement } from '../../internals/useRenderElement';
 import { CompositeList } from '../../internals/composite/list/CompositeList';
 import type { CompositeMetadata } from '../../internals/composite/list/CompositeList';
-import { TabsRootContext } from './TabsRootContext';
+import { TabsRootContext, type MountedTabPanelSource } from './TabsRootContext';
 import { tabsStateAttributesMapping } from './stateAttributesMapping';
 import type { TabsTab } from '../tab/TabsTab';
 import type { TabsPanel } from '../panel/TabsPanel';
@@ -54,7 +54,21 @@ export function TabsRoot(componentProps: TabsRoot.Props): JSX.Element {
   );
 
   const tabPanelRefs = { current: [] as (HTMLElement | null)[] };
-  const [mountedTabPanels, setMountedTabPanels] = signal(new Map<TabsTab.Value, string>());
+  // Solid: upstream's panels register their id from a layout effect once mounted. Relaying it
+  // through an effect leaves `aria-controls` a flush behind the selection (EFFECT_RELAY_TEAR), so
+  // each panel registers a source once and the map is derived from the registered sources. A later
+  // registration for the same value takes ownership, as upstream's map update does.
+  const [mountedTabPanelSources, setMountedTabPanelSources] = signal<MountedTabPanelSource[]>([]);
+  const mountedTabPanels = createMemo(() => {
+    const map = new Map<TabsTab.Value, string>();
+    for (const source of mountedTabPanelSources()) {
+      const registration = source();
+      if (registration) {
+        map.set(registration.value, registration.id);
+      }
+    }
+    return map;
+  });
 
   const [value, setValue] = useControlled<TabsTab.Value>({
     controlled: () => componentProps.value,
@@ -157,25 +171,10 @@ export function TabsRoot(componentProps: TabsRoot.Props): JSX.Element {
     );
   };
 
-  const registerMountedTabPanel = (panelValue: TabsTab.Value, panelId: string) => {
-    setMountedTabPanels((prev) => {
-      const next = new Map(prev);
-      next.set(panelValue, panelId);
-      return next;
-    });
-
+  const registerMountedTabPanel = (source: MountedTabPanelSource) => {
+    setMountedTabPanelSources((prev) => [...prev, source]);
     return () => {
-      setMountedTabPanels((prev) => {
-        // Another panel with the same value took ownership in the meantime;
-        // leave its registration in place.
-        if (prev.get(panelValue) !== panelId) {
-          return prev;
-        }
-
-        const next = new Map(prev);
-        next.delete(panelValue);
-        return next;
-      });
+      setMountedTabPanelSources((prev) => prev.filter((entry) => entry !== source));
     };
   };
 

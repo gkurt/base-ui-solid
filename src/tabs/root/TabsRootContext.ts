@@ -31,7 +31,11 @@ export interface TabsRootContext {
    * Gets the `id` attribute of the TabPanel that corresponds to the given Tab value.
    */
   getTabPanelIdByValue: (tabValue: TabsTab.Value) => string | undefined;
-  registerMountedTabPanel: (panelValue: TabsTab.Value, panelId: string) => () => void;
+  /**
+   * Solid: takes a source instead of upstream's `(panelValue, panelId)`; see TabsRoot.
+   * Returns the unregister function.
+   */
+  registerMountedTabPanel: (source: MountedTabPanelSource) => () => void;
   setTabMap: (map: Map<Node, CompositeMetadata<TabsTab.Metadata>>) => void;
   /**
    * The position of the active tab relative to the previously active tab.
@@ -52,3 +56,8 @@ export function useTabsRootContext() {
 
   return context;
 }
+
+/**
+ * Solid: a panel's registration as an accessor; `null` while it is not mounted.
+ */
+export type MountedTabPanelSource = () => { value: TabsTab.Value; id: string } | null;

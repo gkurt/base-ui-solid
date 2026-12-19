@@ -117,18 +117,19 @@ export function TabsPanel(componentProps: TabsPanel.Props): JSX.Element {
     },
   });
 
-  createEffect(
-    () => [hidden(), keepMounted(), componentProps.value, id()] as const,
-    ([isHidden, isKeptMounted, value, panelId]) => {
+  // Solid: registered once as a source the root derives its map from (see TabsRoot); upstream
+  // registers from a layout effect keyed on these values.
+  onCleanup(
+    registerMountedTabPanel(() => {
+      const panelId = id();
       // On React 17 `useId` resolves in a passive effect, so `id` is still
       // undefined during this layout effect on the first commit. Skip the
       // registration until the effect re-runs with the resolved id.
-      if (panelId == null || (isHidden && !isKeptMounted)) {
-        return undefined;
+      if (panelId == null || (hidden() && !keepMounted())) {
+        return null;
       }
-
-      return registerMountedTabPanel(value, panelId);
-    },
+      return { value: componentProps.value, id: panelId };
+    }),
   );
 
   return <Show when={keepMounted() || mounted()}>{renderElement()}</Show>;
