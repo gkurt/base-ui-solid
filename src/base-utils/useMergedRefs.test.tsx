@@ -1,9 +1,10 @@
 // Port of packages/utils/src/useMergedRefs.test.tsx
 // Solid: refs are callbacks or `{ current }` objects; React state refs become signal setters.
-// Dropped: 'does nothing if none of the forked branches requires a ref' (`getReactElementRef` and
-// `React.cloneElement`, React-only); 'changing refs' ('handles changing from no ref to some ref',
-// 'cleans up detached refs': a Solid component body runs once, so the refs passed to the hook are
-// fixed at setup and a ref prop cannot change in place). 'calls clean up function if it exists'
+// 'does nothing if none of the forked branches requires a ref': `getReactElementRef` and
+// `React.cloneElement` are React-only, so `Outer` merges the child's (absent) ref with its own.
+// Skipped: 'changing refs' ('handles changing from no ref to some ref', 'cleans up detached refs'):
+// a Solid component body runs once, so the refs passed to the hook are fixed at setup and a ref
+// prop cannot change in place. 'calls clean up function if it exists'
 // keeps its attach half: Solid never calls a ref on unmount (see PORTING.md, "Solid refs are never
 // called with `null`"), so the detach assertions after `unmount()` have no counterpart.
 import { expect, vi, describe, it, test } from 'vitest';
@@ -54,6 +55,32 @@ describe('useMergedRefs', () => {
     render(() => <Component />);
 
     expect(screen.getByTestId('hasRef')).toHaveTextContent('true');
+  });
+
+  it('does nothing if none of the forked branches requires a ref', () => {
+    let handleRef: unknown;
+
+    function Outer(props: { ref?: (el: HTMLDivElement) => void; childRef?: undefined }) {
+      handleRef = useMergedRefs<HTMLDivElement>(props.childRef, props.ref);
+      return <Inner />;
+    }
+
+    function Inner() {
+      return <div />;
+    }
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(() => <Outer />);
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+    expect(handleRef).toBe(null);
+  });
+
+  describe('changing refs', () => {
+    // Solid: a component body runs once, so the refs passed to the hook can't change in place.
+    it.skip('handles changing from no ref to some ref', () => {});
+
+    it.skip('cleans up detached refs', () => {});
   });
 
   test('calls clean up function if it exists', () => {
