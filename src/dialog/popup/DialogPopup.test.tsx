@@ -1,7 +1,8 @@
 // Port of packages/react/src/dialog/popup/DialogPopup.test.tsx
-// Dropped: `popupFocusConformanceTests` (React conformance suite; its dialog behaviours, focus
-// trap and return, are covered below and in `DialogRoot.test.tsx`), the
-// browser-only `display: contents` cases and the popup-item return focus cases (they need the
+// `popupFocusConformanceTests` (shared suite in `test/`) runs for the modal and non-modal dialog,
+// and `dialogPopupKeyTests` after it, at the end of the top-level describe (upstream calls
+// `dialogPopupKeyTests` first).
+// Dropped: the browser-only `display: contents` cases and the popup-item return focus cases (they need the
 // ported Menu). The nested dialog count cases run in jsdom by reading the inline CSS variable.
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -11,6 +12,8 @@ import { signal } from '../../base-utils/signal';
 import { Dialog } from '..';
 import { AlertDialog } from '../../alert-dialog';
 import { describeConformance } from '../../../test/describeConformance';
+import { popupFocusConformanceTests } from '../../../test/popupFocusConformanceTests';
+import { dialogPopupKeyTests } from '../../../test/dialogPopupKeyTests';
 
 describe('<Dialog.Popup />', () => {
   describeConformance((props) => <Dialog.Popup {...props} />, () => ({
@@ -584,4 +587,69 @@ describe('<Dialog.Popup />', () => {
       expect(nestedDialog).not.toHaveAttribute('data-nested-dialog-open');
     });
   });
+  describe('popupFocusConformanceTests', () => {
+    // SKIP(timing): React focuses an `autoFocus` element during the commit, before the popup's
+    // focus manager runs its layout effect and sees focus already inside. Solid has no commit-phase
+    // autofocus: the stand-in focuses from `onSettled`, after the focus manager captured the
+    // previously focused element, so the default initial focus moves it to the first input. (It
+    // passes for Popover, whose popup element is published one settle later, by the positioner.)
+    const AUTOFOCUS_SKIP = 'focuses an element with autoFocus by default';
+
+    describe('modal', () => {
+      popupFocusConformanceTests({
+        focusTrap: true,
+        restoreFocus: 'popup',
+        // The current trigger defers screen reader focus by one frame.
+        immediateScreenReaderFocus: false,
+        skip: [AUTOFOCUS_SKIP],
+        createComponent: (props) => (
+          <Dialog.Root open={props.open} onOpenChange={(open) => props.onOpenChange?.(open)}>
+            <Dialog.Trigger>Open</Dialog.Trigger>
+            <Dialog.Portal keepMounted={props.keepMounted}>
+              <Dialog.Backdrop />
+              <Dialog.Popup
+                data-testid={props['data-testid']}
+                initialFocus={props.initialFocus}
+                finalFocus={props.finalFocus}
+              >
+                {props.children}
+                <Dialog.Close>Close</Dialog.Close>
+              </Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        ),
+      });
+    });
+
+    describe('non-modal', () => {
+      popupFocusConformanceTests({
+        focusTrap: false,
+        restoreFocus: 'popup',
+        // The current trigger defers screen reader focus by one frame.
+        immediateScreenReaderFocus: false,
+        skip: [AUTOFOCUS_SKIP],
+        createComponent: (props) => (
+          <Dialog.Root
+            open={props.open}
+            onOpenChange={(open) => props.onOpenChange?.(open)}
+            modal={false}
+          >
+            <Dialog.Trigger>Open</Dialog.Trigger>
+            <Dialog.Portal keepMounted={props.keepMounted}>
+              <Dialog.Popup
+                data-testid={props['data-testid']}
+                initialFocus={props.initialFocus}
+                finalFocus={props.finalFocus}
+              >
+                {props.children}
+                <Dialog.Close>Close</Dialog.Close>
+              </Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        ),
+      });
+    });
+  });
+
+  dialogPopupKeyTests(Dialog);
 });

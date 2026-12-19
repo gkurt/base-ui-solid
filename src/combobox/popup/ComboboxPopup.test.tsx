@@ -1,6 +1,7 @@
 // Port of packages/react/src/combobox/popup/ComboboxPopup.test.tsx
+// `popupFocusConformanceTests` (shared suite in `test/`) runs under 'input inside the popup' at
+// the end of the top-level describe.
 // Dropped:
-// - `popupFocusConformanceTests` (shared React conformance suite, not ported).
 // - `skipIf(isJSDOM)` browser-only cases that need a running CSS exit animation: 'stays "dismiss"
 //   on the popup while the exit animation runs' and the whole `controlled \`open\` prop` describe.
 // Adapted: `className` becomes `class`, React state becomes signals and `useRef` a `{ current }`
@@ -11,6 +12,7 @@ import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
 import { act, setupUser } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { popupFocusConformanceTests } from '../../../test/popupFocusConformanceTests';
 
 describe('<Combobox.Popup />', () => {
   describeConformance((props) => <Combobox.Popup {...props} />, () => ({
@@ -354,6 +356,36 @@ describe('<Combobox.Popup />', () => {
 
       expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
       expect(screen.getByTestId('popup')).not.toHaveAttribute('data-instant');
+    });
+  });
+  describe('input inside the popup', () => {
+    popupFocusConformanceTests({
+      triggerRole: 'combobox',
+      // The input inside the popup takes focus on open: see `ComboboxRoot.test.tsx`.
+      initialFocus: false,
+      // Focusing the trigger mounts the list so typeahead works while closed.
+      alwaysMounted: true,
+      focusTrap: false,
+      createComponent: (props) => (
+        <Combobox.Root open={props.open} onOpenChange={(open) => props.onOpenChange?.(open)}>
+          <Combobox.Trigger>Open</Combobox.Trigger>
+          <Combobox.Portal keepMounted={props.keepMounted}>
+            <Combobox.Positioner>
+              <Combobox.Popup
+                data-testid={props['data-testid']}
+                initialFocus={props.initialFocus}
+                finalFocus={props.finalFocus}
+              >
+                {props.children}
+                <Combobox.Input aria-label="Filter" />
+                <Combobox.List>
+                  <Combobox.Item value="close">Close</Combobox.Item>
+                </Combobox.List>
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ),
     });
   });
 });
