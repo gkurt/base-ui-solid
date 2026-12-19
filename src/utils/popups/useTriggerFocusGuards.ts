@@ -1,8 +1,8 @@
 // Port of packages/react/src/utils/popups/useTriggerFocusGuards.ts
 //
 // Solid: handlers receive native `FocusEvent`s, `React.RefObject<T>` becomes `{ current: T }`, and
-// `ReactDOM.flushSync(fn)` becomes `fn(); flush()`.
-import { flush } from 'solid-js';
+// `ReactDOM.flushSync(fn)` becomes `fn(); flush()`. The store may be an accessor.
+import { flush, type Accessor } from 'solid-js';
 import { getTabbableNearElement, isOutsideEvent } from './focus/tabbable';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
@@ -34,9 +34,14 @@ interface TriggerFocusGuardStore {
  * tabbable element when the guards receive focus (i.e. when the user tabs out).
  */
 export function useTriggerFocusGuards(
-  store: TriggerFocusGuardStore,
+  storeParam: TriggerFocusGuardStore | Accessor<TriggerFocusGuardStore>,
   triggerElementRef: { current: HTMLElement | null },
 ) {
+  // Solid: the store may be an accessor, for a detached trigger whose store changes when a Root
+  // attaches to its handle (upstream re-runs the hook with the new store).
+  const store =
+    typeof storeParam === 'function' ? storeParam : (): TriggerFocusGuardStore => storeParam;
+
   function closeAndFocus(
     event: FocusEvent,
     direction: 1 | -1,
@@ -44,7 +49,7 @@ export function useTriggerFocusGuards(
   ) {
     const guard = event.currentTarget as HTMLElement;
 
-    store.setOpen(false, createChangeEventDetails(REASONS.focusOut, event, guard));
+    store().setOpen(false, createChangeEventDetails(REASONS.focusOut, event, guard));
     flush();
 
     // The close callback may change the tab order. Resolve it after the flush, using
@@ -57,13 +62,13 @@ export function useTriggerFocusGuards(
   }
 
   function handlePreFocusGuardFocus(event: FocusEvent) {
-    closeAndFocus(event, -1, store.select('positionerElement'));
+    closeAndFocus(event, -1, store().select('positionerElement'));
   }
 
   function handleFocusTargetFocus(event: FocusEvent) {
-    const positionerElement = store.select('positionerElement');
+    const positionerElement = store().select('positionerElement');
     if (positionerElement && isOutsideEvent(event, positionerElement)) {
-      store.context.beforeContentFocusGuardRef.current?.focus();
+      store().context.beforeContentFocusGuardRef.current?.focus();
     } else {
       closeAndFocus(event, 1, positionerElement);
     }

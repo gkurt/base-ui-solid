@@ -3,7 +3,7 @@
 // Solid: a plain function component; the component's `ref` stays in the element props. The store
 // can change (a handle attaches or detaches its Root), so it is an accessor and the store reads go
 // through `select` inside accessors (tracked per state key).
-import { createMemo, omit, untrack } from 'solid-js';
+import { omit, untrack, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createLiveProps } from '../../base-utils/createLiveProps';
 import { useDialogRootContext } from '../root/DialogRootContext';
@@ -79,15 +79,10 @@ export const DialogTrigger = function DialogTrigger(componentProps: DialogTrigge
     },
   });
 
-  // WORKAROUND(shared bug): `useClick` takes a fixed store and keeps its `context` from setup, but a
-  // detached trigger's store changes when a Root attaches to its handle (upstream re-runs it with
-  // the new store). The hook is re-created under a memo whenever the store changes, which disposes
-  // the previous one.
-  const click = createMemo(() => {
-    const currentStore = store();
-    return untrack(() => useClick(currentStore as unknown as PopupInteractionStore));
-  });
-  const clickProps = createLiveProps(() => click().reference ?? {});
+  // Solid: the store is passed as an accessor: a detached trigger's store changes when a Root
+  // attaches to its handle.
+  const click = useClick(store as unknown as Accessor<PopupInteractionStore>);
+  const clickProps = createLiveProps(() => click.reference ?? {});
   const interactionTypeProps = useOpenMethodTriggerProps(
     () => store().select('open'),
     (interactionType) => {

@@ -4,7 +4,7 @@
 // on `enabled`; the reference props are built once and the returned props object follows `enabled`
 // (`createLiveProps`). Events are native, so `event.nativeEvent` is the event itself.
 // React's `onFocus`/`onBlur` bubble, so they become `onFocusIn`/`onFocusOut` (see PORTING.md).
-import { createEffect } from 'solid-js';
+import { createEffect, type Accessor } from 'solid-js';
 import { addEventListener } from '../../../base-utils/addEventListener';
 import { platform } from '../../../base-utils/platform';
 import { mergeCleanups } from '../../../base-utils/mergeCleanups';
@@ -43,12 +43,18 @@ export interface UseFocusProps {
  *
  * Solid: `props` is read lazily. Returns a live props object.
  */
-export function useFocus(store: PopupInteractionStore, props: UseFocusProps = {}): ElementProps {
+export function useFocus(
+  storeParam: PopupInteractionStore | Accessor<PopupInteractionStore>,
+  props: UseFocusProps = {},
+): ElementProps {
   const enabled = () => props.enabled ?? true;
   const delay = () => props.delay;
 
-  const storeContext = store.context;
-  const { events } = storeContext;
+  // Solid: the store may be an accessor, for a detached trigger whose store changes when a Root
+  // attaches to its handle (upstream re-runs the hook with the new store). The effects re-subscribe
+  // when it changes; handlers read the current store when they run.
+  const store =
+    typeof storeParam === 'function' ? storeParam : (): PopupInteractionStore => storeParam;
 
   const blockFocusRef = { current: false };
   // Track which reference should be blocked from re-opening after Escape/press dismissal.
@@ -57,65 +63,72 @@ export function useFocus(store: PopupInteractionStore, props: UseFocusProps = {}
 
   const timeout = useTimeout();
 
-  createEffect(enabled, (isEnabled) => {
-    const domReference = store.select('anchorElement');
+  createEffect(
+    () => [enabled(), store()] as const,
+    ([isEnabled, currentStore]) => {
+      const domReference = currentStore.select('anchorElement');
 
-    if (!isEnabled) {
-      return undefined;
-    }
-
-    const win = getWindow(domReference);
-
-    // If the reference was focused and the user left the tab/window, and the
-    // floating element was not open, the focus should be blocked when they
-    // return to the tab/window.
-    function onBlur() {
-      const currentDomReference = store.select('anchorElement');
-      if (
-        !store.select('open') &&
-        isHTMLElement(currentDomReference) &&
-        currentDomReference === activeElement(ownerDocument(currentDomReference))
-      ) {
-        blockFocusRef.current = true;
-        blockedReferenceRef.current = currentDomReference;
+      if (!isEnabled) {
+        return undefined;
       }
-    }
 
-    function onKeyDown() {
-      keyboardModalityRef.current = true;
-    }
+      const win = getWindow(domReference);
 
-    function onPointerDown() {
-      keyboardModalityRef.current = false;
-    }
-
-    return mergeCleanups(
-      addEventListener(win, 'blur', onBlur),
-      isMacSafari && addEventListener(win, 'keydown', onKeyDown, true),
-      isMacSafari && addEventListener(win, 'pointerdown', onPointerDown, true),
-    );
-  });
-
-  createEffect(enabled, (isEnabled) => {
-    if (!isEnabled) {
-      return undefined;
-    }
-
-    function onOpenChangeLocal(details: FloatingUIOpenChangeDetails) {
-      if (details.reason === REASONS.triggerPress || details.reason === REASONS.escapeKey) {
-        const referenceElement = store.select('anchorElement');
-        if (isElement(referenceElement)) {
-          blockedReferenceRef.current = referenceElement;
+      // If the reference was focused and the user left the tab/window, and the
+      // floating element was not open, the focus should be blocked when they
+      // return to the tab/window.
+      function onBlur() {
+        const currentDomReference = store().select('anchorElement');
+        if (
+          !store().select('open') &&
+          isHTMLElement(currentDomReference) &&
+          currentDomReference === activeElement(ownerDocument(currentDomReference))
+        ) {
           blockFocusRef.current = true;
+          blockedReferenceRef.current = currentDomReference;
         }
       }
-    }
 
-    events.on('openChange', onOpenChangeLocal);
-    return () => {
-      events.off('openChange', onOpenChangeLocal);
-    };
-  });
+      function onKeyDown() {
+        keyboardModalityRef.current = true;
+      }
+
+      function onPointerDown() {
+        keyboardModalityRef.current = false;
+      }
+
+      return mergeCleanups(
+        addEventListener(win, 'blur', onBlur),
+        isMacSafari && addEventListener(win, 'keydown', onKeyDown, true),
+        isMacSafari && addEventListener(win, 'pointerdown', onPointerDown, true),
+      );
+    },
+  );
+
+  createEffect(
+    () => [enabled(), store()] as const,
+    ([isEnabled, currentStore]) => {
+      if (!isEnabled) {
+        return undefined;
+      }
+      const { events } = currentStore.context;
+
+      function onOpenChangeLocal(details: FloatingUIOpenChangeDetails) {
+        if (details.reason === REASONS.triggerPress || details.reason === REASONS.escapeKey) {
+          const referenceElement = store().select('anchorElement');
+          if (isElement(referenceElement)) {
+            blockedReferenceRef.current = referenceElement;
+            blockFocusRef.current = true;
+          }
+        }
+      }
+
+      events.on('openChange', onOpenChangeLocal);
+      return () => {
+        events.off('openChange', onOpenChangeLocal);
+      };
+    },
+  );
 
   const reference: ElementProps['reference'] = (() => {
     function resetBlockedFocus() {
@@ -155,15 +168,15 @@ export function useFocus(store: PopupInteractionStore, props: UseFocusProps = {}
 
         const movedFromOtherEnabledTrigger = isTargetInsideEnabledTrigger(
           event.relatedTarget,
-          store.context.triggerElements,
+          store().context.triggerElements,
         );
 
         const nativeEvent = event;
         const currentTarget = event.currentTarget;
         const delayValue = delay();
 
-        if ((store.select('open') && movedFromOtherEnabledTrigger) || !delayValue) {
-          store.setOpen(
+        if ((store().select('open') && movedFromOtherEnabledTrigger) || !delayValue) {
+          store().setOpen(
             true,
             createChangeEventDetails(
               REASONS.triggerFocus,
@@ -179,7 +192,7 @@ export function useFocus(store: PopupInteractionStore, props: UseFocusProps = {}
             return;
           }
 
-          store.setOpen(
+          store().setOpen(
             true,
             createChangeEventDetails(
               REASONS.triggerFocus,
@@ -205,7 +218,7 @@ export function useFocus(store: PopupInteractionStore, props: UseFocusProps = {}
 
         // Wait for the window blur listener to fire.
         timeout.start(0, () => {
-          const domReference = store.select('anchorElement');
+          const domReference = store().select('anchorElement');
           const activeEl = activeElement(ownerDocument(domReference));
 
           // Focus left the page, keep it open.
@@ -221,7 +234,7 @@ export function useFocus(store: PopupInteractionStore, props: UseFocusProps = {}
           // and not the element that actually has received focus if it is located
           // inside a shadow root.
           if (
-            contains(storeContext.positioning?.refs.floating.current, activeEl) ||
+            contains(store().context.positioning?.refs.floating.current, activeEl) ||
             contains(domReference, activeEl) ||
             movedToFocusGuard
           ) {
@@ -232,11 +245,11 @@ export function useFocus(store: PopupInteractionStore, props: UseFocusProps = {}
           // the floating element. The focus handler of that trigger will
           // handle the open state.
           const nextFocusedElement = relatedTarget ?? activeEl;
-          if (isTargetInsideEnabledTrigger(nextFocusedElement, store.context.triggerElements)) {
+          if (isTargetInsideEnabledTrigger(nextFocusedElement, store().context.triggerElements)) {
             return;
           }
 
-          store.setOpen(false, createChangeEventDetails(REASONS.triggerFocus, nativeEvent));
+          store().setOpen(false, createChangeEventDetails(REASONS.triggerFocus, nativeEvent));
         });
       },
     } as ElementProps['reference'];

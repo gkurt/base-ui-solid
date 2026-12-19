@@ -7,7 +7,7 @@
 //   instead of from its ref (Solid runs refs while the element's own spread is being created, and
 //   registering writes store keys that spread reads).
 // - The component's `ref` stays in its element props.
-import { createMemo, omit, onCleanup, Show, untrack, type Accessor } from 'solid-js';
+import { omit, onCleanup, Show, untrack, type Accessor } from 'solid-js';
 import { createLiveProps } from '../../base-utils/createLiveProps';
 import { usePopoverRootContext } from '../root/PopoverRootContext';
 import { useButton } from '../../internals/use-button/useButton';
@@ -33,19 +33,6 @@ import { useOpenMethodTriggerProps } from '../../utils/popups/interactions/useOp
 import type { PopupInteractionStore } from '../../utils/popups/types';
 
 type TriggerStore = PopoverHandleStore<unknown>;
-
-/**
- * WORKAROUND(shared bug): `useClick` and `useTriggerFocusGuards` take a fixed store, but a detached
- * trigger's store changes when a Root attaches to its handle (upstream re-runs them with the new
- * store). Re-creates the hook under a memo whenever the store changes, which disposes the previous
- * one.
- */
-function useWithStore<S, R>(store: Accessor<S>, hook: (store: S) => R): Accessor<R> {
-  return createMemo(() => {
-    const currentStore = store();
-    return untrack(() => hook(currentStore));
-  });
-}
 
 /**
  * A button that opens the popover.
@@ -138,10 +125,12 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
   });
 
   const getStickIfOpen = () => untrack(store).context.stickIfOpen;
-  const click = useWithStore(store, (currentStore) =>
-    useClick(currentStore as unknown as PopupInteractionStore, { stickIfOpen: getStickIfOpen }),
-  );
-  const clickProps = createLiveProps(() => click().reference ?? {});
+  // Solid: the store is passed as an accessor: a detached trigger's store changes when a Root
+  // attaches to its handle.
+  const click = useClick(store as unknown as Accessor<PopupInteractionStore>, {
+    stickIfOpen: getStickIfOpen,
+  });
+  const clickProps = createLiveProps(() => click.reference ?? {});
   const interactionTypeProps = useOpenMethodTriggerProps(
     () => untrack(store).select('open'),
     (interactionType) => {
@@ -162,9 +151,7 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
     },
   });
 
-  const focusGuards = useWithStore(store, (currentStore) =>
-    useTriggerFocusGuards(currentStore as never, triggerElementRef),
-  );
+  const focusGuards = useTriggerFocusGuards(store as never, triggerElementRef);
 
   const state: PopoverTriggerState = {
     get disabled() {
@@ -242,7 +229,7 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
       <Show when={hasFocusGuards()}>
         <TriggerFocusGuard
           guardRef={() => untrack(store).context.beforeTriggerFocusGuardRef}
-          onFocus={(event) => focusGuards().handlePreFocusGuardFocus(event)}
+          onFocus={(event) => focusGuards.handlePreFocusGuardFocus(event)}
         />
       </Show>
       {element}
@@ -250,7 +237,7 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
       <Show when={hasFocusGuards()}>
         <TriggerFocusGuard
           guardRef={() => untrack(store).context.triggerFocusTargetRef}
-          onFocus={(event) => focusGuards().handleFocusTargetFocus(event)}
+          onFocus={(event) => focusGuards.handleFocusTargetFocus(event)}
         />
       </Show>
     </>

@@ -3,6 +3,8 @@
 // Solid: runs once. `props` is read lazily (pass getters for values that change), and the handlers
 // read it when they run. The reference props are built once; the returned props object follows
 // `enabled` (`createLiveProps`). Events are native, so `event.nativeEvent` is the event itself.
+// The store may be an accessor (see below).
+import type { Accessor } from 'solid-js';
 import { useAnimationFrame } from '../../../base-utils/useAnimationFrame';
 import { useTimeout } from '../../../base-utils/useTimeout';
 import { EMPTY_OBJECT } from '../../../base-utils/empty';
@@ -63,7 +65,15 @@ export interface UseClickProps {
  *
  * Solid: `props` is read lazily. Returns a live props object.
  */
-export function useClick(store: PopupInteractionStore, props: UseClickProps = {}): ElementProps {
+export function useClick(
+  storeParam: PopupInteractionStore | Accessor<PopupInteractionStore>,
+  props: UseClickProps = {},
+): ElementProps {
+  // Solid: the store may be an accessor, for a detached trigger whose store changes when a Root
+  // attaches to its handle (upstream re-runs the hook with the new store). Handlers read the current
+  // store when they run.
+  const store =
+    typeof storeParam === 'function' ? storeParam : (): PopupInteractionStore => storeParam;
   const enabled = () => props.enabled ?? true;
   // Solid: the handlers read the options when they run.
   const eventOption = () => props.event ?? 'click';
@@ -73,7 +83,6 @@ export function useClick(store: PopupInteractionStore, props: UseClickProps = {}
   const touchOpenDelay = () => props.touchOpenDelay ?? 0;
   const reason = () => props.reason ?? REASONS.triggerPress;
 
-  const storeContext = store.context;
 
   const pointerTypeRef: { current: 'mouse' | 'pen' | 'touch' | 'virtual' | undefined } = {
     current: undefined,
@@ -93,10 +102,10 @@ export function useClick(store: PopupInteractionStore, props: UseClickProps = {}
 
       if (nextOpen && pointerType === 'touch' && delay > 0) {
         touchOpenTimeout.start(delay, () => {
-          store.setOpen(true, details);
+          store().setOpen(true, details);
         });
       } else {
-        store.setOpen(nextOpen, details);
+        store().setOpen(nextOpen, details);
       }
     }
 
@@ -105,8 +114,8 @@ export function useClick(store: PopupInteractionStore, props: UseClickProps = {}
       currentTarget: EventTarget | null,
       isClickLikeOpenEvent: (eventType: string | undefined) => boolean,
     ) {
-      const openEvent = storeContext.openEvent;
-      const hasClickedOnInactiveTrigger = store.select('anchorElement') !== currentTarget;
+      const openEvent = store().context.openEvent;
+      const hasClickedOnInactiveTrigger = store().select('anchorElement') !== currentTarget;
 
       if (open && hasClickedOnInactiveTrigger) {
         // Moving between triggers should always open the newly active one.
@@ -150,7 +159,7 @@ export function useClick(store: PopupInteractionStore, props: UseClickProps = {}
       onMouseDown(event: MouseEvent) {
         const pointerType = pointerTypeRef.current;
         const nativeEvent = event;
-        const open = store.select('open');
+        const open = store().select('open');
 
         // Ignore all buttons except for the "main" button.
         // https://developer.mozilla.org/en-US/docs/Web/API/MouseEvent/button
@@ -217,7 +226,7 @@ export function useClick(store: PopupInteractionStore, props: UseClickProps = {}
           return;
         }
 
-        const open = store.select('open');
+        const open = store().select('open');
         const nextOpen = getNextOpen(
           open,
           event.currentTarget,

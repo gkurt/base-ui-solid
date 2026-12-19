@@ -9,7 +9,7 @@
 //   opened the card at that time.
 // - The `render` function receives Solid props (upstream types them as React `<a>` props).
 // - The component's `ref` stays in its element props.
-import { createMemo, omit, untrack, type Accessor } from 'solid-js';
+import { omit, untrack, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createLiveProps } from '../../base-utils/createLiveProps';
 import { usePreviewCardRootContext } from '../root/PreviewCardContext';
@@ -29,18 +29,6 @@ import { useHoverTriggerInteraction } from '../../utils/popups/interactions/useH
 import type { PopupInteractionStore } from '../../utils/popups/types';
 
 type TriggerStore = PreviewCardHandleStore<unknown>;
-
-/**
- * WORKAROUND(shared bug): `useFocus` takes a fixed store, but a detached trigger's store changes
- * when a Root attaches to its handle (upstream re-runs its effects with the new store). Re-creates
- * the hook under a memo whenever the store changes, which disposes the previous one.
- */
-function useWithStore<S, R>(store: Accessor<S>, hook: (store: S) => R): Accessor<R> {
-  return createMemo(() => {
-    const currentStore = store();
-    return untrack(() => hook(currentStore));
-  });
-}
 
 /**
  * A link that opens the preview card.
@@ -106,14 +94,14 @@ export function PreviewCardTrigger<Payload>(
     },
   });
 
-  const focus = useWithStore(store, (currentStore) =>
-    useFocus(currentStore as unknown as PopupInteractionStore, {
-      get delay() {
-        return delayWithDefault();
-      },
-    }),
-  );
-  const focusProps = createLiveProps(() => focus().reference ?? {});
+  // Solid: the store is passed as an accessor: a detached trigger's store changes when a Root
+  // attaches to its handle.
+  const focus = useFocus(store as unknown as Accessor<PopupInteractionStore>, {
+    get delay() {
+      return delayWithDefault();
+    },
+  });
+  const focusProps = createLiveProps(() => focus.reference ?? {});
 
   const state: PreviewCardTriggerState = {
     get open() {
