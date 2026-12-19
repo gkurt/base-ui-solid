@@ -1,15 +1,13 @@
 // Port of packages/react/src/number-field/scrub-area/NumberFieldScrubArea.test.tsx
-// Solid: the Chromium/Firefox-only cases run in jsdom with the Pointer Lock API mocked
-// (`requestPointerLock` resolves, `exitPointerLock` is a no-op) and layout stubbed where a case
-// measures it. The real-browser click case dispatches pointerdown, pointerup and the native click
-// itself. `setProps` becomes a signal.
+// Solid: `setProps` becomes a signal.
 // Dropped: 'React.Activity' (React-only).
 import { createSignal, Show } from 'solid-js';
-import { screen, fireEvent } from 'test-utils';
+import { screen, fireEvent, wait } from 'test-utils';
 import { render, act, pasteText } from '../test-utils';
 import { NumberField } from '../index';
-import { expect, vi, describe, it, beforeEach, afterEach } from 'vitest';
+import { expect, vi, describe, it } from 'vitest';
 import { platform } from '../../base-utils/platform';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 
 const isWebKit = platform.engine.webkit;
@@ -151,19 +149,9 @@ describe('<NumberField.ScrubArea />', () => {
   });
 
   // Only run the following tests in Chromium/Firefox.
-  if (isWebKit) {
+  if (isJSDOM || isWebKit) {
     return;
   }
-
-  // Solid: jsdom has no Pointer Lock API, so it is mocked.
-  beforeEach(() => {
-    (HTMLElement.prototype as any).requestPointerLock = () => Promise.resolve();
-    (document as any).exitPointerLock = () => {};
-  });
-  afterEach(() => {
-    delete (HTMLElement.prototype as any).requestPointerLock;
-    delete (document as any).exitPointerLock;
-  });
 
   it('should increment or decrement the value when scrubbing with the pointer', async () => {
     render(() => <NumberField.Root defaultValue={0}>
@@ -230,23 +218,13 @@ describe('<NumberField.ScrubArea />', () => {
   );
 
   it('tracks visual viewport scale and removes scrub listeners after pointer lock exits', async () => {
-    // Solid: jsdom has no `visualViewport`, so a stub provides the scale.
+    const visualViewport = window.visualViewport;
+    if (!visualViewport) {
+      throw new Error('Expected visualViewport in a browser test.');
+    }
+
     let scale = 2;
-    const visualViewport = {
-      get scale() {
-        return scale;
-      },
-      offsetLeft: 0,
-      offsetTop: 0,
-      width: 1024,
-      height: 768,
-    };
-    Object.defineProperty(window, 'visualViewport', { configurable: true, value: visualViewport });
-    const scaleGetter = {
-      mockRestore() {
-        delete (window as any).visualViewport;
-      },
-    };
+    const scaleGetter = vi.spyOn(visualViewport, 'scale', 'get').mockImplementation(() => scale);
     const addEventListener = vi.spyOn(window, 'addEventListener');
     const removeEventListener = vi.spyOn(window, 'removeEventListener');
     const pointerLock = vi
@@ -532,15 +510,10 @@ describe('<NumberField.ScrubArea />', () => {
 
   describe('prop: teleportDistance', () => {
     it('wraps the virtual cursor around the allowed bounds', async () => {
-      // Solid: jsdom has no layout, so the pinned scrub area's rect is stubbed.
-      const rectSpy = vi
-        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-        .mockImplementation(function getBoundingClientRect(this: HTMLElement) {
-          if (this.dataset.testid === 'scrub-area') {
-            return DOMRect.fromRect({ x: 100, y: 100, width: 20, height: 20 });
-          }
-          return DOMRect.fromRect();
-        });
+      // Headless Chromium denies pointer lock, which unmounts the virtual cursor mid-test.
+      const pointerLock = vi
+        .spyOn(document.body, 'requestPointerLock')
+        .mockImplementation(() => Promise.resolve());
 
       try {
         render(() => <NumberField.Root defaultValue={0}>
@@ -578,7 +551,7 @@ describe('<NumberField.ScrubArea />', () => {
         });
         expect(cursor.style.transform).toContain('translate3d(170px,');
       } finally {
-        rectSpy.mockRestore();
+        pointerLock.mockRestore();
       }
     });
   });
@@ -660,17 +633,12 @@ describe('<NumberField.ScrubArea />', () => {
     );
 
     // Real browser input, so the native click and the synthesized one can both happen.
-    // Solid: jsdom dispatches the native sequence by hand.
-    const scrubArea = screen.getByTestId('scrub-area');
-    await act(async () => {
-      scrubArea.dispatchEvent(createPointerDownEvent(scrubArea));
-      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-      fireEvent.click(scrubArea);
-    });
+    // Real browser input, so the native click and the synthesized one can both happen.
+    const { userEvent } = await import('vitest/browser');
+    await userEvent.click(screen.getByTestId('scrub-area'));
     // The synthesized click is deferred by one task (20ms in Firefox).
-    await new Promise((resolve) => {
-      setTimeout(resolve, 50);
-    });
+    // The synthesized click is deferred by one task (20ms in Firefox).
+    await wait(50);
 
     expect(handleClick).toHaveBeenCalledTimes(1);
   });

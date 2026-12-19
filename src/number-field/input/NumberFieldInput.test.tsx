@@ -2,9 +2,10 @@
 // Solid: `fireEvent.change` becomes `fireEvent.input` (the input listens to `input`), and
 // `React.useState` becomes `createSignal`. Rendering outside the Root is caught by an `Errored`
 // boundary (the part renders inside the Root's provider).
-// Dropped: the two focus/blur `preventDefault` cases (see 'consumer-prevented defaults') and 'warns
-// without an owner stack when React cannot provide one' (React's `captureOwnerStack`; the port
-// always warns without a stack).
+// Skipped: the two focus/blur `preventDefault` cases in 'consumer-prevented defaults' (React's
+// synthetic focus/blur events are cancelable; native ones are not).
+// Dropped: 'warns without an owner stack when React cannot provide one' (React's
+// `captureOwnerStack`; the port always warns without a stack).
 import { createSignal, Errored } from 'solid-js';
 import { screen, fireEvent, waitFor } from 'test-utils';
 import { render, renderWithProps, act, pasteText } from '../test-utils';
@@ -2132,10 +2133,41 @@ describe('<NumberField.Input />', () => {
   });
 
   describe('consumer-prevented defaults', () => {
-    // Dropped (React-only): 'does not mark the field focused when the focus default is prevented'
-    // and 'does not reformat, touch, or commit on blur when the blur default is prevented'. React's
-    // synthetic `preventDefault()` sets `defaultPrevented` even on non-cancelable focus/blur
-    // events; native focus/blur events are not cancelable, so the flag stays `false`.
+    // Skipped: React's synthetic `preventDefault()` sets `defaultPrevented` even on non-cancelable
+    // focus/blur events. Solid passes the native events, which are not cancelable, so the flag stays
+    // `false` and the handlers run.
+    it.skip('does not mark the field focused when the focus default is prevented', async () => {
+      render(() => <Field.Root data-testid="field">
+          <NumberField.Root defaultValue={1234}>
+            <NumberField.Input onFocus={(event) => event.preventDefault()} />
+          </NumberField.Root>
+        </Field.Root>,
+      );
+
+      await act(async () => screen.getByRole('textbox').focus());
+
+      expect(screen.getByTestId('field')).not.toHaveAttribute('data-focused');
+    });
+
+    it.skip('does not reformat, touch, or commit on blur when the blur default is prevented', async () => {
+      const onValueCommitted = vi.fn();
+
+      render(() => <Field.Root data-testid="field">
+          <NumberField.Root onValueCommitted={onValueCommitted}>
+            <NumberField.Input onBlur={(event) => event.preventDefault()} />
+          </NumberField.Root>
+        </Field.Root>,
+      );
+
+      const input = screen.getByRole('textbox');
+      await act(async () => input.focus());
+      fireEvent.input(input, { target: { value: '5.10' } });
+      fireEvent.blur(input);
+
+      expect(input).toHaveValue('5.10');
+      expect(screen.getByTestId('field')).not.toHaveAttribute('data-touched');
+      expect(onValueCommitted).not.toHaveBeenCalled();
+    });
 
     it('ignores a change whose native default was already prevented', async () => {
       const onValueChange = vi.fn();
