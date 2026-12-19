@@ -1,0 +1,15 @@
+.listbox-demo { display: flex; flex-direction: column; gap: 8px; }
+.listbox-label { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.listbox-list { display: flex; flex-direction: column; width: 200px; max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px; outline: none; }
+.listbox-list:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.listbox-list-horizontal { flex-direction: row; width: auto; max-height: none; gap: 4px; }
+.listbox-list[data-disabled] { opacity: .5; }
+.listbox-item { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; cursor: default; user-select: none; outline: none; }
+.listbox-item[data-highlighted] { background: var(--accent-soft); }
+.listbox-item[data-selected] { color: var(--accent); font-weight: 600; }
+.listbox-item[data-disabled] { opacity: .45; }
+.listbox-indicator { width: 1em; visibility: hidden; }
+.listbox-indicator[data-selected] { visibility: visible; }
+.listbox-group + .listbox-group { margin-top: 6px; }
+.listbox-group-label { font-size: 11px; text-transform: uppercase; color: var(--muted); padding: 4px 8px; }
+.listbox-status { font-size: 12px; color: var(--muted); margin: 0; }
