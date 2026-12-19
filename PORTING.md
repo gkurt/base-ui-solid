@@ -86,6 +86,10 @@ A React component body runs on every render. A Solid component body runs once. S
 - A part state built as `{ ...ctx.state, x }` becomes `merge(ctx.state, { get x() { ... } })`.
 - Solid refs are never called with `null`: hooks holding element refs check `isConnected`.
 - Composite roots move focus in a microtask: keyboard tests `await Promise.resolve(); flush()`.
+- A container element that descendants rendering later must be found inside (e.g. a positioner holding the popup) is published in `onSettled`, not from its ref.
+- React restores a controlled input after its change event; Solid doesn't. Hidden inputs that mirror a value write the rendered value back after native `change` events.
+- React's checkbox/radio `onChange` comes from `click` (with modifier keys): handle the change from `click`, or build the change details from the click event.
+- Solid runs refs before it sets attributes: work that reads `disabled`/`checked` belongs in an effect, not a ref.
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).
@@ -113,6 +117,10 @@ Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupS
 - Shared test helpers live in `test/` (upstream: `packages/react/test`).
 - `vitest run` hides console output: run with `--silent=false` to see Solid dev diagnostics.
 - Solid runs effects in creation order, while React runs a child's layout effects before its parent's: a test that relies on that order renders the parent's hook after its children.
+
+- With fake timers, `await vi.runOnlyPendingTimersAsync()` before `vi.useRealTimers()`, or animation frames stop for the rest of the file.
+- user-event's touch `click` has an empty `pointerType`; dispatch touch sequences by hand where the pointer type matters.
+- Use `<For keyed>` in tests where upstream relies on React `key` for stable identity.
 
 ## useRenderElement
 
