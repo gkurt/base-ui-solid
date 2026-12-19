@@ -1,9 +1,8 @@
 // Port of packages/react/src/tooltip/portal/TooltipPortal.test.tsx
 //
-// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class) stays
-// alongside `describeConformance`; `portalConformanceTests` runs from `test/` with `exhaustive` (its header
+// Solid: rewritten against `test-utils`. `portalConformanceTests` runs from `test/` with `exhaustive` (its header
 // lists what it drops).
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { isInaccessible } from '@testing-library/dom';
 import { Tooltip } from '..';
@@ -30,21 +29,6 @@ describe('<Tooltip.Portal />', () => {
         </Tooltip.Portal>
       </Tooltip.Root>
     ),
-  });
-
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      render(() => (
-        <Tooltip.Root open>
-          <Tooltip.Portal data-testid="portal" ref={ref} class="portal" />
-        </Tooltip.Root>
-      ));
-      const portal = screen.getByTestId('portal');
-      expect(portal).toBeInstanceOf(window.HTMLDivElement);
-      expect(portal).toHaveClass('portal');
-      expect(ref).toHaveBeenCalledWith(portal);
-    });
   });
 
 

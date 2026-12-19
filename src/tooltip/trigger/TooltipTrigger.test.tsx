@@ -1,15 +1,12 @@
 // Port of packages/react/src/tooltip/trigger/TooltipTrigger.test.tsx
 //
-// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
-// render function) stays alongside `describeConformance`.
-// Dropped: `beforeEach(resetBrowserPointer)` (browser-only) and 'opens on delayed hover when
-// rendered as a disabled toolbar button' (`skipIf(isJSDOM)`; it relies on real pointer events
-// reaching a disabled-looking toolbar button).
-import { describe, expect, it, vi } from 'vitest';
+// Solid: rewritten against `test-utils`.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, resetBrowserPointer, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
+import { Toolbar } from '../../toolbar';
 import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
@@ -26,49 +23,16 @@ async function wait(ms: number) {
 }
 
 describe('<Tooltip.Trigger />', () => {
+  // Tests here hover triggers with the real pointer and leave it resting on one, which the next
+  // render would put a fresh trigger under, opening the tooltip before the test interacts.
+  beforeEach(resetBrowserPointer);
+
   describeConformance((props) => <Tooltip.Trigger {...props} />, () => ({
     refInstanceof: window.HTMLButtonElement,
     render(node) {
       return render(() => <Tooltip.Root>{node()}</Tooltip.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    function renderTrigger(props: Tooltip.Trigger.Props) {
-      return render(() => (
-        <Tooltip.Root>
-          <Tooltip.Trigger data-testid="trigger" {...props} />
-        </Tooltip.Root>
-      ));
-    }
-
-    it('renders a button and forwards the ref', () => {
-      const ref = vi.fn();
-      renderTrigger({ ref });
-      const trigger = screen.getByTestId('trigger');
-      expect(trigger).toBeInstanceOf(window.HTMLButtonElement);
-      expect(ref).toHaveBeenCalledWith(trigger);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderTrigger({
-        class: (state) => (state.open ? 'is-open' : 'is-closed'),
-        style: (state) => ({ color: state.open ? 'red' : 'blue' }),
-      });
-      const trigger = screen.getByTestId('trigger');
-      expect(trigger).toHaveClass('is-closed');
-      expect(trigger.style.color).toBe('blue');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderTrigger({
-        render: (props, state) => <span {...(props as any)} data-state-open={String(state.open)} />,
-      });
-      const trigger = screen.getByTestId('trigger');
-      expect(trigger.tagName).toBe('SPAN');
-      expect(trigger).toHaveAttribute('data-state-open', 'false');
-    });
-  });
 
   it('throws a descriptive error when rendered without a root or a handle', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -160,6 +124,41 @@ describe('<Tooltip.Trigger />', () => {
     });
     expect(trigger).toHaveAttribute('data-popup-open');
   });
+
+  it.skipIf(isJSDOM)(
+    'opens on delayed hover when rendered as a disabled toolbar button',
+    async () => {
+      const user = userEvent.setup();
+      render(() => (
+        <Toolbar.Root>
+          <Tooltip.Root>
+            <Tooltip.Trigger
+              delay={20}
+              render={(props) => <Toolbar.Button {...props} disabled data-testid="trigger" />}
+            >
+              Push
+            </Tooltip.Trigger>
+            <Tooltip.Portal>
+              <Tooltip.Positioner>
+                <Tooltip.Popup data-testid="popup">Nothing to push</Tooltip.Popup>
+              </Tooltip.Positioner>
+            </Tooltip.Portal>
+          </Tooltip.Root>
+        </Toolbar.Root>
+      ));
+
+      const trigger = screen.getByTestId('trigger');
+
+      expect(trigger).not.toHaveAttribute('disabled');
+      expect(trigger).toHaveAttribute('aria-disabled', 'true');
+
+      await user.hover(trigger);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).not.toBe(null);
+      });
+    },
+  );
 
   describe('once the tooltip has unmounted', () => {
     it('stays closed when focus returns to the trigger after leaving the window', async () => {
