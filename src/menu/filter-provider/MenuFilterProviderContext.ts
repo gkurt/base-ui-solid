@@ -1,20 +1,19 @@
 // Port of packages/react/src/menu/filter-provider/MenuFilterProviderContext.ts
-//
-// Solid: `Menu.FilterProvider` and the filterable roots are not ported yet, so nothing provides
-// this context and `Menu.Root` / `Menu.SubmenuRoot` always take their plain path. The root types
-// are restated as components (upstream: `typeof MenuFilterRoot`, `typeof MenuFilterSubmenuRoot`),
-// and the options as a plain object (upstream: `MenuFilterProviderOptions`).
+// Solid: the context defaults to `null` (see PORTING.md); `options` is a getter object over the
+// provider's props.
 import { createContext } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+import type { MenuFilterRoot } from '../filter-root/MenuFilterRoot';
+import type { MenuFilterSubmenuRoot } from '../filter-submenu-root/MenuFilterSubmenuRoot';
+import type { MenuFilterProviderOptions } from './MenuFilterProviderOptions';
 
 /**
  * What `Menu.FilterProvider` hands to the root directly inside it: the filterable root
  * implementations (the provider is their only importer) and the filter props.
  */
 export interface MenuFilterProviderContext {
-  Root: (props: any) => JSX.Element;
-  SubmenuRoot: (props: any) => JSX.Element;
-  options: Record<string, unknown>;
+  Root: typeof MenuFilterRoot;
+  SubmenuRoot: typeof MenuFilterSubmenuRoot;
+  options: MenuFilterProviderOptions;
 }
 
 /**

@@ -1,6 +1,4 @@
 // Port of packages/react/src/select/index.parts.ts
-// Solid: the filtering parts (`FilterProvider`, `Input`, `Clear`, `Empty`, `useFilter`) are not
-// ported yet: they build on `filter-dropdown/**`.
 export { SelectRoot as Root } from './root/SelectRoot';
 export { SelectLabel as Label } from './label/SelectLabel';
 export { SelectTrigger as Trigger } from './trigger/SelectTrigger';
@@ -21,3 +19,10 @@ export { SelectGroup as Group } from './group/SelectGroup';
 export { SelectGroupLabel as GroupLabel } from './group-label/SelectGroupLabel';
 export { SelectSeparator as Separator } from './separator/SelectSeparator';
 
+
+// Filtering. The provider is the only part that bundles the filter implementation.
+export { SelectFilterProvider as FilterProvider } from './filter-provider/SelectFilterProvider';
+export { SelectInput as Input } from './input/SelectInput';
+export { SelectClear as Clear } from './clear/SelectClear';
+export { SelectEmpty as Empty } from './empty/SelectEmpty';
+export { getFilter as useFilter } from '../internals/filter';

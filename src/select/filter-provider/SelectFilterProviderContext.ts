@@ -1,17 +1,17 @@
 // Port of packages/react/src/select/filter-provider/SelectFilterProviderContext.ts
-// Solid: `SelectFilterRoot` and `SelectFilterProviderOptions` are not ported yet (they build on
-// `filter-dropdown/**`), so the root is typed as a plain component and the options loosely. No
-// provider sets the context yet.
+// Solid: the context defaults to `null` (see PORTING.md); `options` is a getter object over the
+// provider's props.
 import { createContext } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+import type { SelectFilterRoot } from '../filter-root/SelectFilterRoot';
+import type { SelectFilterProviderOptions } from './SelectFilterProviderOptions';
 
 /**
  * What `Select.FilterProvider` hands to the root directly inside it: the filterable root
  * implementation (the provider is its only importer) and the filter props.
  */
 export interface SelectFilterProviderContext {
-  Root: (props: any) => JSX.Element;
-  options: Record<string, unknown>;
+  Root: typeof SelectFilterRoot;
+  options: SelectFilterProviderOptions;
 }
 
 /** Non-null only directly below a provider. The root that consumes it resets it. */

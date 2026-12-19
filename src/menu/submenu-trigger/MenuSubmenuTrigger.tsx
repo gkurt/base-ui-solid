@@ -8,7 +8,7 @@
 // - The dev check for a disabled rendered element runs when `disabled` changes (upstream: after
 //   every commit).
 // - Events are native: `event.nativeEvent` is the event itself.
-import { createEffect, omit, onCleanup, untrack } from 'solid-js';
+import { createEffect, omit, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isElementDisabled } from '../../base-utils/isElementDisabled';
 import { warn } from '../../base-utils/warn';
@@ -334,13 +334,19 @@ function MenuSubmenuTriggerPlain(componentProps: MenuSubmenuTrigger.Props): JSX.
 export function MenuSubmenuTrigger(props: MenuSubmenuTrigger.Props): JSX.Element {
   const filterItem = useMenuFilterItem(props, 'submenu-trigger');
 
-  if (!filterItem.visible) {
-    return null;
-  }
+  // Solid: the filter's ref goes in the last layer; a JSX `ref` after a spread loses to the
+  // spread's own `ref`.
+  const mergedProps = filterItem.props
+    ? mergeProps(filterItem.props, props, { ref: filterItem.ref ?? undefined })
+    : mergeProps(props, { ref: filterItem.ref ?? undefined });
 
-  const mergedProps = filterItem.props ? mergeProps(filterItem.props, props) : props;
+  const element = () => (
+    <MenuSubmenuTriggerPlain
+      {...(mergedProps as MenuSubmenuTrigger.Props)}
+    />
+  );
 
-  return <MenuSubmenuTriggerPlain {...(mergedProps as MenuSubmenuTrigger.Props)} />;
+  return filterItem.filtered ? <Show when={filterItem.visible()}>{element()}</Show> : element();
 }
 
 export interface MenuSubmenuTriggerState {

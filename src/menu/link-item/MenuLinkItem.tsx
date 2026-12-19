@@ -1,7 +1,7 @@
 // Port of packages/react/src/menu/link-item/MenuLinkItem.tsx
 // Solid: props are read lazily and the state is a getter object. `ref` stays in the element props
 // (see PORTING.md).
-import { omit } from 'solid-js';
+import { omit, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useMenuFilterItem } from '../filter-root/MenuFilterContext';
 import { useMenuRootContext } from '../root/MenuRootContext';
@@ -82,11 +82,13 @@ function MenuLinkItemPlain(componentProps: MenuLinkItem.Props): JSX.Element {
 export function MenuLinkItem(props: MenuLinkItem.Props): JSX.Element {
   const filterItem = useMenuFilterItem(props);
 
-  if (!filterItem.visible) {
-    return null;
-  }
+  // Solid: the filter's ref goes in the last layer; a JSX `ref` after a spread loses to the
+  // spread's own `ref`.
+  const itemProps = mergeProps<MenuLinkItem.Props>(props, { ref: filterItem.ref ?? undefined });
 
-  return <MenuLinkItemPlain {...props} />;
+  const element = () => <MenuLinkItemPlain {...itemProps} />;
+
+  return filterItem.filtered ? <Show when={filterItem.visible()}>{element()}</Show> : element();
 }
 
 export interface MenuLinkItemState {
