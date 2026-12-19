@@ -14,5 +14,5 @@
     "paths": { "test-utils": ["./test/utils.ts"], "base-ui-solid/*": ["./src/*"] }
   },
   "include": ["src", "playground", "test"],
-  "exclude": ["node_modules", "test/e2e/build", "test/regressions/build"]
+  "exclude": ["node_modules", "test/e2e/build", "test/regressions/build", "test/screen-reader"]
 }
