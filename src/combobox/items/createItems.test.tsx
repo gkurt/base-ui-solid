@@ -696,10 +696,12 @@ describe('Combobox.createItems', () => {
     });
 
     it('updates a selected label when a stable accessor returns a new result', async () => {
-      let language: 'en' | 'es' = 'en';
+      // Solid: the accessor reads a signal, so the labels derived from it track the change
+      // (upstream re-renders the root with a new `locale`).
+      const [language, setLanguage] = signal<'en' | 'es'>('en');
       const items = Combobox.createItems(users, {
         getValue: getUserId,
-        getLabel: (u) => (language === 'es' && u.id === 1 ? 'Alicia' : u.name),
+        getLabel: (u) => (language() === 'es' && u.id === 1 ? 'Alicia' : u.name),
       });
       const [locale, setLocale] = signal<'en' | 'es'>('en');
 
@@ -719,8 +721,10 @@ describe('Combobox.createItems', () => {
       expect(input).toHaveValue('Alice');
       expect(screen.getByTestId('value')).toHaveTextContent('Alice');
 
-      language = 'es';
-      await act(() => setLocale('es'));
+      await act(() => {
+        setLanguage('es');
+        setLocale('es');
+      });
 
       expect(input).toHaveValue('Alicia');
       expect(screen.getByTestId('value')).toHaveTextContent('Alicia');

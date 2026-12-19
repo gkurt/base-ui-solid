@@ -92,10 +92,15 @@ function ComboboxItemInner(props: ComboboxItemInnerProps): JSX.Element {
       }
 
       const list = store.context.listRef.current;
-      list[currentIndex] = itemRef.current;
+      const element = itemRef.current;
+      list[currentIndex] = element;
 
       return () => {
-        delete list[currentIndex];
+        // Solid: an effect's cleanup runs right before its own re-run, not before every item's
+        // re-run as React does, so when items swap indexes another item may already own the slot.
+        if (list[currentIndex] === element) {
+          delete list[currentIndex];
+        }
       };
     },
   );
@@ -111,7 +116,10 @@ function ComboboxItemInner(props: ComboboxItemInnerProps): JSX.Element {
       visibleValues[currentIndex] = currentItemValue;
 
       return () => {
-        delete visibleValues[currentIndex];
+        // Solid: see the `listRef` cleanup above; only clear the slot this item still owns.
+        if (visibleValues[currentIndex] === currentItemValue) {
+          delete visibleValues[currentIndex];
+        }
       };
     },
   );
