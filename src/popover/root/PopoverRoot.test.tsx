@@ -11,8 +11,6 @@
 //   trigger when its pending hover delay elapses after another trigger takes over'.
 // - `popupConformanceTests` / `popupDismissConformanceTests` run from `test/` (their headers list
 //   what they drop).
-// Skipped (see the `SKIP(shared gap)` comment): 'keeps the popover open when Escape closes a nested
-// dialog after a backdrop press'.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createEffect, createSignal, onSettled, Show, untrack } from 'solid-js';
@@ -3145,11 +3143,7 @@ describe('<Popover.Root />', () => {
     });
   });
 
-  // SKIP(shared gap): upstream relies on React propagating the press on the nested Dialog's portaled
-  // backdrop through the React tree to the popover's capture handlers. `useDismiss` covers popup
-  // tree descendants (nested popovers, menus), but Dialog has no popup tree node, so its press
-  // counts as outside and closes the popover (taking the dialog with it).
-  it.skip('keeps the popover open when Escape closes a nested dialog after a backdrop press', async () => {
+  it('keeps the popover open when Escape closes a nested dialog after a backdrop press', async () => {
     const onPopoverOpenChange = vi.fn();
     const user = userEvent.setup();
     render(() => (
