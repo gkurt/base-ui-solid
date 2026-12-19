@@ -38,9 +38,14 @@ function waitForAnimationFrame() {
   });
 }
 
-// Upstream: `act(async () => { await waitForAnimationFrame(); })`.
+// Upstream: `act(async () => { await waitForAnimationFrame(); })`. Leaving `act` also renders
+// the updates React queued from the frame; `useTransitionStatus` writes those in a task after the
+// frame, so wait for that task too.
 async function actFrame() {
   await waitForAnimationFrame();
+  await new Promise((resolve) => {
+    setTimeout(resolve);
+  });
   flush();
 }
 
