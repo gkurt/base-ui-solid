@@ -32,9 +32,11 @@ describe('<Select.Root />', () => {
   });
 
   describe('closing before the popup attaches', () => {
-    // TODO(port): `onOpenChangeComplete(false)` fires, but the close then unmounts the portal
-    // (`mounted` and `forceMounted` are both false), so no hidden listbox is left; upstream keeps
-    // it mounted. Not yet traced to its cause in the shared popup-root / unmount-after-close layer.
+    // SKIP(timing): `onOpenChangeComplete(false)` fires, but no hidden listbox is left. Upstream
+    // keeps it mounted as a side effect of return focus: the popup's first commit arms
+    // `FloatingFocusManager`, the close returns focus to the trigger, and the trigger's `onFocus`
+    // sets `forceMounted`. Here the close lands in the same settle as the mount, before the focus
+    // manager arms its return focus, so the trigger is never focused.
     it.skip('finishes closing when a layout effect closes it on mount', async () => {
       const onOpenChangeComplete = vi.fn();
 
