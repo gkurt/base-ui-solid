@@ -1,15 +1,15 @@
 // Port of packages/react/src/preview-card/viewport/PreviewCardViewport.test.tsx
 //
 // Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, render
-// function) stays alongside `describeConformance`; `viewportConformanceTests` is ported as
-// 'Viewport conformance' for the cases that run in jsdom.
-// Dropped: the StrictMode variants and the
-// `skipIf(isJSDOM)` morphing / transition cases (CSS transitions).
-import { Errored } from 'solid-js';
+// function) stays alongside `describeConformance`; `viewportConformanceTests` (`openOn: 'focus'`)
+// runs from `test/viewportConformanceTests.tsx` (see its header for the simulated morph transitions
+// and the dropped StrictMode / fixed-positioner layout cases).
+import { Errored, For, omit } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
-import { flush, render, screen, waitFor } from 'test-utils';
+import { render, screen } from 'test-utils';
 import { PreviewCard } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { viewportConformanceTests } from '../../../test/viewportConformanceTests';
 
 describe('<PreviewCard.Viewport />', () => {
   describeConformance((props) => <PreviewCard.Viewport {...props} />, () => ({
@@ -67,81 +67,6 @@ describe('<PreviewCard.Viewport />', () => {
     });
   });
 
-  describe('Viewport conformance', () => {
-    it('renders children in the `current` container by default', async () => {
-      render(() => (
-        <PreviewCard.Root open>
-          <PreviewCard.Trigger href="#" delay={0}>
-            Trigger
-          </PreviewCard.Trigger>
-          <PreviewCard.Portal>
-            <PreviewCard.Positioner>
-              <PreviewCard.Popup>
-                <PreviewCard.Viewport data-testid="viewport">
-                  <div data-testid="content">Content</div>
-                </PreviewCard.Viewport>
-              </PreviewCard.Popup>
-            </PreviewCard.Positioner>
-          </PreviewCard.Portal>
-        </PreviewCard.Root>
-      ));
-
-      const currentContainer = screen.getByTestId('content').closest('[data-current]');
-      expect(currentContainer).not.toBe(null);
-      expect(currentContainer!.textContent).toBe('Content');
-      expect(document.querySelector('[data-previous]')).toBe(null);
-
-      const viewport = screen.getByTestId('viewport');
-      expect(viewport).not.toHaveAttribute('data-transitioning');
-      expect(viewport).not.toHaveAttribute('data-activation-direction');
-    });
-
-    it('remounts the `current` container when the active trigger changes', async () => {
-      render(() => (
-        <PreviewCard.Root>
-          {(arg: { payload: unknown }) => (
-            <>
-              <PreviewCard.Trigger href="#" delay={0} payload="first" data-testid="trigger1">
-                Trigger 1
-              </PreviewCard.Trigger>
-              <PreviewCard.Trigger href="#" delay={0} payload="second" data-testid="trigger2">
-                Trigger 2
-              </PreviewCard.Trigger>
-              <PreviewCard.Portal>
-                <PreviewCard.Positioner>
-                  <PreviewCard.Popup>
-                    <PreviewCard.Viewport>
-                      <span data-testid={`payload-${String(arg.payload)}`}>
-                        {String(arg.payload)}
-                      </span>
-                    </PreviewCard.Viewport>
-                  </PreviewCard.Popup>
-                </PreviewCard.Positioner>
-              </PreviewCard.Portal>
-            </>
-          )}
-        </PreviewCard.Root>
-      ));
-
-      screen.getByTestId('trigger1').focus();
-      flush();
-
-      const firstContent = await screen.findByTestId('payload-first');
-      const firstContainer = firstContent.closest('[data-current]');
-      expect(firstContainer).not.toBe(null);
-
-      screen.getByTestId('trigger2').focus();
-      flush();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('payload-second').closest('[data-current]')).not.toBe(null);
-      });
-      expect(screen.getByTestId('payload-second').closest('[data-current]')).not.toBe(
-        firstContainer,
-      );
-    });
-  });
-
   it('throws a descriptive error when rendered outside <PreviewCard.Positioner>', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -167,5 +92,30 @@ describe('<PreviewCard.Viewport />', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  viewportConformanceTests({
+    render,
+    openOn: 'focus',
+    createComponent: (props) => (
+      <PreviewCard.Root {...props.root}>
+        {(state: { payload: unknown }) => (
+          <>
+            <For each={props.triggers}>
+              {(trigger) => <PreviewCard.Trigger href="#" delay={0} {...omit(trigger, 'key')} />}
+            </For>
+            <PreviewCard.Portal {...props.portal}>
+              <PreviewCard.Positioner {...props.positioner}>
+                <PreviewCard.Popup {...props.popup}>
+                  <PreviewCard.Viewport {...props.viewport}>
+                    {props.renderContent(state.payload)}
+                  </PreviewCard.Viewport>
+                </PreviewCard.Popup>
+              </PreviewCard.Positioner>
+            </PreviewCard.Portal>
+          </>
+        )}
+      </PreviewCard.Root>
+    ),
   });
 });
