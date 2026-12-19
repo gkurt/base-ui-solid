@@ -8,7 +8,7 @@
 //   Upstream syncs them with `update()`, which runs `BasePopupStore.setState`. To keep that,
 //   `BasePopupStore` resolves synced keys into the state it commits, remembers the state it last
 //   committed, and replays `setState` when a synced key changes (see `notifyListeners`).
-import { flush, untrack } from 'solid-js';
+import { flush, runWithOwner, untrack } from 'solid-js';
 import { ReactStore } from '../../base-utils/store';
 import { EMPTY_OBJECT } from '../../base-utils/empty';
 import { createEventEmitter } from './createEventEmitter';
@@ -464,7 +464,10 @@ export abstract class BasePopupStore<
     }
     let resolved: Record<PropertyKey, unknown> | undefined;
     for (const [key, derived] of this.derivedKeys) {
-      const value = untrack(derived.read);
+      // The write may come from a ref callback (a popup element registering itself), where Solid
+      // dev forbids creating a computation; a compiled prop such as `open={a() && b()}` creates a
+      // memo when read. Reading it outside the ref's owner keeps that transient memo legal.
+      const value = runWithOwner(null, () => untrack(derived.read));
       if (value === undefined && derived.fallback) {
         continue;
       }

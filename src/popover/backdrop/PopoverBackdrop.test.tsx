@@ -1,10 +1,9 @@
 // Port of packages/react/src/popover/backdrop/PopoverBackdrop.test.tsx
 //
-// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
-// render function) stays alongside `describeConformance`. `RecordState`'s layout effect becomes a
-// `createEffect` on the state's `transitionStatus`. `user.hover` becomes mouse events (the hover
-// trigger only reacts to mouse pointer events).
-import { describe, expect, it, vi } from 'vitest';
+// Solid: rewritten against `test-utils`. `RecordState`'s layout effect becomes a `createEffect` on
+// the state's `transitionStatus`. `user.hover` becomes mouse events (the hover trigger only reacts
+// to mouse pointer events).
+import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createEffect } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
@@ -19,43 +18,6 @@ describe('<Popover.Backdrop />', () => {
     },
   }));
 
-  describe('conformance', () => {
-    function renderBackdrop(props: Popover.Backdrop.Props) {
-      return render(() => (
-        <Popover.Root open>
-          <Popover.Backdrop data-testid="backdrop" {...props} />
-        </Popover.Root>
-      ));
-    }
-
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderBackdrop({ ref });
-      const backdrop = screen.getByTestId('backdrop');
-      expect(backdrop).toBeInstanceOf(window.HTMLDivElement);
-      expect(backdrop).toHaveAttribute('role', 'presentation');
-      expect(ref).toHaveBeenCalledWith(backdrop);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderBackdrop({
-        class: (state) => (state.open ? 'is-open' : 'is-closed'),
-        style: { color: 'red' },
-      });
-      const backdrop = screen.getByTestId('backdrop');
-      expect(backdrop).toHaveClass('is-open');
-      expect(backdrop.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderBackdrop({
-        render: (props, state) => <section {...props} data-state-open={String(state.open)} />,
-      });
-      const backdrop = screen.getByTestId('backdrop');
-      expect(backdrop.tagName).toBe('SECTION');
-      expect(backdrop).toHaveAttribute('data-state-open', 'true');
-    });
-  });
 
   it.each([false, true])(
     'does not start an entry phase when initially open (controlled=%s)',

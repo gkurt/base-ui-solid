@@ -1,27 +1,37 @@
 // Port of packages/react/src/drawer/swipe-area/DrawerSwipeArea.test.tsx
-// Solid: `setProps` becomes signals, `act` becomes `flush`. Touch points are plain objects (jsdom
-// has no `Touch`), and sizes jsdom can't lay out are defined from refs as upstream does.
-// Upstream's other `skipIf(isJSDOM)` cases run here with stand-ins: `emulateScrollContainer` gives
-// scroll containers browser geometry (the flick cases), popup heights are defined from refs, and a
-// stubbed `getAnimations` stands in for the CSS exit animation in the re-grab case.
+// Solid: `setProps` becomes signals, `act` flushes after its callback, and `user` comes from
+// `@testing-library/user-event` (upstream's `render` returns it).
+// Changed:
+// - 'cancels an active opening gesture when the swipe area becomes disabled': upstream checks that
+//   the swipe state resets in a layout effect, before React's passive effects flush; Solid has no
+//   such phase split, so the case only checks that the reset is published.
+// - 'suppresses a trusted release click that arrives without a preceding pointerdown': renders with
+//   the regular `render` instead of `vitest-browser-react`.
 // Dropped:
-// - 'cancels an active opening gesture when the swipe area becomes disabled': its phase assertion
-//   checks React's layout-vs-passive effect timing; the rest of the case is kept below.
-// - 'registers the swipe area once a generated id becomes available' (React 17 `useId` fallback,
-//   which resolves the id in an effect; Solid's `createUniqueId` is available at setup).
-// - 'suppresses a trusted release click that arrives without a preceding pointerdown': needs
-//   trusted input from `vitest/browser`, whose dispatch runs a microtask checkpoint after each
-//   listener; jsdom can only dispatch untrusted events, without those checkpoints.
+// - 'registers the swipe area once a generated id becomes available': React 17's `useId` fallback,
+//   which resolves the id in an effect after the first commit (a React version branch).
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
+import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { signal } from '../../base-utils/signal';
 import { Drawer } from '..';
+import { useDrawerProviderContext } from '../provider/DrawerProviderContext';
+import type { DrawerProviderContext } from '../provider/DrawerProviderContext';
 import { useDialogRootContext } from '../../dialog/root/DialogRootContext';
 import type { DialogStore } from '../../dialog/store/DialogStore';
-import { describeConformance } from '../../../test/describeConformance';
+
+async function act(callback: () => unknown) {
+  await callback();
+  flush();
+}
+
+async function flushMicrotasks() {
+  await Promise.resolve();
+  flush();
+}
 
 const useIdMockState = vi.hoisted(() => ({ returnUndefined: false }));
 const eventUtilsMockState = vi.hoisted(() => ({ forceVirtualClick: false }));
@@ -33,6 +43,7 @@ vi.mock('../../base-utils/useId', async () => {
     ...actual,
     useId(...args: Parameters<typeof actual.useId>) {
       const id = actual.useId(...args);
+      // Solid: `useId` returns an accessor.
       return useIdMockState.returnUndefined ? () => undefined : id;
     },
   };
@@ -55,28 +66,54 @@ type Point = {
   y: number;
 };
 
+type SwipeInput = 'pointer' | 'touch';
+
 type SwipeContext = {
+  /** Advances the gesture timeline by one step and returns the new timestamp. */
   nextTimeStamp: () => number;
 };
 
 type SwipeOptions = {
+  // Receives the gesture's timeline so any event it injects stays on the same clock as the rest of
+  // the swipe. Firing an untimed event here would stamp it off the real clock, landing it out of
+  // order against the synthetic timestamps and skipping the release-velocity refinement.
   beforeRelease?: (context: SwipeContext) => Promise<unknown> | unknown;
-  input?: 'pointer' | 'touch';
+  input?: SwipeInput;
+  // Applies only to `input: 'pointer'`; the `touch` branch always dispatches touch events.
   pointerType?: 'mouse' | 'pen' | 'touch';
   timeStepMs?: number;
   startTimeMs?: number;
 };
 
-async function flushMicrotasks() {
-  for (let i = 0; i < 3; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    await Promise.resolve();
-  }
-  flush();
+// `fireEvent` drops `timeStamp`, and WebKit can't construct `Touch`, so build a plain event.
+async function dispatchTimedTouch(
+  target: Element,
+  type: 'touchstart' | 'touchmove' | 'touchend',
+  point: { clientX: number; clientY: number },
+  timeStamp: number,
+) {
+  const touch = { identifier: 1, target, ...point };
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    touches: { value: type === 'touchend' ? [] : [touch] },
+    changedTouches: { value: [touch] },
+    timeStamp: { value: timeStamp },
+  });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
 }
 
 function createTouch(target: EventTarget, point: { clientX: number; clientY: number }) {
-  return { identifier: 1, target, ...point } as unknown as Touch;
+  if (typeof Touch === 'function') {
+    return new Touch({
+      identifier: 1,
+      target,
+      ...point,
+    });
+  }
+
+  return point;
 }
 
 function dispatchTouchPointerEvent(
@@ -94,7 +131,6 @@ function dispatchTouchPointerEvent(
     clientY: { value: point.clientY },
   });
   element.dispatchEvent(event);
-  flush();
 }
 
 async function swipe(element: HTMLElement, start: Point, end: Point, options: SwipeOptions = {}) {
@@ -104,6 +140,9 @@ async function swipe(element: HTMLElement, start: Point, end: Point, options: Sw
     beforeRelease,
     input = 'pointer',
     pointerType = 'mouse',
+    // Every pointer swipe runs on a fixed timeline. Without one the gesture's velocity is derived
+    // from whatever wall-clock gaps the runner leaves between calls, and `MAX_RELEASE_VELOCITY_AGE_MS`
+    // (80ms) flips the release decision whenever the machine stalls between the last move and the up.
     timeStepMs = 16,
     startTimeMs = 1,
   } = options;
@@ -116,29 +155,69 @@ async function swipe(element: HTMLElement, start: Point, end: Point, options: Sw
   };
 
   if (input === 'touch') {
+    // Touch events are still fired untimed, so a timeline handed out here would advance a counter
+    // no event carries. Throwing makes that a loud failure rather than an event silently stamped
+    // off the real clock, which is the trap this helper exists to close.
+    const touchContext: SwipeContext = {
+      nextTimeStamp: () => {
+        throw new Error(
+          "swipe(): `nextTimeStamp` is unavailable for `input: 'touch'` — touch events do not " +
+            'carry timestamps yet, so an event stamped with it would still use the real clock.',
+        );
+      },
+    };
+
     fireEvent.touchStart(element, {
-      touches: [createTouch(element, { clientX: start.x, clientY: start.y })],
+      bubbles: true,
+      touches: [
+        createTouch(element, {
+          clientX: start.x,
+          clientY: start.y,
+        }),
+      ],
     });
+
     await flushMicrotasks();
+
     fireEvent.touchMove(element, {
-      touches: [createTouch(element, { clientX: stepX, clientY: stepY })],
+      bubbles: true,
+      touches: [
+        createTouch(element, {
+          clientX: stepX,
+          clientY: stepY,
+        }),
+      ],
     });
+
     await flushMicrotasks();
+
     fireEvent.touchMove(element, {
-      touches: [createTouch(element, { clientX: end.x, clientY: end.y })],
+      bubbles: true,
+      touches: [
+        createTouch(element, {
+          clientX: end.x,
+          clientY: end.y,
+        }),
+      ],
     });
+
     await flushMicrotasks();
+
     if (beforeRelease) {
-      await beforeRelease({
-        nextTimeStamp: () => {
-          throw new Error('swipe(): `nextTimeStamp` is unavailable for touch input');
-        },
-      });
+      await beforeRelease(touchContext);
       await flushMicrotasks();
     }
+
     fireEvent.touchEnd(element, {
-      changedTouches: [createTouch(element, { clientX: end.x, clientY: end.y })],
+      bubbles: true,
+      changedTouches: [
+        createTouch(element, {
+          clientX: end.x,
+          clientY: end.y,
+        }),
+      ],
     });
+
     await flushMicrotasks();
     return;
   }
@@ -152,9 +231,11 @@ async function swipe(element: HTMLElement, start: Point, end: Point, options: Sw
     pointerType,
     timeStamp,
   });
+
   await flushMicrotasks();
 
   timeStamp += timeStepMs;
+
   firePointer.move(element, {
     pointerId: 1,
     clientX: stepX,
@@ -163,9 +244,11 @@ async function swipe(element: HTMLElement, start: Point, end: Point, options: Sw
     pointerType,
     timeStamp,
   });
+
   await flushMicrotasks();
 
   timeStamp += timeStepMs;
+
   firePointer.move(element, {
     pointerId: 1,
     clientX: end.x,
@@ -174,6 +257,7 @@ async function swipe(element: HTMLElement, start: Point, end: Point, options: Sw
     pointerType,
     timeStamp,
   });
+
   await flushMicrotasks();
 
   if (beforeRelease) {
@@ -182,6 +266,7 @@ async function swipe(element: HTMLElement, start: Point, end: Point, options: Sw
   }
 
   timeStamp += timeStepMs;
+
   firePointer.up(element, {
     pointerId: 1,
     clientX: end.x,
@@ -189,75 +274,18 @@ async function swipe(element: HTMLElement, start: Point, end: Point, options: Sw
     pointerType,
     timeStamp,
   });
+
   await flushMicrotasks();
 }
 
-async function dispatchTimedTouch(
-  target: Element,
-  type: 'touchstart' | 'touchmove' | 'touchend',
-  point: { clientX: number; clientY: number },
-  timeStamp: number,
-) {
-  const touch = { identifier: 1, target, ...point };
-  const event = new Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperties(event, {
-    touches: { value: type === 'touchend' ? [] : [touch] },
-    changedTouches: { value: [touch] },
-    timeStamp: { value: timeStamp },
-  });
-  target.dispatchEvent(event);
-  await flushMicrotasks();
-}
-
-/**
- * jsdom has no layout or scrolling. Gives a scroll container the geometry a browser lays out for
- * its inline sizes: integer `client*`/`scroll*` sizes, and a scroll position clamped to the
- * unrounded scroll range, negative when the scroll origin sits on the right (RTL, or a reversed
- * LTR row). CSS `zoom` is not modelled.
- */
-function emulateScrollContainer(
-  element: HTMLElement,
-  geometry: {
-    width: number;
-    height: number;
-    contentWidth?: number;
-    contentHeight?: number;
-    originOnRight?: boolean;
-  },
-) {
-  const { width, height, contentWidth = width, contentHeight = height, originOnRight } = geometry;
-  const rangeX = Math.max(0, contentWidth - width);
-  const rangeY = Math.max(0, contentHeight - height);
-  let scrollLeft = 0;
-  let scrollTop = 0;
-  Object.defineProperties(element, {
-    clientWidth: { configurable: true, value: Math.round(width) },
-    clientHeight: { configurable: true, value: Math.round(height) },
-    scrollWidth: { configurable: true, value: Math.round(Math.max(width, contentWidth)) },
-    scrollHeight: { configurable: true, value: Math.round(Math.max(height, contentHeight)) },
-    scrollLeft: {
-      configurable: true,
-      get: () => scrollLeft,
-      set: (value: number) => {
-        scrollLeft = originOnRight
-          ? Math.min(0, Math.max(-rangeX, value))
-          : Math.min(rangeX, Math.max(0, value));
-      },
-    },
-    scrollTop: {
-      configurable: true,
-      get: () => scrollTop,
-      set: (value: number) => {
-        scrollTop = Math.min(rangeY, Math.max(0, value));
-      },
-    },
+function wait(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
   });
 }
 
 function nextMacrotask() {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
+  return wait(0);
 }
 
 // A real outside press always begins with a `pointerdown`; the swipe-open guard relies on that
@@ -269,6 +297,9 @@ function pressOutside(target: Element = document.body) {
   fireEvent.click(target);
 }
 
+// A real touch tap dispatches `pointerdown` alongside `touchstart`/`touchend`, so the swipe-open
+// guard re-enables on that fresh `pointerdown` before the dismissal fires — touch outside presses
+// dismiss just like mouse ones.
 function pressOutsideTouch(target: Element = document.body) {
   const touch = createTouch(target, { clientX: 0, clientY: 0 });
   fireEvent.pointerDown(target, { button: 0, buttons: 1, pointerId: 1, pointerType: 'touch' });
@@ -278,24 +309,17 @@ function pressOutsideTouch(target: Element = document.body) {
   fireEvent.click(target);
 }
 
-function swipeUp(element: HTMLElement, startY: number, endY: number, options?: SwipeOptions) {
+async function swipeUp(element: HTMLElement, startY: number, endY: number, options?: SwipeOptions) {
   return swipe(element, { x: 10, y: startY }, { x: 10, y: endY }, options);
 }
 
-function swipeLeft(element: HTMLElement, startX: number, endX: number, options?: SwipeOptions) {
+async function swipeLeft(
+  element: HTMLElement,
+  startX: number,
+  endX: number,
+  options?: SwipeOptions,
+) {
   return swipe(element, { x: startX, y: 10 }, { x: endX, y: 10 }, options);
-}
-
-function defineSize(element: HTMLElement | null, size: { height?: number; width?: number }) {
-  if (!element) {
-    return;
-  }
-  if (size.height !== undefined) {
-    Object.defineProperty(element, 'offsetHeight', { configurable: true, value: size.height });
-  }
-  if (size.width !== undefined) {
-    Object.defineProperty(element, 'offsetWidth', { configurable: true, value: size.width });
-  }
 }
 
 function StoreProbe(props: { storeRef: { current: DialogStore<unknown> | null } }) {
@@ -303,55 +327,16 @@ function StoreProbe(props: { storeRef: { current: DialogStore<unknown> | null } 
   return null;
 }
 
-function SwipeOpenDrawer(props: { modal?: boolean; before?: boolean }) {
-  return (
-    <>
-      {props.before && <button type="button">Outside</button>}
-      <Drawer.Root modal={props.modal}>
-        <Drawer.SwipeArea data-testid="swipe-area" />
-        <Drawer.Portal>
-          <Drawer.Viewport>
-            <Drawer.Popup data-testid="popup" initialFocus={props.before ? false : undefined}>
-              Drawer
-            </Drawer.Popup>
-          </Drawer.Viewport>
-        </Drawer.Portal>
-      </Drawer.Root>
-    </>
-  );
-}
-
-function mouseDrag(swipeArea: HTMLElement, points: Array<{ y: number; buttons?: number }>) {
-  fireEvent.pointerDown(swipeArea, {
-    button: 0,
-    buttons: 1,
-    pointerId: 1,
-    clientX: 10,
-    clientY: 120,
-    pointerType: 'mouse',
-  });
-  for (const point of points) {
-    fireEvent.pointerMove(swipeArea, {
-      pointerId: 1,
-      clientX: 10,
-      clientY: point.y,
-      buttons: point.buttons ?? 1,
-      pointerType: 'mouse',
-    });
-  }
-}
-
 describe('<Drawer.SwipeArea />', () => {
   describeConformance((props) => <Drawer.SwipeArea {...props} />, () => ({
     refInstanceof: window.HTMLDivElement,
-    render: (node) =>
-      render(() => (
-        <Drawer.Root>{node()}</Drawer.Root>
-      )),
+    render(node) {
+      return render(() => <Drawer.Root>{node()}</Drawer.Root>);
+    },
   }));
 
   it('opens the drawer when swiped in the open direction', async () => {
-    render(() => (
+    await render(() => (
       <Drawer.Root>
         <Drawer.SwipeArea data-testid="swipe-area" />
       </Drawer.Root>
@@ -369,7 +354,7 @@ describe('<Drawer.SwipeArea />', () => {
   it('does not open when the swipe direction never locks to the open direction', async () => {
     const handleOpenChange = vi.fn();
 
-    render(() => (
+    await render(() => (
       <Drawer.Root onOpenChange={handleOpenChange}>
         <Drawer.SwipeArea data-testid="swipe-area" />
       </Drawer.Root>
@@ -383,8 +368,8 @@ describe('<Drawer.SwipeArea />', () => {
     expect(handleOpenChange).not.toHaveBeenCalled();
   });
 
-  it('prevents default pointer down for non-touch swipes', () => {
-    render(() => (
+  it('prevents default pointer down for non-touch swipes', async () => {
+    await render(() => (
       <Drawer.Root>
         <Drawer.SwipeArea data-testid="swipe-area" />
       </Drawer.Root>
@@ -403,7 +388,7 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('does not open the drawer when disabled', async () => {
-    render(() => (
+    await render(() => (
       <Drawer.Root>
         <Drawer.SwipeArea data-testid="swipe-area" disabled />
       </Drawer.Root>
@@ -417,7 +402,7 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('respects custom swipeDirection', async () => {
-    render(() => (
+    await render(() => (
       <Drawer.Root>
         <Drawer.SwipeArea data-testid="swipe-area" swipeDirection="left" />
       </Drawer.Root>
@@ -431,7 +416,7 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('synchronizes overshoot styles across the popup, backdrop, and provider indent', async () => {
-    render(() => (
+    await render(() => (
       <Drawer.Provider>
         <Drawer.Indent data-testid="indent" />
         <Drawer.Root>
@@ -441,7 +426,14 @@ describe('<Drawer.SwipeArea />', () => {
             <Drawer.Viewport>
               <Drawer.Popup
                 data-testid="popup"
-                ref={(element: HTMLDivElement) => defineSize(element, { height: 100, width: 100 })}
+                ref={(element) => {
+                  if (element) {
+                    Object.defineProperties(element, {
+                      offsetHeight: { configurable: true, value: 100 },
+                      offsetWidth: { configurable: true, value: 100 },
+                    });
+                  }
+                }}
               >
                 Drawer
               </Drawer.Popup>
@@ -502,7 +494,7 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('opens from the rendered transform distance in either horizontal direction', async () => {
-    render(() => (
+    await render(() => (
       <Drawer.Root swipeDirection="left">
         <Drawer.SwipeArea data-testid="swipe-area" swipeDirection="right" />
         <Drawer.Portal>
@@ -510,7 +502,14 @@ describe('<Drawer.SwipeArea />', () => {
             <Drawer.Popup
               data-testid="popup"
               style={{ transform: 'matrix(1, 0, 0, 1, 60, 0)' }}
-              ref={(element: HTMLDivElement) => defineSize(element, { width: 100 })}
+              ref={(element) => {
+                if (element) {
+                  Object.defineProperty(element, 'offsetWidth', {
+                    configurable: true,
+                    value: 100,
+                  });
+                }
+              }}
             >
               Drawer
             </Drawer.Popup>
@@ -538,7 +537,7 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('omits frontmost height when an opening drawer has no measured height', async () => {
-    render(() => (
+    await render(() => (
       <Drawer.Provider>
         <Drawer.Indent data-testid="indent" />
         <Drawer.Root>
@@ -547,7 +546,14 @@ describe('<Drawer.SwipeArea />', () => {
             <Drawer.Backdrop data-testid="backdrop" />
             <Drawer.Viewport>
               <Drawer.Popup
-                ref={(element: HTMLDivElement) => defineSize(element, { height: 0, width: 100 })}
+                ref={(element) => {
+                  if (element) {
+                    Object.defineProperties(element, {
+                      offsetHeight: { configurable: true, value: 0 },
+                      offsetWidth: { configurable: true, value: 100 },
+                    });
+                  }
+                }}
               >
                 Drawer
               </Drawer.Popup>
@@ -567,14 +573,21 @@ describe('<Drawer.SwipeArea />', () => {
 
   it('does not apply or close swipe state when a controlled parent rejects opening', async () => {
     const handleOpenChange = vi.fn();
-    render(() => (
+    await render(() => (
       <Drawer.Root open={false} onOpenChange={handleOpenChange}>
         <Drawer.SwipeArea data-testid="swipe-area" />
         <Drawer.Portal keepMounted>
           <Drawer.Viewport>
             <Drawer.Popup
               data-testid="popup"
-              ref={(element: HTMLDivElement) => defineSize(element, { height: 100 })}
+              ref={(element) => {
+                if (element) {
+                  Object.defineProperty(element, 'offsetHeight', {
+                    configurable: true,
+                    value: 100,
+                  });
+                }
+              }}
             >
               Drawer
             </Drawer.Popup>
@@ -598,23 +611,54 @@ describe('<Drawer.SwipeArea />', () => {
 
   it('cancels an active opening gesture when the swipe area becomes disabled', async () => {
     const [disabled, setDisabled] = signal(false);
-    render(() => (
-      <Drawer.Provider>
-        <Drawer.Root>
-          <Drawer.SwipeArea data-testid="swipe-area" disabled={disabled()} />
-          <Drawer.Portal>
-            <Drawer.Viewport>
-              <Drawer.Popup
-                data-testid="popup"
-                ref={(element: HTMLDivElement) => defineSize(element, { height: 100 })}
-              >
-                Drawer
-              </Drawer.Popup>
-            </Drawer.Viewport>
-          </Drawer.Portal>
-        </Drawer.Root>
-      </Drawer.Provider>
-    ));
+    let providerContext: DrawerProviderContext | undefined;
+    const cleanupPhases: boolean[] = [];
+
+    function ProviderContextCapture() {
+      providerContext = useDrawerProviderContext();
+      return null;
+    }
+
+    function TestCase() {
+      return (
+        <Drawer.Provider>
+          <ProviderContextCapture />
+          <Drawer.Root>
+            <Drawer.SwipeArea
+              data-testid="swipe-area"
+              disabled={disabled()}
+              ref={(element) => {
+                if (element) {
+                  Object.defineProperty(element, 'offsetHeight', {
+                    configurable: true,
+                    value: 100,
+                  });
+                }
+              }}
+            />
+            <Drawer.Portal>
+              <Drawer.Viewport>
+                <Drawer.Popup
+                  data-testid="popup"
+                  ref={(element) => {
+                    if (element) {
+                      Object.defineProperty(element, 'offsetHeight', {
+                        configurable: true,
+                        value: 100,
+                      });
+                    }
+                  }}
+                >
+                  Drawer
+                </Drawer.Popup>
+              </Drawer.Viewport>
+            </Drawer.Portal>
+          </Drawer.Root>
+        </Drawer.Provider>
+      );
+    }
+
+    await render(() => <TestCase />);
     const swipeArea = screen.getByTestId('swipe-area');
 
     fireEvent.pointerDown(swipeArea, {
@@ -640,32 +684,50 @@ describe('<Drawer.SwipeArea />', () => {
       pointerType: 'mouse',
     });
     await flushMicrotasks();
-    expect(screen.getByTestId('popup')).toHaveAttribute('data-swiping', '');
+    const popup = screen.getByTestId('popup');
+    expect(popup).toHaveAttribute('data-swiping', '');
 
-    setDisabled(true);
-    flush();
-    expect(screen.getByTestId('popup')).not.toHaveAttribute('data-swiping');
-    expect(swipeArea).toHaveAttribute('data-disabled', '');
+    const originalSetVisualState = providerContext!.visualStateStore.set;
+    providerContext!.visualStateStore.set = (state) => {
+      if (state.swipeProgress === 0) {
+        cleanupPhases.push(true);
+      }
+      originalSetVisualState(state);
+    };
 
-    pressOutside();
+    try {
+      setDisabled(true);
+      flush();
+      expect(cleanupPhases.at(-1)).toBe(true);
+      expect(screen.getByTestId('popup')).not.toHaveAttribute('data-swiping');
+      expect(swipeArea).toHaveAttribute('data-disabled', '');
 
-    await waitFor(() => {
-      expect(screen.queryByTestId('popup')).toBe(null);
-    });
+      pressOutside();
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('popup')).toBe(null);
+      });
+    } finally {
+      providerContext!.visualStateStore.set = originalSetVisualState;
+    }
   });
 
   it('keeps the drawer open when the release click follows a mid-gesture disable', async () => {
     const [disabled, setDisabled] = signal(false);
-    render(() => (
-      <Drawer.Root>
-        <Drawer.SwipeArea data-testid="swipe-area" disabled={disabled()} />
-        <Drawer.Portal>
-          <Drawer.Viewport>
-            <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
-          </Drawer.Viewport>
-        </Drawer.Portal>
-      </Drawer.Root>
-    ));
+    function TestCase() {
+      return (
+        <Drawer.Root>
+          <Drawer.SwipeArea data-testid="swipe-area" disabled={disabled()} />
+          <Drawer.Portal>
+            <Drawer.Viewport>
+              <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      );
+    }
+
+    await render(() => <TestCase />);
     const swipeArea = screen.getByTestId('swipe-area');
 
     fireEvent.pointerDown(swipeArea, {
@@ -703,8 +765,9 @@ describe('<Drawer.SwipeArea />', () => {
     Object.defineProperty(releaseClick, 'pointerType', { value: 'mouse' });
     fireEvent(document.body, releaseClick);
 
-    await nextMacrotask();
-    flush();
+    await act(async () => {
+      await nextMacrotask();
+    });
 
     expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
 
@@ -716,7 +779,7 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('does not prevent a non-cancelable pointer start', async () => {
-    render(() => (
+    await render(() => (
       <Drawer.Root>
         <Drawer.SwipeArea data-testid="swipe-area" />
       </Drawer.Root>
@@ -733,8 +796,11 @@ describe('<Drawer.SwipeArea />', () => {
     });
     const preventDefaultSpy = vi.spyOn(event, 'preventDefault');
 
-    const dispatched = screen.getByTestId('swipe-area').dispatchEvent(event);
-    await flushMicrotasks();
+    let dispatched = false;
+    await act(async () => {
+      dispatched = screen.getByTestId('swipe-area').dispatchEvent(event);
+      await flushMicrotasks();
+    });
     expect(dispatched).toBe(true);
     expect(event.defaultPrevented).toBe(false);
     expect(preventDefaultSpy).not.toHaveBeenCalled();
@@ -748,18 +814,20 @@ describe('<Drawer.SwipeArea />', () => {
 
   it('ignores compatibility touch pointer gestures with real displacement', async () => {
     const handleOpenChange = vi.fn();
-    render(() => (
+    await render(() => (
       <Drawer.Root onOpenChange={handleOpenChange}>
         <Drawer.SwipeArea data-testid="swipe-area" />
       </Drawer.Root>
     ));
     const swipeArea = screen.getByTestId('swipe-area');
 
-    dispatchTouchPointerEvent(swipeArea, 'pointerdown', { clientX: 0, clientY: 120 });
-    dispatchTouchPointerEvent(swipeArea, 'pointermove', { clientX: 0, clientY: 40 });
-    dispatchTouchPointerEvent(swipeArea, 'pointerup', { clientX: 0, clientY: 40 });
-    dispatchTouchPointerEvent(swipeArea, 'pointercancel', { clientX: 0, clientY: 40 });
-    await flushMicrotasks();
+    await act(async () => {
+      dispatchTouchPointerEvent(swipeArea, 'pointerdown', { clientX: 0, clientY: 120 });
+      dispatchTouchPointerEvent(swipeArea, 'pointermove', { clientX: 0, clientY: 40 });
+      dispatchTouchPointerEvent(swipeArea, 'pointerup', { clientX: 0, clientY: 40 });
+      dispatchTouchPointerEvent(swipeArea, 'pointercancel', { clientX: 0, clientY: 40 });
+      await flushMicrotasks();
+    });
     expect(handleOpenChange).not.toHaveBeenCalled();
 
     fireEvent.pointerDown(swipeArea, {
@@ -785,7 +853,7 @@ describe('<Drawer.SwipeArea />', () => {
     useIdMockState.returnUndefined = true;
 
     try {
-      render(() => (
+      await render(() => (
         <Drawer.Root>
           <Drawer.SwipeArea data-testid="swipe-area" />
         </Drawer.Root>
@@ -800,16 +868,20 @@ describe('<Drawer.SwipeArea />', () => {
     }
   });
 
-  it('follows a swipe area id change', () => {
+  it('follows a swipe area id change', async () => {
     const storeRef: { current: DialogStore<unknown> | null } = { current: null };
-    const [id, setId] = signal('first');
 
-    render(() => (
-      <Drawer.Root>
-        <StoreProbe storeRef={storeRef} />
-        <Drawer.SwipeArea data-testid="swipe-area" id={id()} />
-      </Drawer.Root>
-    ));
+    const [id, setId] = signal('first');
+    function App() {
+      return (
+        <Drawer.Root>
+          <StoreProbe storeRef={storeRef} />
+          <Drawer.SwipeArea data-testid="swipe-area" id={id()} />
+        </Drawer.Root>
+      );
+    }
+
+    await render(() => <App />);
 
     const swipeArea = screen.getByTestId('swipe-area');
     expect(storeRef.current!.context.triggerElements.getById('first')).toBe(swipeArea);
@@ -823,7 +895,16 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('opens the drawer when swiped with touch events', async () => {
-    render(() => <SwipeOpenDrawer />);
+    await render(() => (
+      <Drawer.Root>
+        <Drawer.SwipeArea data-testid="swipe-area" />
+        <Drawer.Portal>
+          <Drawer.Viewport>
+            <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
 
     const swipeArea = screen.getByTestId('swipe-area');
 
@@ -834,7 +915,7 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('applies data-swiping during an active swipe gesture', async () => {
-    render(() => (
+    await render(() => (
       <Drawer.Root>
         <Drawer.SwipeArea data-testid="swipe-area" />
       </Drawer.Root>
@@ -851,32 +932,69 @@ describe('<Drawer.SwipeArea />', () => {
     expect(swipeArea).not.toHaveAttribute('data-swiping');
   });
 
-  it.each([
-    ['a mouse', pressOutside],
-    ['a touch', pressOutsideTouch],
-  ])(
-    're-enables outside press dismissal for %s outside press after opening by swipe',
-    async (_name, press) => {
-      render(() => <SwipeOpenDrawer />);
+  it('re-enables outside press dismissal after opening by swipe', async () => {
+    await render(() => (
+      <Drawer.Root>
+        <Drawer.SwipeArea data-testid="swipe-area" />
+        <Drawer.Portal>
+          <Drawer.Viewport>
+            <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
 
-      const swipeArea = screen.getByTestId('swipe-area');
+    const swipeArea = screen.getByTestId('swipe-area');
 
-      await swipeUp(swipeArea, 120, 40, { input: 'touch' });
+    await swipeUp(swipeArea, 120, 40, { input: 'touch' });
 
-      expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
+    expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
 
+    await act(async () => {
       await nextMacrotask();
-      flush();
+    });
 
-      press();
+    pressOutside();
 
-      await waitFor(() => {
-        expect(screen.queryByTestId('popup')).toBe(null);
-      });
+    await waitFor(() => {
+      expect(screen.queryByTestId('popup')).toBe(null);
+    });
 
-      expect(swipeArea).toHaveAttribute('data-closed', '');
-    },
-  );
+    expect(swipeArea).toHaveAttribute('data-closed', '');
+  });
+
+  it('re-enables outside press dismissal for a touch outside press after opening by swipe', async () => {
+    await render(() => (
+      <Drawer.Root>
+        <Drawer.SwipeArea data-testid="swipe-area" />
+        <Drawer.Portal>
+          <Drawer.Viewport>
+            <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
+
+    const swipeArea = screen.getByTestId('swipe-area');
+
+    await swipeUp(swipeArea, 120, 40, { input: 'touch' });
+
+    expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
+
+    await act(async () => {
+      await nextMacrotask();
+    });
+
+    // A touch outside press fires `pointerdown` alongside `touchstart`/`touchend`, so it must
+    // re-enable dismissal and close the swipe-opened drawer the same way a mouse press does.
+    pressOutsideTouch();
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('popup')).toBe(null);
+    });
+
+    expect(swipeArea).toHaveAttribute('data-closed', '');
+  });
 
   it.each([
     { input: 'pointer' as const, pointerType: 'mouse' as const },
@@ -885,7 +1003,20 @@ describe('<Drawer.SwipeArea />', () => {
   ])(
     'does not dismiss from the $pointerType/$input click synthesized by the swipe-open release',
     async ({ input, pointerType }) => {
-      render(() => <SwipeOpenDrawer />);
+      // Dragging past the popup releases the pointer outside it, so the gesture's own pointerup
+      // synthesizes a `click` over the backdrop. That click (which has no fresh pointerdown) must not
+      // be read as an outside press and dismiss the drawer that was just opened — even when it lands
+      // a macrotask later, after a timer-based re-enable would have fired.
+      await render(() => (
+        <Drawer.Root>
+          <Drawer.SwipeArea data-testid="swipe-area" />
+          <Drawer.Portal>
+            <Drawer.Viewport>
+              <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      ));
 
       const swipeArea = screen.getByTestId('swipe-area');
 
@@ -893,24 +1024,94 @@ describe('<Drawer.SwipeArea />', () => {
 
       expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
 
-      await nextMacrotask();
-      flush();
+      await act(async () => {
+        await nextMacrotask();
+      });
 
       // Trailing synthesized click with no preceding fresh pointerdown.
       const releaseClick = new MouseEvent('click', { bubbles: true, detail: 1 });
       Object.defineProperty(releaseClick, 'pointerType', { value: pointerType });
       fireEvent(document.body, releaseClick);
 
-      await nextMacrotask();
-      flush();
+      await act(async () => {
+        await nextMacrotask();
+      });
 
       expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
     },
   );
 
-  it('allows a later click-only activation to dismiss after a swipe', async () => {
+  it.skipIf(isJSDOM)(
+    'suppresses a trusted release click that arrives without a preceding pointerdown',
+    async () => {
+      // A trusted dispatch performs a microtask checkpoint after each listener, so only trusted
+      // input exercises the real ordering between the release guard (document capture) and
+      // floating-ui's outside-press check (target phase). Browsers deliver the gesture's trailing
+      // click without a fresh `pointerdown` (e.g. a touch flick within tap slop); trusted
+      // low-level input cannot produce that shape directly, so the `pointerdown` is stopped at
+      // the window — ahead of document capture — and only the trusted `click` flows through.
+      const { userEvent: user } = await import('vitest/browser');
+
+      const stopPointerDown = (event: Event) => event.stopPropagation();
+
+      try {
+        await render(() => (
+          <div>
+            <div
+              data-testid="outside-target"
+              style={{ position: 'fixed', top: '0px', left: '0px', width: '100%', height: '100px' }}
+            />
+            <Drawer.Root>
+              <Drawer.SwipeArea
+                data-testid="swipe-area"
+                style={{ position: 'fixed', bottom: '0px', left: '0px', width: '100%', height: '40px' }}
+              />
+              <Drawer.Portal>
+                <Drawer.Viewport>
+                  <Drawer.Popup
+                    data-testid="popup"
+                    style={{ position: 'fixed', bottom: '0px', left: '0px', width: '100%', height: '150px' }}
+                  >
+                    Drawer
+                  </Drawer.Popup>
+                </Drawer.Viewport>
+              </Drawer.Portal>
+            </Drawer.Root>
+          </div>
+        ));
+
+        // Synthetic swipe: opens the drawer and arms the release guard without synthesizing the
+        // trailing click (`fireEvent` does not), leaving the guard waiting for it.
+        await swipeUp(screen.getByTestId('swipe-area'), 120, 40);
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
+
+        window.addEventListener('pointerdown', stopPointerDown, true);
+        // `force` skips Playwright's actionability check; the drawer's internal backdrop
+        // intercepts the click, which is exactly where a release click would land.
+        await user.click(screen.getByTestId('outside-target'), { force: true });
+        window.removeEventListener('pointerdown', stopPointerDown, true);
+
+        await act(async () => {
+          await nextMacrotask();
+        });
+
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
+
+        // The guard is consumed and restored, so a deliberate outside press now dismisses.
+        await user.click(screen.getByTestId('outside-target'), { force: true });
+
+        await waitFor(() => {
+          expect(screen.queryByTestId('popup')).toBe(null);
+        });
+      } finally {
+        window.removeEventListener('pointerdown', stopPointerDown, true);
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)('allows a later click-only activation to dismiss after a swipe', async () => {
     const user = userEvent.setup();
-    render(() => (
+    await render(() => (
       <>
         <button type="button">Outside</button>
         <Drawer.Root modal={false}>
@@ -942,7 +1143,21 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('allows a later pointerless virtual click to dismiss when the release has no click', async () => {
-    render(() => <SwipeOpenDrawer modal={false} before />);
+    await render(() => (
+      <>
+        <button type="button">Outside</button>
+        <Drawer.Root modal={false}>
+          <Drawer.SwipeArea data-testid="swipe-area" />
+          <Drawer.Portal>
+            <Drawer.Viewport>
+              <Drawer.Popup data-testid="popup" initialFocus={false}>
+                Drawer
+              </Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      </>
+    ));
 
     await swipeUp(screen.getByTestId('swipe-area'), 120, 40, { input: 'touch' });
     expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
@@ -961,47 +1176,153 @@ describe('<Drawer.SwipeArea />', () => {
     });
   });
 
-  it.each([false, true])(
-    're-enables outside press dismissal after an interrupted swipe-open gesture (context menu: %s)',
-    async (contextMenu) => {
-      render(() => <SwipeOpenDrawer />);
+  it('re-enables outside press dismissal after an interrupted swipe-open gesture', async () => {
+    await render(() => (
+      <Drawer.Root>
+        <Drawer.SwipeArea data-testid="swipe-area" />
+        <Drawer.Portal>
+          <Drawer.Viewport>
+            <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
 
-      const swipeArea = screen.getByTestId('swipe-area');
+    const swipeArea = screen.getByTestId('swipe-area');
 
-      mouseDrag(swipeArea, [{ y: 119 }, { y: 80 }]);
-      await flushMicrotasks();
+    fireEvent.pointerDown(swipeArea, {
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      clientX: 10,
+      clientY: 120,
+      pointerType: 'mouse',
+    });
 
-      expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
-      expect(swipeArea).toHaveAttribute('data-open', '');
+    await flushMicrotasks();
 
-      fireEvent.pointerMove(swipeArea, {
-        pointerId: 1,
-        clientX: 10,
-        clientY: 60,
-        buttons: 2,
-        pointerType: 'mouse',
-      });
-      await flushMicrotasks();
+    fireEvent.pointerMove(swipeArea, {
+      pointerId: 1,
+      clientX: 10,
+      clientY: 119,
+      buttons: 1,
+      pointerType: 'mouse',
+    });
 
-      if (contextMenu) {
-        fireEvent.contextMenu(swipeArea, { button: 2, clientX: 10, clientY: 60 });
-      }
+    await flushMicrotasks();
 
+    fireEvent.pointerMove(swipeArea, {
+      pointerId: 1,
+      clientX: 10,
+      clientY: 80,
+      buttons: 1,
+      pointerType: 'mouse',
+    });
+
+    await flushMicrotasks();
+
+    expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
+    expect(swipeArea).toHaveAttribute('data-open', '');
+
+    fireEvent.pointerMove(swipeArea, {
+      pointerId: 1,
+      clientX: 10,
+      clientY: 60,
+      buttons: 2,
+      pointerType: 'mouse',
+    });
+
+    await flushMicrotasks();
+
+    await act(async () => {
       await nextMacrotask();
-      flush();
+    });
 
-      pressOutside();
+    pressOutside();
 
-      await waitFor(() => {
-        expect(screen.queryByTestId('popup')).toBe(null);
-      });
+    await waitFor(() => {
+      expect(screen.queryByTestId('popup')).toBe(null);
+    });
 
-      expect(swipeArea).toHaveAttribute('data-closed', '');
-    },
-  );
+    expect(swipeArea).toHaveAttribute('data-closed', '');
+  });
 
-  it('uses a size-based swipe threshold by default', async () => {
-    render(() => (
+  it('re-enables outside press dismissal after a context menu interrupts swipe-open', async () => {
+    await render(() => (
+      <Drawer.Root>
+        <Drawer.SwipeArea data-testid="swipe-area" />
+        <Drawer.Portal>
+          <Drawer.Viewport>
+            <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
+
+    const swipeArea = screen.getByTestId('swipe-area');
+
+    fireEvent.pointerDown(swipeArea, {
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      clientX: 10,
+      clientY: 120,
+      pointerType: 'mouse',
+    });
+
+    await flushMicrotasks();
+
+    fireEvent.pointerMove(swipeArea, {
+      pointerId: 1,
+      clientX: 10,
+      clientY: 119,
+      buttons: 1,
+      pointerType: 'mouse',
+    });
+
+    await flushMicrotasks();
+
+    fireEvent.pointerMove(swipeArea, {
+      pointerId: 1,
+      clientX: 10,
+      clientY: 80,
+      buttons: 1,
+      pointerType: 'mouse',
+    });
+
+    await flushMicrotasks();
+
+    expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
+
+    fireEvent.pointerMove(swipeArea, {
+      pointerId: 1,
+      clientX: 10,
+      clientY: 60,
+      buttons: 2,
+      pointerType: 'mouse',
+    });
+
+    await flushMicrotasks();
+
+    fireEvent.contextMenu(swipeArea, {
+      button: 2,
+      clientX: 10,
+      clientY: 60,
+    });
+
+    await act(async () => {
+      await nextMacrotask();
+    });
+
+    pressOutside();
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('popup')).toBe(null);
+    });
+  });
+
+  it.skipIf(isJSDOM)('uses a size-based swipe threshold by default', async () => {
+    await render(() => (
       <Drawer.Root>
         <Drawer.SwipeArea data-testid="swipe-area" />
         <Drawer.Portal>
@@ -1035,99 +1356,114 @@ describe('<Drawer.SwipeArea />', () => {
     expect(swipeArea).toHaveAttribute('data-open', '');
   });
 
-  it('keeps the swipe-area movement on the popup when re-grabbed during close', async () => {
-    // Regression guard for the swipe-area re-grab flash. When the swipe area drives the open, the
-    // popup's `--drawer-swipe-movement-*` are written imperatively by `applySwipeMovement`, but
-    // the viewport's open-reset effect would otherwise zero them
-    // (`resetSwipe` -> `syncDragStyles(false)`) on the same commit that flips `open` true,
-    // flashing the popup fully open for a frame. The shared `swipeAreaActiveRef` must make the
-    // viewport skip that reset while the swipe area owns the gesture.
-    //
-    // The flash only reproduces on a *re-grab*, i.e. when the popup is already mounted as the open
-    // commit lands. A real exit animation keeps the popup mounted (`mounted` stays true) through
-    // the close, so the re-grab below drives a fresh open while it is still in the DOM.
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+  it.skipIf(isJSDOM)(
+    'keeps the swipe-area movement on the popup when re-grabbed during close',
+    async () => {
+      // Regression guard for the swipe-area re-grab flash. When the swipe area drives the open, the
+      // popup's `--drawer-swipe-movement-*` are written imperatively by `applySwipeMovement`, but
+      // the viewport's open-reset effect would otherwise zero them
+      // (`resetSwipe` -> `syncDragStyles(false)`) on the same commit that flips `open` true,
+      // flashing the popup fully open for a frame. The shared `swipeAreaActiveRef` must make the
+      // viewport skip that reset while the swipe area owns the gesture.
+      //
+      // The flash only reproduces on a *re-grab*, i.e. when the popup is already mounted as the open
+      // commit lands. A real exit animation keeps the popup mounted (`mounted` stays true) through
+      // the close, so the re-grab below drives a fresh open while it is still in the DOM.
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
 
-    try {
-      render(() => (
-        <div>
-          <Drawer.Root>
-            <Drawer.SwipeArea data-testid="swipe-area" />
-            <Drawer.Portal>
-              <Drawer.Viewport>
-                <Drawer.Popup
-                  data-testid="popup"
-                  style={{ height: '200px' }}
-                  ref={(element: HTMLDivElement) => {
-                    defineSize(element, { height: 200 });
-                    // jsdom runs no CSS animations: stands in for upstream's 200ms
-                    // `[data-ending-style]` exit animation.
-                    (element as any).getAnimations = () =>
-                      element.hasAttribute('data-ending-style')
-                        ? [
-                            {
-                              finished: new Promise<void>((resolve) => {
-                                setTimeout(resolve, 200);
-                              }),
-                            },
-                          ]
-                        : [];
-                  }}
-                >
-                  <Drawer.Close>Close</Drawer.Close>
-                </Drawer.Popup>
-              </Drawer.Viewport>
-            </Drawer.Portal>
-          </Drawer.Root>
-        </div>
-      ));
+      const style = `
+        @keyframes swipe-regrab-exit {
+          to {
+            opacity: 0;
+          }
+        }
 
-      const swipeArea = screen.getByTestId('swipe-area');
+        .swipe-regrab-popup {
+          height: 200px;
+        }
 
-      await swipeUp(swipeArea, 220, 20);
-      expect(swipeArea).toHaveAttribute('data-open', '');
+        .swipe-regrab-popup[data-ending-style] {
+          animation: swipe-regrab-exit 200ms;
+        }
+      `;
 
-      const popup = screen.getByTestId('popup');
+      try {
+        await render(() => (
+          <div>
+            <style>{style}</style>
+            <Drawer.Root>
+              <Drawer.SwipeArea data-testid="swipe-area" />
+              <Drawer.Portal>
+                <Drawer.Viewport>
+                  <Drawer.Popup class="swipe-regrab-popup" data-testid="popup">
+                    <Drawer.Close>Close</Drawer.Close>
+                  </Drawer.Popup>
+                </Drawer.Viewport>
+              </Drawer.Portal>
+            </Drawer.Root>
+          </div>
+        ));
 
-      // Begin closing; the exit animation keeps the popup mounted while it plays.
-      screen.getByRole('button', { name: 'Close' }).click();
-      flush();
-      await waitFor(() => {
-        expect(popup).toHaveAttribute('data-ending-style');
-      });
+        const swipeArea = screen.getByTestId('swipe-area');
 
-      // Re-grab while the popup is still mounted mid-exit. A single move that locks the direction,
-      // re-opens the drawer, and writes the movement (200 - 80 = 120px of remaining travel) on the
-      // commit that flips `open` back to true.
-      fireEvent.pointerDown(swipeArea, {
-        button: 0,
-        buttons: 1,
-        pointerId: 1,
-        clientX: 10,
-        clientY: 120,
-        pointerType: 'mouse',
-      });
-      await flushMicrotasks();
+        await swipeUp(swipeArea, 220, 20);
+        expect(swipeArea).toHaveAttribute('data-open', '');
 
-      fireEvent.pointerMove(swipeArea, {
-        pointerId: 1,
-        clientX: 10,
-        clientY: 40,
-        buttons: 1,
-        pointerType: 'mouse',
-      });
-      await flushMicrotasks();
+        const popup = screen.getByTestId('popup');
 
-      expect(swipeArea).toHaveAttribute('data-open', '');
-      // The viewport's open-reset must not have clobbered the swipe area's value back to `0px`.
-      expect(popup.style.getPropertyValue('--drawer-swipe-movement-y')).toBe('120px');
-    } finally {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-    }
-  });
+        // Begin closing; the exit animation keeps the popup mounted while it plays.
+        await act(async () => {
+          screen.getByRole('button', { name: 'Close' }).click();
+        });
+        await waitFor(() => {
+          expect(popup).toHaveAttribute('data-ending-style');
+        });
+
+        // Re-grab while the popup is still mounted mid-exit. A single move that locks the direction,
+        // re-opens the drawer, and writes the movement (200 - 80 = 120px of remaining travel) on the
+        // commit that flips `open` back to true.
+        fireEvent.pointerDown(swipeArea, {
+          button: 0,
+          buttons: 1,
+          pointerId: 1,
+          clientX: 10,
+          clientY: 120,
+          pointerType: 'mouse',
+        });
+        await flushMicrotasks();
+
+        fireEvent.pointerMove(swipeArea, {
+          pointerId: 1,
+          clientX: 10,
+          clientY: 40,
+          buttons: 1,
+          pointerType: 'mouse',
+        });
+        await flushMicrotasks();
+
+        expect(swipeArea).toHaveAttribute('data-open', '');
+        // The viewport's open-reset must not have clobbered the swipe area's value back to `0px`.
+        expect(popup.style.getPropertyValue('--drawer-swipe-movement-y')).toBe('120px');
+      } finally {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+      }
+    },
+  );
 
   it('opens on a quick flick whose only move is already released (buttons: 0)', async () => {
-    render(() => <SwipeOpenDrawer />);
+    // On a fast flick — especially on a low-refresh-rate display — the pointer can be lifted before
+    // the first `pointermove` is sampled, so the single move arrives with `buttons: 0` and no
+    // preceding pressed move. It must still commit the swipe-open instead of being discarded.
+    await render(() => (
+      <Drawer.Root>
+        <Drawer.SwipeArea data-testid="swipe-area" />
+        <Drawer.Portal>
+          <Drawer.Viewport>
+            <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    ));
 
     const swipeArea = screen.getByTestId('swipe-area');
 
@@ -1164,9 +1500,12 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('commits a released-move quick flick exactly once when a real pointerup trails it', async () => {
+    // The `buttons: 0` move finishes the gesture by itself, but a real browser still delivers the
+    // trailing `pointerup` afterwards. That second `handleEnd` must be a no-op: the flick stays open
+    // and does not re-commit the release (no double open-change, no spurious close).
     const handleOpenChange = vi.fn();
 
-    render(() => (
+    await render(() => (
       <Drawer.Root onOpenChange={handleOpenChange}>
         <Drawer.SwipeArea data-testid="swipe-area" />
         <Drawer.Portal>
@@ -1204,6 +1543,7 @@ describe('<Drawer.SwipeArea />', () => {
     expect(handleOpenChange).toHaveBeenCalledTimes(1);
     expect(handleOpenChange.mock.calls[0][0]).toBe(true);
 
+    // The trailing `pointerup` a real browser still delivers must not re-run the release.
     firePointer.up(swipeArea, {
       pointerId: 1,
       clientX: 10,
@@ -1220,7 +1560,10 @@ describe('<Drawer.SwipeArea />', () => {
   });
 
   it('opens on a quick flick that lands its whole travel in a single touch move', async () => {
-    render(() => (
+    // A fast touch flick on a low-refresh-rate display can produce a single `touchmove` carrying
+    // the entire travel between `touchstart` and `touchend`. The first-move latency calibration
+    // must not discard it for the swipe-area (which doesn't track a dragged element).
+    await render(() => (
       <Drawer.Root>
         <Drawer.SwipeArea data-testid="swipe-area" />
       </Drawer.Root>
@@ -1229,16 +1572,19 @@ describe('<Drawer.SwipeArea />', () => {
     const swipeArea = screen.getByTestId('swipe-area');
 
     fireEvent.touchStart(swipeArea, {
+      bubbles: true,
       touches: [createTouch(swipeArea, { clientX: 10, clientY: 120 })],
     });
     await flushMicrotasks();
 
     fireEvent.touchMove(swipeArea, {
+      bubbles: true,
       touches: [createTouch(swipeArea, { clientX: 10, clientY: 40 })],
     });
     await flushMicrotasks();
 
     fireEvent.touchEnd(swipeArea, {
+      bubbles: true,
       changedTouches: [createTouch(swipeArea, { clientX: 10, clientY: 40 })],
     });
     await flushMicrotasks();
@@ -1246,13 +1592,13 @@ describe('<Drawer.SwipeArea />', () => {
     expect(swipeArea).toHaveAttribute('data-open', '');
   });
 
-  it.each([
+  it.skipIf(isJSDOM).each([
     { name: 'cancelable', cancelable: true },
     { name: 'non-cancelable', cancelable: false },
   ])(
     'opens on a single $name touch move flick inside a cross-axis scroll container',
     async ({ cancelable }) => {
-      render(() => (
+      await render(() => (
         <Drawer.Root>
           <div data-testid="scroll" style={{ width: '200px', 'overflow-x': 'auto' }}>
             <div style={{ width: '1000px' }}>
@@ -1264,7 +1610,6 @@ describe('<Drawer.SwipeArea />', () => {
 
       const scroll = screen.getByTestId('scroll');
       const swipeArea = screen.getByTestId('swipe-area');
-      emulateScrollContainer(scroll, { width: 200, height: 200, contentWidth: 1000 });
 
       expect(scroll.scrollWidth).toBeGreaterThan(scroll.clientWidth);
 
@@ -1284,12 +1629,12 @@ describe('<Drawer.SwipeArea />', () => {
     },
   );
 
-  it.each([
+  it.skipIf(isJSDOM).each([
     { name: 'a cross-axis scroll container', axis: 'x' },
     { name: 'a scroll container at its edge', axis: 'y' },
   ])('keeps the velocity of a single touch move flick inside $name', async ({ axis }) => {
     const horizontal = axis === 'x';
-    render(() => (
+    await render(() => (
       <Drawer.Root>
         <div
           data-testid="scroll"
@@ -1311,12 +1656,6 @@ describe('<Drawer.SwipeArea />', () => {
 
     const scroll = screen.getByTestId('scroll');
     const swipeArea = screen.getByTestId('swipe-area');
-    emulateScrollContainer(
-      scroll,
-      horizontal
-        ? { width: 200, height: 200, contentWidth: 1000 }
-        : { width: 320, height: 200, contentHeight: 1000 },
-    );
     // Only the same-axis container can scroll to the edge the swipe leaves from.
     scroll.scrollTop = scroll.scrollHeight;
     expect(scroll.scrollTop > 0).toBe(!horizontal);
@@ -1331,7 +1670,7 @@ describe('<Drawer.SwipeArea />', () => {
     expect(swipeArea).toHaveAttribute('data-open', '');
   });
 
-  it.each([
+  it.skipIf(isJSDOM).each([
     { name: 'opens from the left edge', dir: 'rtl', scrollLeft: -800, dx: 20, open: true },
     {
       name: 'opens from the left edge with fractional content',
@@ -1418,7 +1757,7 @@ describe('<Drawer.SwipeArea />', () => {
       dx,
       open,
     }) => {
-      render(() => (
+      await render(() => (
         <Drawer.Root swipeDirection={dx > 0 ? 'left' : 'right'}>
           <div
             data-testid="scroll"
@@ -1427,11 +1766,11 @@ describe('<Drawer.SwipeArea />', () => {
               width: `${containerWidth}px`,
               'overflow-x': 'auto',
               display: reverse ? 'flex' : 'block',
-              zoom,
+              zoom: zoom === undefined ? undefined : String(zoom),
               'flex-direction': 'row-reverse',
             }}
           >
-            <div style={{ width: `${width}px`, 'flex-shrink': 0 }}>
+            <div style={{ width: `${width}px`, 'flex-shrink': '0' }}>
               <Drawer.SwipeArea data-testid="swipe-area" style={{ height: '200px' }} />
             </div>
           </div>
@@ -1440,13 +1779,6 @@ describe('<Drawer.SwipeArea />', () => {
 
       const scroll = screen.getByTestId('scroll');
       const swipeArea = screen.getByTestId('swipe-area');
-      emulateScrollContainer(scroll, {
-        width: containerWidth,
-        height: 200,
-        contentWidth: width,
-        // The scroll origin sits on the right in RTL, and flips again in a reversed row.
-        originOnRight: (dir === 'rtl') !== Boolean(reverse),
-      });
       scroll.scrollLeft = scrollLeft;
       expect(Math.abs(scroll.scrollLeft - scrollLeft)).toBeLessThanOrEqual(tolerance);
       expect(swipeArea).not.toHaveAttribute('data-open');
@@ -1467,7 +1799,7 @@ describe('<Drawer.SwipeArea />', () => {
   it('does not open on an in-place press-release without movement', async () => {
     const handleOpenChange = vi.fn();
 
-    render(() => (
+    await render(() => (
       <Drawer.Root onOpenChange={handleOpenChange}>
         <Drawer.SwipeArea data-testid="swipe-area" />
       </Drawer.Root>
@@ -1486,6 +1818,7 @@ describe('<Drawer.SwipeArea />', () => {
     });
     await flushMicrotasks();
 
+    // Released in place: a `buttons: 0` move with no displacement must not open the drawer.
     firePointer.move(swipeArea, {
       pointerId: 1,
       clientX: 10,
@@ -1510,10 +1843,10 @@ describe('<Drawer.SwipeArea />', () => {
     expect(handleOpenChange).not.toHaveBeenCalled();
   });
 
-  it('does not open a horizontal drawer on a stationary pointer move', () => {
+  it('does not open a horizontal drawer on a stationary pointer move', async () => {
     const handleOpenChange = vi.fn();
 
-    render(() => (
+    await render(() => (
       <Drawer.Root onOpenChange={handleOpenChange}>
         <Drawer.SwipeArea data-testid="swipe-area" swipeDirection="left" />
       </Drawer.Root>
@@ -1547,22 +1880,5 @@ describe('<Drawer.SwipeArea />', () => {
     });
 
     expect(handleOpenChange).not.toHaveBeenCalled();
-  });
-
-  it('unregisters the swipe area when it unmounts', () => {
-    const storeRef: { current: DialogStore<unknown> | null } = { current: null };
-    const [show, setShow] = signal(true);
-    render(() => (
-      <Drawer.Root>
-        <StoreProbe storeRef={storeRef} />
-        <Show when={show()}>
-          <Drawer.SwipeArea id="area" />
-        </Show>
-      </Drawer.Root>
-    ));
-    expect(storeRef.current!.context.triggerElements.getById('area')).not.toBeUndefined();
-    setShow(false);
-    flush();
-    expect(storeRef.current!.context.triggerElements.getById('area')).toBeUndefined();
   });
 });

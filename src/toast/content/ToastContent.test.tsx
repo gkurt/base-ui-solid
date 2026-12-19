@@ -1,7 +1,6 @@
 // Port of packages/react/src/toast/content/ToastContent.test.tsx
 //
-// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
-// render function) stays alongside `describeConformance`. The toast list is a keyed `<For>`.
+// Solid: rewritten against `test-utils`. The toast list is a keyed `<For>`.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, For } from 'solid-js';
 import { fireEvent, render, screen } from 'test-utils';
@@ -26,40 +25,6 @@ describe('<Toast.Content />', () => {
       ));
     },
   }));
-
-  function renderContent(props: Toast.Content.Props) {
-    return render(() => (
-      <Toast.Provider>
-        <Toast.Viewport>
-          <Toast.Root toast={toast}>
-            <Toast.Content data-testid="content" {...props} />
-          </Toast.Root>
-        </Toast.Viewport>
-      </Toast.Provider>
-    ));
-  }
-
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderContent({ ref });
-      const content = screen.getByTestId('content');
-      expect(content).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(content);
-    });
-
-    it('applies `class` and `style`', () => {
-      renderContent({ class: () => 'from-state', style: { color: 'red' } });
-      const content = screen.getByTestId('content');
-      expect(content).toHaveClass('from-state');
-      expect(content.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props', () => {
-      renderContent({ render: (props) => <section {...props} /> });
-      expect(screen.getByTestId('content').tagName).toBe('SECTION');
-    });
-  });
 
   function App() {
     const { toasts, add } = Toast.useToastManager();

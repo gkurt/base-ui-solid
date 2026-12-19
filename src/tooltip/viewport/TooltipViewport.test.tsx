@@ -1,15 +1,10 @@
 // Port of packages/react/src/tooltip/viewport/TooltipViewport.test.tsx
 //
-// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, render
-// function) stays alongside `describeConformance`; `viewportConformanceTests` (`openOn: 'focus'`)
-// runs from `test/viewportConformanceTests.tsx` (see its header for the simulated morph transitions
-// and the dropped StrictMode / fixed-positioner layout cases).
-// Dropped: the React element `render` prop cases, 'anchors the positioner from the far edge while
-// it transitions' and 'should mirror the instant animation type of the tooltip'
-// (`skipIf(isJSDOM)`: CSS transitions / animations).
-import { describe, expect, it, vi } from 'vitest';
+// Solid: rewritten against `test-utils`. `viewportConformanceTests` (`openOn: 'focus'`) runs from
+// `test/viewportConformanceTests.tsx` (see its header for its own drops).
+import { describe, expect, it } from 'vitest';
 import { For, omit } from 'solid-js';
-import { render, screen } from 'test-utils';
+import { flush, isJSDOM, render, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 import { viewportConformanceTests } from '../../../test/viewportConformanceTests';
@@ -30,47 +25,6 @@ describe('<Tooltip.Viewport />', () => {
       ));
     },
   }));
-
-  describe('conformance', () => {
-    function renderViewport(props: Tooltip.Viewport.Props) {
-      return render(() => (
-        <Tooltip.Root open>
-          <Tooltip.Trigger>Trigger</Tooltip.Trigger>
-          <Tooltip.Portal>
-            <Tooltip.Positioner>
-              <Tooltip.Popup>
-                <Tooltip.Viewport data-testid="viewport" {...props} />
-              </Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
-      ));
-    }
-
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderViewport({ ref });
-      const viewport = screen.getByTestId('viewport');
-      expect(viewport).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(viewport);
-    });
-
-    it('applies `class` from its state', () => {
-      renderViewport({ class: (state) => (state.transitioning ? 'transitioning' : 'idle') });
-      expect(screen.getByTestId('viewport')).toHaveClass('idle');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderViewport({
-        render: (props, state) => (
-          <section {...props} data-state-transitioning={String(state.transitioning)} />
-        ),
-      });
-      const viewport = screen.getByTestId('viewport');
-      expect(viewport.tagName).toBe('SECTION');
-      expect(viewport).toHaveAttribute('data-state-transitioning', 'false');
-    });
-  });
 
   viewportConformanceTests({
     render,
@@ -95,5 +49,72 @@ describe('<Tooltip.Viewport />', () => {
         )}
       </Tooltip.Root>
     ),
+  });
+
+  it.skipIf(isJSDOM)('anchors the positioner from the far edge while it transitions', async () => {
+    render(() => (
+      <Tooltip.Root>
+        <style>{`[data-testid="positioner"] { transition: transform 100ms; }`}</style>
+        {/* Leave room on the left so the popup does not flip. */}
+        <Tooltip.Trigger
+          delay={0}
+          closeDelay={0}
+          style={{ position: 'fixed', top: '200px', left: '300px' }}
+        >
+          Trigger
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Positioner side="left" data-testid="positioner">
+            <Tooltip.Popup>
+              <Tooltip.Viewport>Content</Tooltip.Viewport>
+            </Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    ));
+
+    const trigger = screen.getByRole('button', { name: 'Trigger' });
+
+    trigger.focus();
+    flush();
+
+    const positioner = await screen.findByTestId('positioner');
+
+    await waitFor(() => {
+      expect(positioner).toHaveAttribute('data-side', 'left');
+    });
+
+    // A transitioning popup on the left side is positioned from the right edge so a size change
+    // keeps its far edge in place.
+    await waitFor(() => {
+      expect(positioner.style.right).not.toBe('');
+    });
+    expect(positioner.style.left).toBe('');
+  });
+
+  it.skipIf(isJSDOM)('should mirror the instant animation type of the tooltip', async () => {
+    render(() => (
+      <Tooltip.Root>
+        <Tooltip.Trigger delay={0} closeDelay={0}>
+          Trigger
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Positioner>
+            <Tooltip.Popup>
+              <Tooltip.Viewport data-testid="viewport">Content</Tooltip.Viewport>
+            </Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    ));
+
+    const trigger = screen.getByRole('button', { name: 'Trigger' });
+
+    trigger.focus();
+    flush();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('viewport')).toHaveAttribute('data-instant', 'focus');
+    });
   });
 });

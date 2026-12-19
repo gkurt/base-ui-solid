@@ -5,20 +5,17 @@
 // Solid: rewritten against `test-utils`; `act(fn)` becomes `fn(); flush()`, `setProps` becomes
 // signals, handles are created outside the JSX (a JSX prop expression is a getter, so an inline
 // `createHandle()` would create a new handle on every read), `{cond && <X />}` becomes `<Show>`, and payload render functions read `arg.payload`
-// where it renders. The `describe.skipIf(isJSDOM)` cases that only need events (no layout, no CSS
-// animations) are ported, driven with `fireEvent` instead of the real pointer.
+// where it renders.
 // Dropped:
-// - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
 // - 'keeps a default-open root open until its detached trigger hydrates' and 'keeps an open root
-//   open when ownership moves to a trigger that has not hydrated': SSR hydration / Suspense.
-// - 'handle-backed root ownership': renders a React root outside `act` to reproduce React's
-//   passive-subscription ordering.
+//   open when ownership moves to a trigger that has not hydrated' (`skipIf(!isJSDOM)`): React SSR
+//   hydration / Suspense.
 // - `does not re-render inactive triggers` keeps its four cases, but in Solid a render function
 //   runs once, so the counter only shows that the bystander trigger was not re-created.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, resetBrowserPointer, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
 import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
@@ -29,6 +26,10 @@ async function flushMicrotasks() {
 }
 
 describe('<Tooltip.Root />', () => {
+  // Tests here leave the real pointer resting on a trigger, which the next render would put a
+  // fresh trigger under, opening the tooltip before the test interacts.
+  beforeEach(resetBrowserPointer);
+
   beforeEach(async () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
 
@@ -41,6 +42,21 @@ describe('<Tooltip.Root />', () => {
         throw new Error(`${tooltips.length} tooltips still mounted`);
       }
     });
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: Tooltip.createHandle,
+    Root: Tooltip.Root,
+    Trigger: Tooltip.Trigger,
+    Portal: Tooltip.Portal,
+    Positioner: Tooltip.Positioner,
+    Popup: Tooltip.Popup,
+    Viewport: Tooltip.Viewport,
+    // Keeps the real browser pointer from hovering the triggers; the suite dispatches the events.
+    triggerProps: { delay: 0, style: { 'pointer-events': 'none' } },
+    openInteractions: ['hover', 'focus'],
+    ariaExpanded: false,
+    throwOnMissingTrigger: true,
   });
 
   describe('does not re-render inactive triggers', () => {
@@ -201,7 +217,53 @@ describe('<Tooltip.Root />', () => {
     });
   });
 
-  describe('multiple triggers within Root', () => {
+  describe.skipIf(isJSDOM)('handle-backed root ownership', () => {
+    it('keeps a default-open root open while a detached trigger migrates after the initial commit', async () => {
+      const handle = Tooltip.createHandle();
+      const onOpenChange = vi.fn();
+
+      // Solid: upstream renders through a bare React root outside `act` so the queued "lost
+      // trigger" microtask runs before the trigger's passive subscription; Solid registers the
+      // trigger on the same native schedule through `render`.
+      render(() => (
+        <>
+          <Tooltip.Root
+            handle={handle}
+            defaultOpen
+            defaultTriggerId="trigger"
+            onOpenChange={onOpenChange}
+          >
+            <Tooltip.Portal>
+              <Tooltip.Positioner>
+                <Tooltip.Popup data-testid="default-open-content">Content</Tooltip.Popup>
+              </Tooltip.Positioner>
+            </Tooltip.Portal>
+          </Tooltip.Root>
+          <Tooltip.Trigger handle={handle} id="trigger">
+            Trigger
+          </Tooltip.Trigger>
+        </>
+      ));
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Trigger' })).toHaveAttribute(
+          'data-popup-open',
+        );
+      });
+
+      const isOpen = handle.isOpen;
+      const popupIsOpen =
+        document
+          .querySelector('[data-testid="default-open-content"]')
+          ?.hasAttribute('data-open') ?? false;
+
+      expect(isOpen).toBe(true);
+      expect(popupIsOpen).toBe(true);
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe.skipIf(isJSDOM)('multiple triggers within Root', () => {
     type NumberPayload = { payload: number | undefined };
 
     it('hands off open state and payload to a trigger with its own DOM id while open', async () => {
@@ -333,7 +395,7 @@ describe('<Tooltip.Root />', () => {
     });
   });
 
-  describe('multiple detached triggers', () => {
+  describe.skipIf(isJSDOM)('multiple detached triggers', () => {
     type NumberPayload = { payload: number | undefined };
 
     function renderPopup(arg: NumberPayload): JSX.Element {
@@ -491,20 +553,5 @@ describe('<Tooltip.Root />', () => {
         expect(trigger2).toHaveAttribute('data-popup-open');
       });
     });
-  });
-
-  detachedTriggersConformanceTests({
-    createHandle: Tooltip.createHandle,
-    Root: Tooltip.Root,
-    Trigger: Tooltip.Trigger,
-    Portal: Tooltip.Portal,
-    Positioner: Tooltip.Positioner,
-    Popup: Tooltip.Popup,
-    Viewport: Tooltip.Viewport,
-    // Keeps the real browser pointer from hovering the triggers; the suite dispatches the events.
-    triggerProps: { delay: 0, style: { 'pointer-events': 'none' } },
-    openInteractions: ['hover', 'focus'],
-    ariaExpanded: false,
-    throwOnMissingTrigger: true,
   });
 });

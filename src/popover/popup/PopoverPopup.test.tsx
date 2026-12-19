@@ -3,16 +3,13 @@
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`, `setProps` and component
 // state become signals, `clock.tick` becomes `vi.advanceTimersByTime` + `flush()`. The
 // `toBeVisible()` checks wait for positioning (Floating UI settles over more microtasks than
-// `flushMicrotasks` drains here). The 'conformance' block (element, ref, class, style, render
-// function) stays alongside `describeConformance`. `popupFocusConformanceTests` (shared suite in
-// `test/`) runs under 'non-modal' / 'modal' at the end of the top-level describe.
-// Dropped:
-// - 'focuses the popup when the active element becomes display:none' (`skipIf(isJSDOM)`).
+// `flushMicrotasks` drains here). `popupFocusConformanceTests` (shared suite in `test/`) runs under
+// 'non-modal' / 'modal' at the end of the top-level describe.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createEffect, Errored } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor, within } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, screen, waitFor, within } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Toolbar } from '../../toolbar';
 import { Popover } from '..';
@@ -63,47 +60,6 @@ describe('<Popover.Popup />', () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
 
-  describe('conformance', () => {
-    function renderPopup(props: Popover.Popup.Props) {
-      return render(() => (
-        <Popover.Root open>
-          <Popover.Trigger>Trigger</Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Positioner>
-              <Popover.Popup data-testid="popup" {...props} />
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
-      ));
-    }
-
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderPopup({ ref });
-      const popup = screen.getByTestId('popup');
-      expect(popup).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(popup);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderPopup({
-        class: (state) => (state.open ? `is-open-${state.side}` : 'is-closed'),
-        style: { color: 'red' },
-      });
-      const popup = screen.getByTestId('popup');
-      expect(popup).toHaveClass('is-open-bottom');
-      expect(popup.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderPopup({
-        render: (props, state) => <section {...props} data-state-open={String(state.open)} />,
-      });
-      const popup = screen.getByTestId('popup');
-      expect(popup.tagName).toBe('SECTION');
-      expect(popup).toHaveAttribute('data-state-open', 'true');
-    });
-  });
 
   it('throws a descriptive error when rendered outside <Popover.Root>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -294,7 +250,7 @@ describe('<Popover.Popup />', () => {
       expect(trigger).toHaveFocus();
     });
 
-    describe('inside an iframe', () => {
+    describe.skipIf(!isJSDOM)('inside an iframe', () => {
       it.each([
         {
           name: 'moves focus from the end of the popup to the element after the trigger on Tab',
@@ -350,6 +306,45 @@ describe('<Popover.Popup />', () => {
           iframe.remove();
         }
       });
+    });
+  });
+
+  it.skipIf(isJSDOM)('focuses the popup when the active element becomes display:none', async () => {
+    function TestComponent() {
+      const [hidden, setHidden] = signal(false);
+
+      return (
+        <Popover.Root open>
+          <Popover.Trigger>Open</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup data-testid="popup">
+                <button
+                  data-testid="hide-button"
+                  style={{ display: hidden() ? 'none' : undefined }}
+                  onClick={() => setHidden(true)}
+                >
+                  Hide
+                </button>
+                <input />
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      );
+    }
+
+    const user = setupUser();
+    render(() => <TestComponent />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('hide-button')).toHaveFocus();
+    });
+
+    await user.click(screen.getByTestId('hide-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('popup')).toHaveFocus();
     });
   });
 

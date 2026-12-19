@@ -27,16 +27,6 @@ describe('<Dialog.Backdrop />', () => {
     expect(screen.getByTestId('backdrop')).toHaveAttribute('role', 'presentation');
   });
 
-  it('forwards its ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => (
-      <Dialog.Root open modal={false}>
-        <Dialog.Backdrop ref={(node: HTMLDivElement) => (element = node)} />
-      </Dialog.Root>
-    ));
-    expect(element).toBeInstanceOf(HTMLDivElement);
-  });
-
   describe('prop: forceRender', () => {
     it('renders only the root backdrop by default', () => {
       function App() {

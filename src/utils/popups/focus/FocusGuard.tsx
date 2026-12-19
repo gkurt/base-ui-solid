@@ -1,8 +1,11 @@
 // Port of packages/react/src/utils/popups/focus/FocusGuard.tsx
 //
 // Solid: a plain component (`ref` is a prop, spread with the other props). The layout effect that
-// sets the VoiceOver role becomes `onSettled`.
-import { onSettled } from 'solid-js';
+// sets the VoiceOver role becomes `onSettled`. `onFocus` is attached as `focusin`: React's
+// `onFocus` listens to `focusin` at the root, so a guard's handler runs after capture-phase
+// `focusin` listeners on its ancestors (FloatingPortal re-enables the tabbables inside the portal
+// in one). A native `focus` listener would run before them.
+import { omit, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { platform } from '../../../base-utils/platform';
 import { visuallyHidden } from '../../../base-utils/visuallyHidden';
@@ -26,7 +29,8 @@ export function FocusGuard(props: JSX.HTMLAttributes<HTMLSpanElement>) {
 
   return (
     <span
-      {...props}
+      {...omit(props, 'onFocus')}
+      onFocusIn={props.onFocus ?? props.onFocusIn}
       style={visuallyHidden}
       aria-hidden={role() ? undefined : "true"}
       tabindex={0}

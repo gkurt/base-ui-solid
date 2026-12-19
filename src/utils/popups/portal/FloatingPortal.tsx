@@ -34,6 +34,7 @@ import type { UseRenderElementComponentProps } from '../../../internals/useRende
 import { ownerVisuallyHidden } from '../../../internals/constants';
 import type { BaseUIComponentProps } from '../../../internals/types';
 import { createFlushBeforePaint } from '../../../internals/createFlushBeforePaint';
+import { contains } from '../../../base-utils/shadowDom';
 
 type FocusManagerState = null | {
   modal: boolean;
@@ -68,6 +69,36 @@ const attr = createAttribute('portal');
 // A separate queue: a shared batch could run an animation completion that removes the container
 // before this read commits.
 const flushContainerUpdates = createFlushBeforePaint();
+
+// Solid-only: React propagates events from a portal's content through the portal's React
+// ancestors, so a press inside a nested popup's portal (a Dialog's backdrop, for example) reaches
+// the capture handlers of the popup it is rendered in. Each portal node records the portal nodes
+// rendered inside its content, which `useDismiss` uses to stand in for that propagation.
+const nestedPortalNodes = new WeakMap<Element, Set<Element>>();
+
+/**
+ * Solid-only: the portal node an element is rendered in.
+ */
+export function getPortalNode(element: Element | null): Element | null {
+  return element?.closest(`[${attr}]`) ?? null;
+}
+
+/**
+ * Solid-only: whether `target` is inside a portal rendered, at any depth, in the content of
+ * `portalNode` (in React, its events propagate to that content's ancestors).
+ */
+export function isTargetInNestedPortal(portalNode: Element | null, target: Element | null): boolean {
+  const nested = portalNode ? nestedPortalNodes.get(portalNode) : undefined;
+  if (!nested || !target) {
+    return false;
+  }
+  for (const node of nested) {
+    if (contains(node, target) || isTargetInNestedPortal(node, target)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function PortalContent(props: { node: HTMLElement | null; children: JSX.Element }) {
   // Solid: upstream skips a `node` present at mount, because a remounted React portal element
@@ -163,6 +194,27 @@ export function useFloatingPortalNode(
 
       return () => {
         cancelled = true;
+      };
+    },
+  );
+
+  // Solid-only: registers this portal node with the portal it is rendered in (see
+  // `isTargetInNestedPortal`).
+  createEffect(
+    () => [portalNode(), parentPortalNode()] as const,
+    ([node, parentNode]) => {
+      if (!node || !parentNode) {
+        return undefined;
+      }
+      let nested = nestedPortalNodes.get(parentNode);
+      if (!nested) {
+        nested = new Set();
+        nestedPortalNodes.set(parentNode, nested);
+      }
+      const registered = nested;
+      registered.add(node);
+      return () => {
+        registered.delete(node);
       };
     },
   );

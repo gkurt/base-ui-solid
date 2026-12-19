@@ -6,16 +6,19 @@
 // - 'does not sync provider props from an abandoned render' (Suspense + `useTransition`);
 // - the 'React.Activity' block (3 cases): Solid has no `<Activity>` that tears down effects
 //   while keeping state.
-// - `resetBrowserPointer` (a real-browser helper).
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, createSignal } from 'solid-js';
-import { flush, render } from 'test-utils';
+import { flush, render, resetBrowserPointer } from 'test-utils';
 import { Toast } from '..';
 import { useToastProviderContext } from './ToastProviderContext';
 import { clock, flushMicrotasks } from '../utils/test-utils';
 
 describe('<Toast.Provider />', () => {
   clock.withFakeTimers();
+
+  // Keep tests isolated: a real pointer left over a toast by an earlier test hovers it and
+  // pauses its timer.
+  beforeEach(resetBrowserPointer);
 
   it('syncs a changed timeout before descendant layout effects', async () => {
     const onClose = vi.fn();

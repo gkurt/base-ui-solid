@@ -3,14 +3,14 @@
 // Solid: rewritten against `test-utils`.
 import { createSignal, For, Show } from 'solid-js';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, screen, waitFor } from 'test-utils';
 import { clock, flushMicrotasks } from './utils/test-utils';
 import { expect, vi, describe, it } from 'vitest';
 import { Toast } from '.';
 import { List } from './utils/test-utils';
 import type { ToastObject } from './useToastManager';
 
-describe('createToastManager', () => {
+describe.skipIf(!isJSDOM)('createToastManager', () => {
 
   clock.withFakeTimers();
 

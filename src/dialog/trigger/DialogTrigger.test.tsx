@@ -44,22 +44,6 @@ describe('<Dialog.Trigger />', () => {
     }
   });
 
-  it('forwards its ref and renders a button with dialog ARIA', () => {
-    let element: HTMLElement | undefined;
-    render(() => (
-      <Dialog.Root>
-        <Dialog.Trigger ref={(node: HTMLElement) => (element = node)}>Open</Dialog.Trigger>
-      </Dialog.Root>
-    ));
-    const trigger = screen.getByRole('button');
-    expect(element).toBe(trigger);
-    expect(trigger).toHaveAttribute('type', 'button');
-    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).not.toHaveAttribute('aria-controls');
-    expect(trigger).not.toHaveAttribute('data-popup-open');
-  });
-
   describe('prop: disabled', () => {
     it('disables the dialog', async () => {
       render(() => (

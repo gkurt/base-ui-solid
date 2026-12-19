@@ -36,10 +36,14 @@ export const fireEvent: FireEvent = Object.assign(
   Object.fromEntries(Object.entries(domFireEvent).map(([k, v]) => [k, wrap(v as any)])),
 ) as FireEvent;
 
-// Upstream `packages/react/test/index.ts` helpers.
+// Port of packages/react/test/index.ts (helper re-exports). `createRenderer`/`advanceReactClock`
+// have no counterpart: tests call `render` from here and drive time with `vi.useFakeTimers()`.
+export * from '../src/base-utils/testUtils';
 export { pasteText } from './clipboard';
 export { createFormDataSpy } from './formData';
 export { mergeRefs } from './mergeRefs';
 export { mockRuntimeLocale } from './mockRuntimeLocale';
 export { resetBrowserPointer } from './resetBrowserPointer';
+export { isScrollLocked } from './scrollLock';
 export * from './wait';
+export { waitForPositioned } from './waitForPositioned';

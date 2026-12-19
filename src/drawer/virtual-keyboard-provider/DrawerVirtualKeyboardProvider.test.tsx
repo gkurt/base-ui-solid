@@ -1,23 +1,12 @@
 // Port of packages/react/src/drawer/virtual-keyboard-provider/DrawerVirtualKeyboardProvider.test.tsx
-// Solid: `setProps` becomes signals; `act` flushes after its callback. Upstream runs every case
-// only in real browsers (`skipIf(isJSDOM)`); here all of them run in jsdom with the geometry stubs
-// upstream already uses (`getBoundingClientRect`, `clientHeight`/`scrollHeight`, a mocked
-// `visualViewport`, `innerHeight`, `scrollTo` and `elementFromPoint`), plus stand-ins for what
-// jsdom lacks:
-// - an `offsetHeight` stub for the provider's `100svh` probe. A browser lays the probe out at the
-//   real small viewport height, which the mocked `innerHeight` does not move; jsdom has no layout,
-//   so the probe would read 0 and look like a layout viewport that follows the keyboard.
-// - `Element#scrollTo` (an instant jump) and `isContentEditable`.
-// - `PointerEvent` (and, where a case removes it, `MouseEvent`) without `view`: jsdom rejects
-//   vitest's global `window` (see PORTING.md).
-// - scroller `clientHeight`/`scrollHeight` where upstream relies on real layout, and a laid-out
-//   rect plus hit test for 'activates an item on the first tap while the keyboard is open'.
+// Solid: `setProps` becomes signals; `act` flushes after its callback. As upstream, every case
+// runs only in real browsers (`skipIf(isJSDOM)`).
 // - `autoFocus` becomes an input that focuses itself once settled, as React does on mount.
-// `render` is synchronous, so the local `render` lets the popup's mount-time initial focus frame
-// run before a test moves focus, as upstream's async `render` does.
+// - `render` is synchronous, so the local `render` lets the popup's mount-time initial focus
+//   frame run before a test moves focus, as upstream's async `render` does.
 //
 // Every upstream case is ported; none are dropped.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import {
@@ -28,6 +17,7 @@ import {
   waitFor,
 } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { signal } from '../../base-utils/signal';
 import { Drawer } from '..';
 import { useDrawerVirtualKeyboardContext } from './DrawerVirtualKeyboardContext';
@@ -51,9 +41,6 @@ vi.mock('../../base-utils/platform', async () => {
     },
   };
 });
-
-// The small viewport height a browser reports for the provider's `100svh` probe.
-const SMALL_VIEWPORT_HEIGHT = 800;
 
 describe('<Drawer.VirtualKeyboardProvider />', () => {
   /**
@@ -85,54 +72,6 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
   async function flushMicrotasks() {
     await Promise.resolve();
   }
-
-  // jsdom rejects the provider's `view: window` (vitest's global `window` is not jsdom's own
-  // Window object), so every replacement tap click in this file is built without it.
-  const OriginalPointerEvent = window.PointerEvent;
-  const offsetHeightDescriptor = Object.getOwnPropertyDescriptor(
-    HTMLElement.prototype,
-    'offsetHeight',
-  )!;
-
-  beforeEach(() => {
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-    window.PointerEvent = class extends OriginalPointerEvent {
-      constructor(type: string, init?: PointerEventInit) {
-        const { view: _view, ...rest } = init ?? {};
-        super(type, rest);
-      }
-    } as typeof PointerEvent;
-    // jsdom has no `Element#scrollTo`; a browser applies it (an instant jump stands in for the
-    // smooth scroll).
-    HTMLElement.prototype.scrollTo = function scrollTo(
-      this: HTMLElement,
-      options?: ScrollToOptions | number,
-    ) {
-      if (typeof options === 'object' && options !== null && options.top !== undefined) {
-        this.scrollTop = options.top;
-      }
-    } as typeof HTMLElement.prototype.scrollTo;
-    Object.defineProperty(HTMLElement.prototype, 'isContentEditable', {
-      configurable: true,
-      get: isContentEditable,
-    });
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-      configurable: true,
-      get(this: HTMLElement) {
-        if (this.style.height === '100svh') {
-          return SMALL_VIEWPORT_HEIGHT;
-        }
-        return offsetHeightDescriptor.get!.call(this);
-      },
-    });
-  });
-
-  afterEach(() => {
-    window.PointerEvent = OriginalPointerEvent;
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeightDescriptor);
-    delete (HTMLElement.prototype as { isContentEditable?: boolean }).isContentEditable;
-    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
-  });
 
   function createTouch(target: EventTarget, point: { clientX: number; clientY: number }) {
     if (typeof Touch === 'function') {
@@ -182,12 +121,6 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       element.focus();
     });
     return <input autofocus data-testid="input" type="text" ref={element} />;
-  }
-
-  // jsdom has no `isContentEditable`.
-  function isContentEditable(this: HTMLElement) {
-    const host = this.closest('[contenteditable]');
-    return host != null && host.getAttribute('contenteditable') !== 'false';
   }
 
   function DirectVirtualKeyboardTouchTarget() {
@@ -311,7 +244,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   }
 
-  it(
+  it.skipIf(isJSDOM)(
     'compensates for keyboard overlap without adding extra spacing and centers the focused input',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -429,7 +362,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'tops the scroll container padding up to the visibility margin below the overlap',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -500,7 +433,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'adds scroll slack to a light-DOM scroller for an input inside a shadow root',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -603,7 +536,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'adds keyboard scroll slack to a potential scroll ancestor for textareas',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -688,7 +621,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'adds keyboard scroll slack to the scroll container, not an overflowing textarea',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -773,7 +706,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'sets the keyboard inset CSS variable for a focused input without a scroll target',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -826,7 +759,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('captures focusin targets through a shadow root', async () => {
+  it.skipIf(isJSDOM)('captures focusin targets through a shadow root', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(800);
 
@@ -866,7 +799,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'keeps the keyboard inset when focus moves directly to another keyboard input',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -923,7 +856,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('does not add keyboard scroll slack by default', async () => {
+  it.skipIf(isJSDOM)('does not add keyboard scroll slack by default', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(800);
 
@@ -970,7 +903,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('restores keyboard scroll slack when the drawer closes', async () => {
+  it.skipIf(isJSDOM)('restores keyboard scroll slack when the drawer closes', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(800);
 
@@ -1068,7 +1001,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it.each([false, true])(
+  it.skipIf(isJSDOM).each([false, true])(
     'releases keyboard inset and scroll slack after focus leaves the field (pointerdown: %s)',
     async (pointerDown) => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -1102,11 +1035,6 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
         const item = screen.getByTestId('item');
 
         scroll.getBoundingClientRect = () => new DOMRect(0, 300, 320, 420);
-        // jsdom: the layout a browser gives the 900px spacer.
-        Object.defineProperties(scroll, {
-          clientHeight: { configurable: true, value: 420 },
-          scrollHeight: { configurable: true, value: 1200 },
-        });
 
         await act(async () => {
           input.focus();
@@ -1150,11 +1078,10 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('activates an item on the first tap while the keyboard is open', async () => {
+  it.skipIf(isJSDOM)('activates an item on the first tap while the keyboard is open', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(800);
     const onClick = vi.fn();
-    const originalElementFromPoint = document.elementFromPoint;
 
     try {
       await render(() => (
@@ -1195,23 +1122,6 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       });
 
       const item = screen.getByTestId('item');
-      // jsdom has no layout: lay the item out as the popup's `top` places it (below the 40px
-      // input, lifted by the keyboard inset), and hit-test against that layout.
-      item.getBoundingClientRect = () => {
-        const inset = Number.parseFloat(
-          viewport.style.getPropertyValue('--drawer-keyboard-inset') || '0',
-        );
-        return new DOMRect(0, 360 - inset + 40, 200, 40);
-      };
-      document.elementFromPoint = (pointX: number, pointY: number) => {
-        const rect = item.getBoundingClientRect();
-        return pointX >= rect.left &&
-          pointX <= rect.right &&
-          pointY >= rect.top &&
-          pointY <= rect.bottom
-          ? item
-          : document.body;
-      };
       const itemRect = item.getBoundingClientRect();
       const x = itemRect.left + itemRect.width / 2;
       const y = itemRect.top + itemRect.height / 2;
@@ -1230,13 +1140,12 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
         expect(viewport.style.getPropertyValue('--drawer-keyboard-inset')).toBe('0px');
       });
     } finally {
-      document.elementFromPoint = originalElementFromPoint;
       visualViewport.restore();
       restoreInnerHeight();
     }
   });
 
-  it('does not add keyboard scroll slack while pinch-zoomed', async () => {
+  it.skipIf(isJSDOM)('does not add keyboard scroll slack while pinch-zoomed', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(800);
 
@@ -1286,7 +1195,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'focuses an unfocused keyboard input on touchend without page scroll',
     async () => {
       await render(() => (
@@ -1368,7 +1277,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('preserves native taps on picker inputs', async () => {
+  it.skipIf(isJSDOM)('preserves native taps on picker inputs', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -1416,7 +1325,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'preserves native taps that lift over a neighboring interactive element',
     async () => {
       await render(() => (
@@ -1471,7 +1380,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'resolves the lift point through the shadow root when the drawer renders in one',
     async () => {
       const host = document.body.appendChild(document.createElement('div'));
@@ -1535,7 +1444,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('preserves native taps on disabled inputs', async () => {
+  it.skipIf(isJSDOM)('preserves native taps on disabled inputs', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -1580,7 +1489,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('preserves native taps on disabled textareas', async () => {
+  it.skipIf(isJSDOM)('preserves native taps on disabled textareas', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -1625,7 +1534,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('preserves native taps on a disabled labelled control', async () => {
+  it.skipIf(isJSDOM)('preserves native taps on a disabled labelled control', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -1674,7 +1583,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'focuses a keyboard input with data-base-ui-swipe-ignore without starting drawer swipe',
     async () => {
       await render(() => (
@@ -1732,7 +1641,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('does not focus a keyboard input on touchend without touchstart', async () => {
+  it.skipIf(isJSDOM)('does not focus a keyboard input on touchend without touchstart', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -1771,7 +1680,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('does not focus a keyboard input after touchcancel', async () => {
+  it.skipIf(isJSDOM)('does not focus a keyboard input after touchcancel', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -1829,7 +1738,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('does not focus a keyboard input while a nested drawer is open', async () => {
+  it.skipIf(isJSDOM)('does not focus a keyboard input while a nested drawer is open', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -1891,7 +1800,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('preserves native taps on an already-focused keyboard input', async () => {
+  it.skipIf(isJSDOM)('preserves native taps on an already-focused keyboard input', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(500);
 
@@ -1952,7 +1861,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'refocuses an already-focused keyboard input when the keyboard viewport is closed',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -2018,7 +1927,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'preserves native taps on an already-focused keyboard input on Android when no keyboard is detected',
     async () => {
       // A keyboard that resizes the layout viewport (`interactive-widget=resizes-content`)
@@ -2085,7 +1994,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'refocuses a tapped input after focus moves from another input while the keyboard is closed',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -2154,7 +2063,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'overrides the incoming field geometry when focus moves without a tap while the keyboard is open',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -2228,7 +2137,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'centers a field focused without a tap inside the scrollable body',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -2338,7 +2247,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not restart a progressing or settled reduced-motion alignment scroll',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -2461,7 +2370,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     're-issues the alignment scroll when a delayed realign pass finds it stalled',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -2564,7 +2473,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'stops pending realignment once the user starts scrolling while geometry is changing',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -2683,7 +2592,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('clears keyboard state when a tapped input redirects focus away', async () => {
+  it.skipIf(isJSDOM)('clears keyboard state when a tapped input redirects focus away', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(500);
     vi.useFakeTimers();
@@ -2745,7 +2654,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('clears keyboard state when a tapped input blurs itself', async () => {
+  it.skipIf(isJSDOM)('clears keyboard state when a tapped input blurs itself', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(500);
 
@@ -2846,7 +2755,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('defers the alignment scroll until the destination stops moving', async () => {
+  it.skipIf(isJSDOM)('defers the alignment scroll until the destination stops moving', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(800);
     vi.useFakeTimers();
@@ -2940,7 +2849,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('eventually aligns when geometry never settles', async () => {
+  it.skipIf(isJSDOM)('eventually aligns when geometry never settles', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(500);
     vi.useFakeTimers();
@@ -3014,7 +2923,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'realigns a tapped field in the scrollable body when the keyboard is already open for a field outside it',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -3134,7 +3043,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not blur and re-focus for focus changes while the keyboard is closed',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -3185,7 +3094,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'restores the page scroll position when a modal drawer page scrolls while the keyboard is open',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -3237,7 +3146,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not restore the page scroll position for a non-modal drawer',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -3286,7 +3195,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not treat a small visual viewport reduction as the software keyboard',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -3341,7 +3250,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'computes the keyboard inset from a non-zero visual viewport offset',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -3382,7 +3291,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it.each(['explicit', 'implicit'])(
+  it.skipIf(isJSDOM).each(['explicit', 'implicit'])(
     'preserves preventScroll after activating an %s label with no input focused',
     async (association) => {
       const field = <input data-testid="input" id="note" type="text" />;
@@ -3466,7 +3375,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('preserves a focus change from a label click handler', async () => {
+  it.skipIf(isJSDOM)('preserves a focus change from a label click handler', async () => {
     const otherRef: { current: HTMLButtonElement | null } = { current: null };
     await render(() => (
       <Drawer.Root open modal={false}>
@@ -3521,7 +3430,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('focuses a contentEditable element on touchend', async () => {
+  it.skipIf(isJSDOM)('focuses a contentEditable element on touchend', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -3563,7 +3472,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'focuses the editing host when tapping a nested element inside a contentEditable',
     async () => {
       await render(() => (
@@ -3609,7 +3518,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'probes nearby points to resolve a keyboard input retargeted on touchend',
     async () => {
       await render(() => (
@@ -3658,7 +3567,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not focus a keyboard input when the touch moves past the tap threshold',
     async () => {
       await render(() => (
@@ -3721,7 +3630,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'restores the previous scroll slack when focus moves to a different scroll container',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -3810,7 +3719,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not steal a tap that lands on an interactive element near a keyboard input',
     async () => {
       await render(() => (
@@ -3860,7 +3769,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('preserves native taps on keyboard inputs while pinch-zoomed', async () => {
+  it.skipIf(isJSDOM)('preserves native taps on keyboard inputs while pinch-zoomed', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(800);
 
@@ -3912,7 +3821,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'restores slack from a removed scroll container before adjusting a new one',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -3990,7 +3899,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('clears inset and slack when the focused field is removed', async () => {
+  it.skipIf(isJSDOM)('clears inset and slack when the focused field is removed', async () => {
     const restoreInnerHeight = mockWindowInnerHeight(800);
     const visualViewport = mockVisualViewport(500);
 
@@ -4046,7 +3955,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'captures an initially focused input without attempting an unnecessary page restore',
     async () => {
       const restoreInnerHeight = mockWindowInnerHeight(800);
@@ -4083,7 +3992,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'ignores a directly captured touch target while a closed drawer remains mounted',
     async () => {
       const originalElementFromPoint = document.elementFromPoint;
@@ -4135,7 +4044,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('does not focus a lift-point target outside the drawer', async () => {
+  it.skipIf(isJSDOM)('does not focus a lift-point target outside the drawer', async () => {
     await render(() => (
       <div>
         <input data-testid="outside" type="text" />
@@ -4171,7 +4080,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('falls back to the touch target when point lookup misses', async () => {
+  it.skipIf(isJSDOM)('falls back to the touch target when point lookup misses', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -4204,7 +4113,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'uses the remaining touch and MouseEvent fallback for keyboard taps',
     async () => {
       await render(() => (
@@ -4226,14 +4135,6 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       const pointerEventDescriptor = Object.getOwnPropertyDescriptor(window, 'PointerEvent');
       document.elementFromPoint = () => null;
       Object.defineProperty(window, 'PointerEvent', { configurable: true, value: undefined });
-      // jsdom rejects `view: window` here too (see the file-level `PointerEvent` shim).
-      const OriginalMouseEvent = window.MouseEvent;
-      window.MouseEvent = class extends OriginalMouseEvent {
-        constructor(type: string, init?: MouseEventInit) {
-          const { view: _view, ...rest } = init ?? {};
-          super(type, rest);
-        }
-      } as typeof MouseEvent;
 
       try {
         fireEvent.touchStart(input, {
@@ -4253,7 +4154,6 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
         expect(input).toHaveFocus();
       } finally {
         document.elementFromPoint = originalElementFromPoint;
-        window.MouseEvent = OriginalMouseEvent;
         if (pointerEventDescriptor) {
           Object.defineProperty(window, 'PointerEvent', pointerEventDescriptor);
         }
@@ -4261,7 +4161,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     },
   );
 
-  it('ignores a keyboard tap whose native target is not an element', async () => {
+  it.skipIf(isJSDOM)('ignores a keyboard tap whose native target is not an element', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -4295,7 +4195,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     }
   });
 
-  it('ignores touchend without a lift coordinate', async () => {
+  it.skipIf(isJSDOM)('ignores touchend without a lift coordinate', async () => {
     await render(() => (
       <Drawer.Root open modal={false}>
         <Drawer.VirtualKeyboardProvider>
@@ -4327,7 +4227,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
     expect(input).not.toHaveFocus();
   });
 
-  it('does not align inputs when visualViewport is unavailable', async () => {
+  it.skipIf(isJSDOM)('does not align inputs when visualViewport is unavailable', async () => {
     const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
     Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined });
 
@@ -4421,7 +4321,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       input.getBoundingClientRect = () => new DOMRect(0, 650 - scroll.scrollTop, 320, 40);
     }
 
-    it(
+    it.skipIf(isJSDOM)(
       'applies no keyboard inset or slack when the small viewport follows the keyboard',
       async () => {
         const innerHeight = mockResizableInnerHeight(800);
@@ -4464,7 +4364,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM)(
       'aligns the focused field once the layout viewport has shrunk to the visual viewport',
       async () => {
         const innerHeight = mockResizableInnerHeight(800);
@@ -4509,7 +4409,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM)(
       'scrolls the focused field once the layout viewport reaches the visual viewport',
       async () => {
         const innerHeight = mockResizableInnerHeight(800);
@@ -4560,7 +4460,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM)(
       'waits for the layout viewport to grow to a shorter keyboard before scrolling',
       async () => {
         const innerHeight = mockResizableInnerHeight(800);
@@ -4615,7 +4515,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM)(
       'does not treat a plain resize of both viewports as the software keyboard',
       async () => {
         const innerHeight = mockResizableInnerHeight(800);
@@ -4655,7 +4555,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM)(
       'clears the keyboard inset and slack once the layout viewport catches up with the visual viewport',
       async () => {
         const innerHeight = mockResizableInnerHeight(800);
@@ -4669,11 +4569,6 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
           const scroll = screen.getByTestId('scroll');
           const input = screen.getByTestId('input');
 
-          // jsdom: the layout a browser gives the scroller and its 900px spacer.
-          Object.defineProperties(scroll, {
-            clientHeight: { configurable: true, value: 420 },
-            scrollHeight: { configurable: true, value: 1200 },
-          });
           // Place the scroller so the keyboard overlaps its bottom 220px.
           let scrollBottom = 720;
           scroll.getBoundingClientRect = () => new DOMRect(0, scrollBottom - 420, 320, 420);
@@ -4703,7 +4598,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM)(
       'preserves native taps while the keyboard is open and refocuses once it closes',
       async () => {
         const innerHeight = mockResizableInnerHeight(800);
@@ -4828,7 +4723,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       return { scroll, input };
     }
 
-    it.each([
+    it.skipIf(isJSDOM).each([
       { name: 'leaves a visible field in place on Android', android: true, expected: [] },
       { name: 'centers a visible field elsewhere', android: false, expected: [50] },
       {
@@ -4892,7 +4787,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       }
     });
 
-    it('re-issues a canceled alignment scroll within a few frames', async () => {
+    it.skipIf(isJSDOM)('re-issues a canceled alignment scroll within a few frames', async () => {
       platformMock.android = true;
       const restoreInnerHeight = mockWindowInnerHeight(800);
       const visualViewport = mockVisualViewport(800);
@@ -4929,7 +4824,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       }
     });
 
-    it.each([
+    it.skipIf(isJSDOM).each([
       {
         name: 'reveals a covered field when the keyboard shrinks the layout viewport on Android',
         android: true,
@@ -4975,7 +4870,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       }
     });
 
-    it.each([
+    it.skipIf(isJSDOM).each([
       { name: 'adds no scroll slack for a sub-pixel overlap', bottom: 500.4, expected: '' },
       { name: 'adds scroll slack for an overlap above a pixel', bottom: 502, expected: '18px' },
     ])('$name', async ({ bottom, expected }) => {
@@ -5016,7 +4911,7 @@ describe('<Drawer.VirtualKeyboardProvider />', () => {
       }
     });
 
-    it('does not treat a rotation as the keyboard on Android', async () => {
+    it.skipIf(isJSDOM)('does not treat a rotation as the keyboard on Android', async () => {
       platformMock.android = true;
       const innerHeight = mockResizableInnerHeight(800);
       const visualViewport = mockVisualViewport(800);

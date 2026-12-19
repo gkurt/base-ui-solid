@@ -1,9 +1,8 @@
 // Port of packages/react/src/popover/close/PopoverClose.test.tsx
 //
-// Solid: rewritten against `test-utils`; the `App` state becomes a signal. The 'conformance' block
-// (element, ref, class, style, render function, button) stays alongside `describeConformance`.
-// The tooltip-trigger close button spreads the close props onto `<Tooltip.Trigger>` through a
-// `render` function, as upstream does.
+// Solid: rewritten against `test-utils`; the `App` state becomes a signal. The tooltip-trigger
+// close button spreads the close props onto `<Tooltip.Trigger>` through a `render` function, as
+// upstream does.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
@@ -43,50 +42,6 @@ describe('<Popover.Close />', () => {
     },
   }));
 
-  describe('conformance', () => {
-    function renderClose(props: Popover.Close.Props) {
-      return render(() => (
-        <Popover.Root open>
-          <Popover.Trigger>Trigger</Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Positioner>
-              <Popover.Popup>
-                <Popover.Close data-testid="close" {...props} />
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
-      ));
-    }
-
-    it('renders a button and forwards the ref', () => {
-      const ref = vi.fn();
-      renderClose({ ref });
-      const close = screen.getByTestId('close');
-      expect(close).toBeInstanceOf(window.HTMLButtonElement);
-      expect(close).toHaveAttribute('type', 'button');
-      expect(ref).toHaveBeenCalledWith(close);
-    });
-
-    it('applies `class` and `style`', () => {
-      renderClose({ class: () => 'from-state', style: { color: 'red' } });
-      const close = screen.getByTestId('close');
-      expect(close).toHaveClass('from-state');
-      expect(close.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props', () => {
-      renderClose({ render: (props) => <button {...props} data-rendered="" /> });
-      expect(screen.getByTestId('close')).toHaveAttribute('data-rendered');
-    });
-
-    it('renders a non-native button with `nativeButton={false}`', () => {
-      renderClose({ nativeButton: false, render: (props) => <span {...props} /> });
-      const close = screen.getByTestId('close');
-      expect(close.tagName).toBe('SPAN');
-      expect(close).toHaveAttribute('role', 'button');
-    });
-  });
 
   it('renders when popover is closed', () => {
     render(() => (

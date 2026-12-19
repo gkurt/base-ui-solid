@@ -7,8 +7,8 @@
 // - `createComponent` is rendered as a component (`<CreateComponent {...props} />`), so it must read
 //   `props.open`, `props.children`... where it renders them (not destructure them). `children` is a
 //   getter that creates the content where the popup renders it.
-// - `autoFocus` becomes `AutoFocusInput` (Solid doesn't focus an inserted `autofocus` element), and
-//   the `inside` ref is cleared from `onCleanup` (Solid never calls refs with `null`).
+// - `autoFocus` is the lowercase `autofocus` attribute (`FloatingFocusManager` focuses it on open,
+//   standing in for React's commit-phase autofocus), and the `inside` ref is cleared from `onCleanup` (Solid never calls refs with `null`).
 // - `toBeInaccessible()` (chai-dom, `@mui/internal-test-utils`) becomes `isInaccessible` from
 //   `@testing-library/dom`.
 // - `defaultChecked` becomes `checked`.
@@ -25,7 +25,7 @@
 import { expect, vi, describe, it, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { isInaccessible } from '@testing-library/dom';
-import { createSignal, onCleanup, onSettled, Show } from 'solid-js';
+import { createSignal, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { InteractionType } from '../src/base-utils/useEnhancedClickHandler';
 import { isJSDOM } from '../src/base-utils/testUtils';
@@ -189,7 +189,7 @@ export function popupFocusConformanceTests(config: PopupFocusConformanceTestsCon
             content={() => (
               <>
                 <input data-testid="inside-1" />
-                <AutoFocusInput data-testid="auto" />
+                <input data-testid="auto" autofocus />
               </>
             )}
           />
@@ -1100,16 +1100,6 @@ async function waitSingleFrame() {
     requestAnimationFrame(() => resolve());
   });
   flush();
-}
-
-// `autoFocus` of a React input: Solid doesn't focus an inserted `autofocus` element, so it
-// focuses itself once mounted (PORTING.md).
-function AutoFocusInput(props: { 'data-testid': string }) {
-  let element!: HTMLInputElement;
-  onSettled(() => {
-    element.focus();
-  });
-  return <input data-testid={props['data-testid']} autofocus ref={element} />;
 }
 
 // React sets a ref to `null` when its element unmounts; Solid never calls refs with `null`, so the

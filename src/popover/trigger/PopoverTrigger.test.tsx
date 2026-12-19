@@ -1,22 +1,18 @@
 // Port of packages/react/src/popover/trigger/PopoverTrigger.test.tsx
 //
 // Solid: rewritten against `test-utils`. `act(...)` + `clock.tick` become `vi.advanceTimersByTime`
-// + `flush()`, and `user-event` drives the `user` cases. The 'conformance' block (element, ref,
-// class, style, render function) stays alongside `describeConformance`. `render={<span />}` becomes
-// `render="span"`. `enterWithMouse` (test/pointer.ts) is inlined.
+// + `flush()`, and `user-event` drives the `user` cases. `render={<span />}` becomes
+// `render="span"` (`render={<div />}` becomes `render="div"`); `vitest-browser-react`'s `render`
+// becomes the `test-utils` one.
 // Dropped:
-// - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
-// - 'opened by hover' (`describe.skipIf(isJSDOM)`, 4 cases): needs vitest browser `userEvent` tab
-//   order with a real pointer.
-// - 'should toggle closed with Enter or Space when rendering a <div>' (`skipIf(isJSDOM)`): renders
-//   with `vitest-browser-react`.
-// - PopoverTrigger.react17.test.tsx (whole file): React 17-only.
+// - PopoverTrigger.react17.test.tsx (whole file, 2 cases): React 17 version branch (`reactMajor`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, resetBrowserPointer, screen, waitFor } from 'test-utils';
 import { Popover } from '..';
 import { PATIENT_CLICK_THRESHOLD } from '../../internals/constants';
 import { describeConformance } from '../../../test/describeConformance';
+import { enterWithMouse } from '../../../test/pointer';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -24,13 +20,9 @@ async function flushMicrotasks() {
   flush();
 }
 
-function enterWithMouse(element: HTMLElement, init?: MouseEventInit) {
-  fireEvent.pointerEnter(element, { pointerType: 'mouse', ...init });
-  fireEvent.mouseEnter(element, init);
-  fireEvent.mouseMove(element, init);
-}
-
 describe('<Popover.Trigger />', () => {
+  beforeEach(resetBrowserPointer);
+
   describeConformance((props) => <Popover.Trigger {...props} />, () => ({
     refInstanceof: window.HTMLButtonElement,
     testRenderPropWith: 'button',
@@ -39,46 +31,6 @@ describe('<Popover.Trigger />', () => {
       return render(() => <Popover.Root open>{node()}</Popover.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    function renderTrigger(props: Popover.Trigger.Props) {
-      return render(() => (
-        <Popover.Root open>
-          <Popover.Trigger data-testid="trigger" {...props} />
-        </Popover.Root>
-      ));
-    }
-
-    it('renders a button and forwards the ref', () => {
-      const ref = vi.fn();
-      renderTrigger({ ref });
-      const trigger = screen.getByTestId('trigger');
-      expect(trigger).toBeInstanceOf(window.HTMLButtonElement);
-      expect(trigger).toHaveAttribute('type', 'button');
-      expect(ref).toHaveBeenCalledWith(trigger);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderTrigger({
-        class: (state) => (state.open ? 'is-open' : 'is-closed'),
-        style: (state) => ({ color: state.open ? 'red' : 'blue' }),
-      });
-      const trigger = screen.getByTestId('trigger');
-      expect(trigger).toHaveClass('is-open');
-      expect(trigger.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderTrigger({
-        render: (props, state) => (
-          <button {...(props as any)} data-state-open={String(state.open)} />
-        ),
-      });
-      const trigger = screen.getByTestId('trigger');
-      expect(trigger.tagName).toBe('BUTTON');
-      expect(trigger).toHaveAttribute('data-state-open', 'true');
-    });
-  });
 
   it('throws a descriptive error when rendered without a root or a handle', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -489,5 +441,118 @@ describe('<Popover.Trigger />', () => {
       fireEvent.click(trigger);
       expect(screen.getByText('Content')).not.toBe(null);
     });
+  });
+
+  describe.skipIf(isJSDOM)('opened by hover', () => {
+    async function renderOpenedByHover(tabIndex?: number) {
+      const { userEvent: user } = await import('vitest/browser');
+      render(() => (
+        <div>
+          <button data-testid="before">Before</button>
+          <Popover.Root>
+            <Popover.Trigger openOnHover delay={0} tabindex={tabIndex}>
+              Toggle
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner>
+                <Popover.Popup>
+                  <button>Inside</button>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
+          <button data-testid="after">After</button>
+        </div>
+      ));
+
+      const trigger = screen.getByRole('button', { name: 'Toggle' });
+      await user.hover(trigger);
+      await waitFor(() => {
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      });
+      return { trigger, user };
+    }
+
+    it.each([
+      { direction: 'forward', destination: 'after' },
+      { direction: 'backward', destination: 'before' },
+    ])('tabs $direction from the trigger in native order', async ({ direction, destination }) => {
+      const { trigger, user } = await renderOpenedByHover();
+      trigger.focus();
+      flush();
+      expect(trigger).toHaveFocus();
+
+      await user.tab({ shift: direction === 'backward' });
+
+      expect(screen.getByTestId(destination)).toHaveFocus();
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it.each([
+      { tabIndex: 0, result: 'onto the trigger' },
+      { tabIndex: -1, result: 'past an untabbable trigger' },
+    ])('tabs $result', async ({ tabIndex }) => {
+      const { trigger, user } = await renderOpenedByHover(tabIndex);
+      screen.getByTestId('before').focus();
+      flush();
+
+      await user.tab();
+
+      expect(tabIndex === 0 ? trigger : screen.getByTestId('after')).toHaveFocus();
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    });
+  });
+
+  it.skipIf(isJSDOM)('should toggle closed with Enter or Space when rendering a <div>', async () => {
+    const { userEvent: user } = await import('vitest/browser');
+
+    render(() => (
+      <div>
+        <Popover.Root>
+          <Popover.Trigger render="div" nativeButton={false} data-testid="div-trigger">
+            Toggle
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup>Content</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+        <button data-testid="other-button">Other button</button>
+      </div>
+    ));
+
+    const trigger = screen.getByTestId('div-trigger');
+
+    trigger.focus();
+    flush();
+    await user.keyboard('[Enter]');
+    expect(screen.queryByText('Content')).not.toBe(null);
+
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(trigger);
+
+    await user.keyboard('[Enter]');
+    await waitFor(() => {
+      expect(screen.queryByText('Content')).toBe(null);
+    });
+
+    await user.keyboard('[Enter]');
+    expect(screen.queryByText('Content')).not.toBe(null);
+
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(trigger);
+
+    await user.keyboard('[Space]');
+    expect(screen.queryByText('Content')).toBe(null);
+
+    await user.keyboard('[Space]');
+    expect(screen.queryByText('Content')).not.toBe(null);
+
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(trigger);
+
+    await user.keyboard('[Space]');
+    expect(screen.queryByText('Content')).toBe(null);
   });
 });

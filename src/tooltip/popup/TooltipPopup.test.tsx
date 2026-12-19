@@ -1,7 +1,6 @@
 // Port of packages/react/src/tooltip/popup/TooltipPopup.test.tsx
 //
-// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
-// render function) stays alongside `describeConformance`.
+// Solid: rewritten against `test-utils`.
 import { describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
 import { render, screen } from 'test-utils';
@@ -21,47 +20,6 @@ describe('<Tooltip.Popup />', () => {
       ));
     },
   }));
-
-  describe('conformance', () => {
-    function renderPopup(props: Tooltip.Popup.Props) {
-      return render(() => (
-        <Tooltip.Root open>
-          <Tooltip.Portal>
-            <Tooltip.Positioner>
-              <Tooltip.Popup data-testid="popup" {...props} />
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
-      ));
-    }
-
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderPopup({ ref });
-      const popup = screen.getByTestId('popup');
-      expect(popup).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(popup);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderPopup({
-        class: (state) => (state.open ? `is-open-${state.side}` : 'is-closed'),
-        style: { color: 'red' },
-      });
-      const popup = screen.getByTestId('popup');
-      expect(popup).toHaveClass('is-open-top');
-      expect(popup.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderPopup({
-        render: (props, state) => <section {...props} data-state-open={String(state.open)} />,
-      });
-      const popup = screen.getByTestId('popup');
-      expect(popup.tagName).toBe('SECTION');
-      expect(popup).toHaveAttribute('data-state-open', 'true');
-    });
-  });
 
   it('should render the children', async () => {
     render(() => (

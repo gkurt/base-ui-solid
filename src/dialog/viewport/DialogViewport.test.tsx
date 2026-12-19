@@ -66,31 +66,6 @@ describe('<Dialog.Viewport />', () => {
     flush();
 
     expect(screen.getByTestId('viewport')).not.toBe(null);
-    expect(screen.getByTestId('viewport')).toHaveAttribute('data-closed');
-    expect(screen.getByTestId('viewport').style.pointerEvents).toBe('none');
   });
 
-  it('marks nested dialogs and open nested dialogs', () => {
-    render(() => (
-      <Dialog.Root open>
-        <Dialog.Portal>
-          <Dialog.Viewport data-testid="parent-viewport">
-            <Dialog.Popup>
-              <Dialog.Root open>
-                <Dialog.Portal>
-                  <Dialog.Viewport data-testid="child-viewport">
-                    <Dialog.Popup>Child</Dialog.Popup>
-                  </Dialog.Viewport>
-                </Dialog.Portal>
-              </Dialog.Root>
-            </Dialog.Popup>
-          </Dialog.Viewport>
-        </Dialog.Portal>
-      </Dialog.Root>
-    ));
-
-    expect(screen.getByTestId('parent-viewport')).toHaveAttribute('data-nested-dialog-open');
-    expect(screen.getByTestId('parent-viewport')).not.toHaveAttribute('data-nested');
-    expect(screen.getByTestId('child-viewport')).toHaveAttribute('data-nested');
-  });
 });

@@ -1,9 +1,8 @@
 // Port of packages/react/src/dialog/portal/DialogPortal.test.tsx
-// Dropped: the React Suspense case.
+// Solid: `React.Suspense`/`React.lazy` become `Loading`/`lazy`.
 import { describe, expect, it, vi } from 'vitest';
-import { flush, render, screen } from 'test-utils';
-import { Errored } from 'solid-js';
-import { signal } from '../../base-utils/signal';
+import { render, screen } from 'test-utils';
+import { Errored, lazy, Loading, type Component } from 'solid-js';
 import { Dialog } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 import { portalConformanceTests } from '../../../test/portalConformanceTests';
@@ -49,72 +48,46 @@ describe('<Dialog.Portal />', () => {
     }
   });
 
-  it('renders its content into the body and forwards its ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => (
-      <Dialog.Root open>
-        <Dialog.Portal ref={(node: HTMLDivElement) => (element = node)}>
-          <Dialog.Popup data-testid="popup" />
-        </Dialog.Portal>
-      </Dialog.Root>
-    ));
+  describe('Suspense integration', () => {
+    // Issue #3695
+    it('should not throw "Maximum update depth exceeded" when Suspense boundary is outside Portal', async () => {
+      function createLazyComponent() {
+        let resolvePromise: ((value: { default: Component }) => void) | null = null;
+        const promise = new Promise<{ default: Component }>((resolve) => {
+          resolvePromise = resolve;
+        });
 
-    expect(element).toBeInstanceOf(HTMLDivElement);
-    expect(element!.parentElement).toBe(document.body);
-    expect(element).toContain(screen.getByTestId('popup'));
-  });
+        return {
+          LazyComponent: lazy(() => promise),
+          resolve(value: { default: Component }) {
+            if (!resolvePromise) {
+              throw new Error('Lazy message resolver not initialized.');
+            }
+            resolvePromise(value);
+          },
+        };
+      }
 
-  it('renders into a custom container', () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    render(() => (
-      <Dialog.Root open>
-        <Dialog.Portal container={container}>
-          <Dialog.Popup data-testid="popup" />
-        </Dialog.Portal>
-      </Dialog.Root>
-    ));
+      const { LazyComponent, resolve } = createLazyComponent();
 
-    expect(container).toContain(screen.getByTestId('popup'));
-    container.remove();
-  });
-
-  describe('prop: keepMounted', () => {
-    it('keeps the popup in the DOM, hidden, while closed', () => {
-      const [open, setOpen] = signal(false);
       render(() => (
-        <Dialog.Root open={open()}>
-          <Dialog.Portal keepMounted>
-            <Dialog.Popup data-testid="popup" />
-          </Dialog.Portal>
-        </Dialog.Root>
+        <Loading fallback="Loading…">
+          <Dialog.Root open>
+            <Dialog.Portal>
+              <Dialog.Popup>
+                <LazyComponent />
+              </Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </Loading>
       ));
 
-      expect(screen.getByTestId('popup')).toHaveAttribute('hidden');
-
-      setOpen(true);
-      flush();
-      expect(screen.getByTestId('popup')).not.toHaveAttribute('hidden');
-
-      setOpen(false);
-      flush();
-      expect(screen.getByTestId('popup')).toHaveAttribute('hidden');
-    });
-
-    it('unmounts the popup while closed when false', () => {
-      const [open, setOpen] = signal(true);
-      render(() => (
-        <Dialog.Root open={open()}>
-          <Dialog.Portal>
-            <Dialog.Popup data-testid="popup" />
-          </Dialog.Portal>
-        </Dialog.Root>
-      ));
-
-      expect(screen.getByTestId('popup')).not.toBe(null);
-      setOpen(false);
-      flush();
-      expect(screen.queryByTestId('popup')).toBe(null);
+      // Solid: a `Loading` boundary shows no fallback for content pending inside a `Portal` (the
+      // pending DOM isn't the boundary's own output), so upstream's 'Loading…' check becomes the
+      // popup content being absent until the lazy component resolves.
+      expect(screen.queryByText('Greetings')).toBe(null);
+      resolve({ default: () => <p>Greetings</p> });
+      expect(await screen.findByText('Greetings')).not.toBe(null);
     });
   });
 });

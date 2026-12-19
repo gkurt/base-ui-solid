@@ -1,7 +1,6 @@
 // Port of packages/react/src/popover/description/PopoverDescription.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes signals. The 'conformance' block
-// (element, ref, class, style, render function) stays alongside `describeConformance`.
+// Solid: rewritten against `test-utils`; `setProps` becomes signals.
 // Dropped:
 // - 'does not reference a missing id when the render element removes it' and 'does not let an older
 //   description without an id clear the newer description': both remove the id through a React
@@ -9,7 +8,7 @@
 //   resolvers that read `render.props` reduce to the component's own props).
 // 'describes the popup with the id of the render element' passes the id on the part and renders it
 // through a `render` function.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Show } from 'solid-js';
 import { flush, render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
@@ -46,31 +45,6 @@ describe('<Popover.Description />', () => {
     },
   }));
 
-  describe('conformance', () => {
-    it('renders a p and forwards the ref', () => {
-      const ref = vi.fn();
-      renderInPopup(() => <Popover.Description data-testid="part" ref={ref} />);
-      const part = screen.getByTestId('part');
-      expect(part).toBeInstanceOf(window.HTMLParagraphElement);
-      expect(ref).toHaveBeenCalledWith(part);
-    });
-
-    it('applies `class` and `style`', () => {
-      renderInPopup(() => (
-        <Popover.Description data-testid="part" class={() => 'from-state'} style={{ color: 'red' }} />
-      ));
-      const part = screen.getByTestId('part');
-      expect(part).toHaveClass('from-state');
-      expect(part.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props', () => {
-      renderInPopup(() => (
-        <Popover.Description data-testid="part" render={(props) => <div {...props} />} />
-      ));
-      expect(screen.getByTestId('part').tagName).toBe("DIV");
-    });
-  });
 
   it('describes the popup element with its id', () => {
     renderInPopup(() => <Popover.Description>Description</Popover.Description>);

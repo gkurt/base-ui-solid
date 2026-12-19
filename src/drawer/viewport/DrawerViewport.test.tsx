@@ -4,14 +4,10 @@
 // functions. Each case clears the document selection afterwards (a selection left by an earlier
 // case makes touch swipes yield to text selection). The 'touch starts outside the popup' case stamps
 // its touch events so its velocity doesn't depend on real timing.
-// Upstream `skipIf(isJSDOM)` cases run here with layout stand-ins: stubbed overflow sizes ('does
-// not block vertical scrolling in right/left drawers ...', 'does not block horizontal scrolling in
-// down/up drawers ...', 'does not hijack cross-axis gestures from mixed-axis scroll containers',
-// the combobox listbox and the body scroll container), and an emulated browser hit test that
-// retargets shadow content to its host ('starts a swipe inside a shadow root using real hit
-// testing').
+// Upstream's `skipIf(isJSDOM)` cases keep that gate and run in real browsers only.
 // Changed: the four '... before descendant layout effects' / '... during layout teardown' cases
-// assert React's layout-vs-passive effect timing; they keep only their final-state assertions.
+// assert React's layout-vs-passive effect ordering (`useIsoLayoutEffect` vs `useEffect`), which
+// Solid has no counterpart for; they keep only their final-state assertions.
 // Skipped: 'falls back to the viewport when a touch event has no element target' (see the case).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -21,6 +17,7 @@ import type { JSX } from '@solidjs/web';
 import { createEvent } from '@testing-library/dom';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { signal } from '../../base-utils/signal';
 import { Drawer } from '..';
 import { Combobox } from '../../combobox';
@@ -48,16 +45,6 @@ function fireStampedTouch(
   const event = createEvent[type](element, init);
   Object.defineProperty(event, 'timeStamp', { value: timeStamp });
   return fireEvent(element, event);
-}
-
-function stubOverflow(element: HTMLElement, axis: 'vertical' | 'horizontal') {
-  const sizes =
-    axis === 'vertical'
-      ? { scrollHeight: 120, clientHeight: 40, scrollWidth: 0, clientWidth: 0 }
-      : { scrollWidth: 120, clientWidth: 40, scrollHeight: 0, clientHeight: 0 };
-  Object.entries(sizes).forEach(([key, value]) => {
-    Object.defineProperty(element, key, { value, configurable: true });
-  });
 }
 
 async function act(callback: () => unknown) {
@@ -424,11 +411,9 @@ describe('<Drawer.Viewport />', () => {
     }
   });
 
-  it('starts a swipe inside a shadow root using real hit testing', async () => {
+  it.skipIf(isJSDOM)('starts a swipe inside a shadow root using real hit testing', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     const shadowRoot = host.attachShadow({ mode: 'open' });
-    const originalDocumentElementFromPoint = document.elementFromPoint;
-    const originalShadowElementFromPoint = shadowRoot.elementFromPoint;
 
     try {
       render(() => (
@@ -455,18 +440,9 @@ describe('<Drawer.Viewport />', () => {
         return;
       }
 
-      // jsdom has no hit testing: emulate a browser's. The document hit test retargets the popup
-      // content to the shadow host, which fails the `contains()` check in the swipe `canStart`
-      // guard, so this only engages when the hit test runs against the shadow root.
-      popup.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
-      const hitTestPopup = (x: number, y: number) => {
-        const rect = popup.getBoundingClientRect();
-        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-      };
-      document.elementFromPoint = (x: number, y: number) =>
-        hitTestPopup(x, y) ? host : document.body;
-      shadowRoot.elementFromPoint = (x: number, y: number) => (hitTestPopup(x, y) ? popup : null);
-
+      // No `elementFromPoint` stubbing: a real document hit test retargets the popup content to
+      // the shadow host, which fails the `contains()` check in the swipe `canStart` guard, so
+      // this only engages when the hit test runs against the shadow root.
       fireEvent.touchStart(popup, {
         touches: [createTouch(popup, { clientX: 100, clientY: 100 })],
       });
@@ -483,8 +459,6 @@ describe('<Drawer.Viewport />', () => {
         changedTouches: [createTouch(popup, { clientX: 100, clientY: 125 })],
       });
     } finally {
-      document.elementFromPoint = originalDocumentElementFromPoint;
-      shadowRoot.elementFromPoint = originalShadowElementFromPoint;
       host.remove();
     }
   });
@@ -1272,7 +1246,7 @@ describe('<Drawer.Viewport />', () => {
     }
   });
 
-  it('allows touch gestures on a portaled combobox popup without starting drawer swipe', async () => {
+  it.skipIf(isJSDOM)('allows touch gestures on a portaled combobox popup without starting drawer swipe', async () => {
     const handleOpenChange = vi.fn();
     render(() => (
       <Drawer.Root open onOpenChange={handleOpenChange}>
@@ -1316,9 +1290,9 @@ describe('<Drawer.Viewport />', () => {
 
     const listbox = await screen.findByRole('listbox');
     const backdrop = screen.getByTestId('backdrop');
-    // Solid: jsdom has no layout; stub the overflow the 40px max height produces in a browser.
-    stubOverflow(listbox, 'vertical');
-    listbox.getBoundingClientRect = () => new DOMRect(0, 100, 200, 40);
+    await waitFor(() => {
+      expect(listbox.scrollHeight).toBeGreaterThan(listbox.clientHeight);
+    });
     expect(listbox.scrollHeight).toBeGreaterThan(listbox.clientHeight);
 
     const originalElementFromPoint = document.elementFromPoint;
@@ -1959,7 +1933,7 @@ describe('<Drawer.Viewport />', () => {
     }
   });
 
-  it('starts a swipe away from the page scroll edge when the body is a scroll container', async () => {
+  it.skipIf(isJSDOM)('starts a swipe away from the page scroll edge when the body is a scroll container', async () => {
     const html = document.documentElement;
     const { body } = document;
     const previousHtmlStyle = html.style.cssText;
@@ -1968,12 +1942,6 @@ describe('<Drawer.Viewport />', () => {
     // overflow propagate to the viewport.
     html.style.cssText = 'height: 100%; overflow-y: auto';
     body.style.cssText = 'height: 100%; overflow-y: auto';
-    // Solid: jsdom has no layout; stub what the 5000px spacer gives the body in a browser.
-    Object.defineProperties(body, {
-      scrollHeight: { configurable: true, value: 5000 },
-      clientHeight: { configurable: true, value: 800 },
-    });
-    const originalElementFromPoint = document.elementFromPoint;
 
     try {
       render(() => (
@@ -1982,10 +1950,7 @@ describe('<Drawer.Viewport />', () => {
           <Drawer.Root open modal={false} swipeDirection="down" snapPoints={[300, 100]}>
             <Drawer.Portal>
               <Drawer.Backdrop data-testid="backdrop" />
-              <Drawer.Viewport
-                style={{ position: 'fixed', inset: '0px', 'pointer-events': 'none' }}
-                ref={(element: HTMLDivElement) => setHeight(element, 800)}
-              >
+              <Drawer.Viewport style={{ position: 'fixed', inset: '0px', 'pointer-events': 'none' }}>
                 <Drawer.Popup
                   data-testid="popup"
                   style={{
@@ -1998,7 +1963,6 @@ describe('<Drawer.Viewport />', () => {
                     transform:
                       'translateY(calc(var(--drawer-snap-point-offset) + var(--drawer-swipe-movement-y)))',
                   }}
-                  ref={(element: HTMLDivElement) => setHeight(element, 300)}
                 >
                   <div data-testid="drag" style={{ height: '100px' }}>
                     Drag
@@ -2013,8 +1977,6 @@ describe('<Drawer.Viewport />', () => {
       const popup = screen.getByTestId('popup');
       const drag = screen.getByTestId('drag');
       const backdrop = screen.getByTestId('backdrop');
-      drag.getBoundingClientRect = () => new DOMRect(0, 500, 320, 100);
-      document.elementFromPoint = () => drag;
 
       await waitFor(() => {
         expect(popup.style.getPropertyValue('--drawer-snap-point-offset')).toBe('0px');
@@ -2042,11 +2004,8 @@ describe('<Drawer.Viewport />', () => {
         changedTouches: [createTouch(drag, { clientX, clientY: clientY - 30 })],
       });
     } finally {
-      document.elementFromPoint = originalElementFromPoint;
       html.style.cssText = previousHtmlStyle;
       body.style.cssText = previousBodyStyle;
-      delete (body as unknown as { scrollHeight?: number }).scrollHeight;
-      delete (body as unknown as { clientHeight?: number }).clientHeight;
     }
   });
 
@@ -3539,7 +3498,7 @@ describe('<Drawer.Viewport />', () => {
     }
   });
 
-  it('does not hijack cross-axis gestures from mixed-axis scroll containers', async () => {
+  it.skipIf(isJSDOM)('does not hijack cross-axis gestures from mixed-axis scroll containers', async () => {
     render(() => (
       <Drawer.Root open swipeDirection="down">
         <Drawer.Portal>
@@ -3594,7 +3553,7 @@ describe('<Drawer.Viewport />', () => {
     }
   });
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not block vertical scrolling in right drawers when only vertical overflow exists',
     async () => {
       render(() => (
@@ -3612,8 +3571,6 @@ describe('<Drawer.Viewport />', () => {
         </Drawer.Root>));
 
       const scroll = screen.getByTestId('scroll');
-      // Solid: jsdom has no layout; stub the overflow the inline styles produce in a browser.
-      stubOverflow(scroll, 'vertical');
       const backdrop = screen.getByTestId('backdrop');
 
       fireEvent.touchStart(scroll, {
@@ -3641,7 +3598,7 @@ describe('<Drawer.Viewport />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not block vertical scrolling in left drawers when only vertical overflow exists',
     async () => {
       render(() => (
@@ -3659,8 +3616,6 @@ describe('<Drawer.Viewport />', () => {
         </Drawer.Root>));
 
       const scroll = screen.getByTestId('scroll');
-      // Solid: jsdom has no layout; stub the overflow the inline styles produce in a browser.
-      stubOverflow(scroll, 'vertical');
       const backdrop = screen.getByTestId('backdrop');
 
       fireEvent.touchStart(scroll, {
@@ -3688,7 +3643,7 @@ describe('<Drawer.Viewport />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not block horizontal scrolling in down drawers when only horizontal overflow exists',
     async () => {
       render(() => (
@@ -3706,8 +3661,6 @@ describe('<Drawer.Viewport />', () => {
         </Drawer.Root>));
 
       const scroll = screen.getByTestId('scroll');
-      // Solid: jsdom has no layout; stub the overflow the inline styles produce in a browser.
-      stubOverflow(scroll, 'horizontal');
       const backdrop = screen.getByTestId('backdrop');
 
       fireEvent.touchStart(scroll, {
@@ -3735,7 +3688,7 @@ describe('<Drawer.Viewport />', () => {
     },
   );
 
-  it(
+  it.skipIf(isJSDOM)(
     'does not block horizontal scrolling in up drawers when only horizontal overflow exists',
     async () => {
       render(() => (
@@ -3753,8 +3706,6 @@ describe('<Drawer.Viewport />', () => {
         </Drawer.Root>));
 
       const scroll = screen.getByTestId('scroll');
-      // Solid: jsdom has no layout; stub the overflow the inline styles produce in a browser.
-      stubOverflow(scroll, 'horizontal');
       const backdrop = screen.getByTestId('backdrop');
 
       fireEvent.touchStart(scroll, {
@@ -5341,7 +5292,7 @@ describe('<Drawer.Viewport />', () => {
 
   // Solid: upstream also asserts the write lands before descendant passive effects (React effect
   // phases); only the final state is checked here.
-  it('publishes resting snap progress when the snap point changes', () => {
+  it('publishes resting snap progress before descendant layout effects', () => {
     const [snapPoint, setSnapPoint] = signal('100px');
     render(() => (
       <Drawer.Root open modal={false} snapPoints={['100px', '200px']} snapPoint={snapPoint()}>
@@ -5370,7 +5321,7 @@ describe('<Drawer.Viewport />', () => {
 
   // Solid: upstream also asserts the reset lands before descendant passive effects; only the final
   // state is checked here.
-  it('clears kept-mounted swipe state on reopen', () => {
+  it('clears kept-mounted swipe state before descendant layout effects on reopen', () => {
     const [open, setOpen] = signal(false);
     render(() => (
       <Drawer.Root open={open()} modal={false}>
@@ -5393,7 +5344,7 @@ describe('<Drawer.Viewport />', () => {
 
   // Solid: upstream also asserts the write lands before descendant passive effects; only the final
   // state is checked here.
-  it('clears nested progress when the child closes', async () => {
+  it('clears nested progress before descendant layout effects when the child closes', async () => {
     function NestedProgressControl() {
       const { onNestedSwipeProgressChange } = useDrawerRootContext();
 
@@ -5431,7 +5382,7 @@ describe('<Drawer.Viewport />', () => {
 
   // Solid: upstream also asserts the cleanup runs before descendant passive effects; only the final
   // state is checked here.
-  it('clears provider and backdrop swipe state on teardown', async () => {
+  it('clears provider and backdrop swipe state during layout teardown', async () => {
     function ProviderStateControl() {
       const providerContext = useDrawerProviderContext();
 

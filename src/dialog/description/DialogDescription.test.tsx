@@ -1,7 +1,9 @@
 // Port of packages/react/src/dialog/description/DialogDescription.test.tsx
-// Dropped: the cases whose React element `render` prop overrides or removes the id (Solid resolves
-// the id from the part's own props, see PORTING.md); the render-prop case below uses a render
-// function and the part's own `id`. `setProps` becomes signals.
+// Dropped: 'does not reference a missing id when the render element removes it' and 'does not
+// let an older description without an id clear the newer description': both pass a React element as `render`
+// whose own props remove the id; Solid's `render` is a tag or a function whose output props the
+// part cannot read (see `src/internals/resolveRenderedId.ts`). The 'id of the render element' case
+// passes the id through the part's props to a render function. `setProps` becomes signals.
 import { describe, expect, it } from 'vitest';
 import { flush, render, screen } from 'test-utils';
 import { Show } from 'solid-js';
@@ -22,23 +24,6 @@ describe('<Dialog.Description />', () => {
       ));
     },
   }));
-
-  it('describes the popup with its generated id', () => {
-    render(() => (
-      <Dialog.Root open modal={false}>
-        <Dialog.Portal>
-          <Dialog.Popup>
-            <Dialog.Description data-testid="part">Text</Dialog.Description>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
-    ));
-
-    const part = screen.getByTestId('part');
-    expect(part.tagName).toBe('P');
-    expect(part.id).not.toBe('');
-    expect(screen.getByRole('dialog')).toHaveAttribute('aria-describedby', part.id);
-  });
 
   describe('prop: render', () => {
     it('describes the popup with the id of the render element', () => {

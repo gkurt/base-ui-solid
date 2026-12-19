@@ -1,11 +1,8 @@
 // Port of packages/react/src/tooltip/arrow/TooltipArrow.test.tsx
 //
-// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
-// render function) stays alongside `describeConformance`.
-// Dropped: 'is marked uncentered when it cannot point at the anchor' and 'is not marked uncentered
-// when it can point at the anchor' (`skipIf(isJSDOM)`: they need real layout).
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from 'test-utils';
+// Solid: rewritten against `test-utils`.
+import { describe, expect, it } from 'vitest';
+import { isJSDOM, render, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -24,49 +21,6 @@ describe('<Tooltip.Arrow />', () => {
       ));
     },
   }));
-
-  describe('conformance', () => {
-    function renderArrow(props: Tooltip.Arrow.Props) {
-      return render(() => (
-        <Tooltip.Root open>
-          <Tooltip.Portal>
-            <Tooltip.Positioner>
-              <Tooltip.Popup>
-                <Tooltip.Arrow data-testid="arrow" {...props} />
-              </Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
-      ));
-    }
-
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderArrow({ ref });
-      const arrow = screen.getByTestId('arrow');
-      expect(arrow).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(arrow);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderArrow({
-        class: (state) => (state.open ? `is-open-${state.side}-${state.align}` : 'is-closed'),
-        style: { color: 'red' },
-      });
-      const arrow = screen.getByTestId('arrow');
-      expect(arrow).toHaveClass('is-open-top-center');
-      expect(arrow.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderArrow({
-        render: (props, state) => <span {...(props as any)} data-state-open={String(state.open)} />,
-      });
-      const arrow = screen.getByTestId('arrow');
-      expect(arrow.tagName).toBe('SPAN');
-      expect(arrow).toHaveAttribute('data-state-open', 'true');
-    });
-  });
 
   function ArrowTooltip(props: { arrowPadding?: number; triggerWidth?: number }) {
     return (
@@ -95,5 +49,21 @@ describe('<Tooltip.Arrow />', () => {
     expect(arrow).toHaveAttribute('aria-hidden', 'true');
     expect(arrow).toHaveAttribute('data-side', 'bottom');
     expect(arrow).toHaveAttribute('data-open');
+  });
+
+  it.skipIf(isJSDOM)('is marked uncentered when it cannot point at the anchor', async () => {
+    render(() => <ArrowTooltip arrowPadding={40} />);
+
+    expect(screen.getByTestId('arrow')).toHaveAttribute('data-uncentered');
+  });
+
+  it.skipIf(isJSDOM)('is not marked uncentered when it can point at the anchor', async () => {
+    render(() => <ArrowTooltip arrowPadding={0} triggerWidth={200} />);
+
+    // Solid: upstream's `await render` settles floating-ui's async first position; `render` here
+    // returns before it, while the arrow still reads as uncentered.
+    await waitFor(() => {
+      expect(screen.getByTestId('arrow')).not.toHaveAttribute('data-uncentered');
+    });
   });
 });
