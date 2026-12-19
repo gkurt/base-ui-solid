@@ -133,7 +133,8 @@ export function ComboboxPopup(componentProps: ComboboxPopup.Props): JSX.Element 
         get role() {
           return inputInsidePopup() ? 'dialog' : 'presentation';
         },
-        onFocus(event: FocusEvent & { currentTarget: HTMLElement }) {
+        // Solid: `onFocusIn`, since upstream relies on React's bubbling `onFocus`.
+        onFocusIn(event: FocusEvent & { currentTarget: HTMLElement }) {
           const target = getTarget(event) as Element | null;
           if (
             untrack(openMethod) !== 'touch' &&

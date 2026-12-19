@@ -1,0 +1,1116 @@
+// Port of packages/react/src/combobox/input/ComboboxInput.test.tsx
+// Dropped:
+// - `describeConformance` (React conformance suite).
+// - `skipIf(isJSDOM)` browser-only cases: 'scrolls to the start and end when pressing Home/End on
+//   overflowing input' (needs text layout) and 'sets data-popup-side to the current popup side'
+//   (needs real positioning).
+// Adapted: React state becomes signals, `key`ed `.map` lists become `<For>`, `render={<textarea />}`
+// becomes a render function, `act(fn)` becomes `await act(fn)`, and `fireEvent.change` on the input
+// becomes `fireEvent.input` (React's text input `onChange` is `onInput` here).
+import { expect, vi, describe, it, beforeEach } from 'vitest';
+import { For } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { fireEvent, render, screen, waitFor } from 'test-utils';
+import { signal } from '../../base-utils/signal';
+import { Combobox } from '..';
+import { Field } from '../../field';
+import { REASONS } from '../../internals/reasons';
+import { act, setupUser } from '../testUtils';
+
+function PopupList(props: { children: JSX.Element }) {
+  return (
+    <Combobox.Portal>
+      <Combobox.Positioner>
+        <Combobox.Popup>
+          <Combobox.List>{props.children}</Combobox.List>
+        </Combobox.Popup>
+      </Combobox.Positioner>
+    </Combobox.Portal>
+  );
+}
+
+function ItemsPopup() {
+  return (
+    <Combobox.Portal>
+      <Combobox.Positioner>
+        <Combobox.Popup>
+          <Combobox.List>
+            {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+          </Combobox.List>
+        </Combobox.Popup>
+      </Combobox.Positioner>
+    </Combobox.Portal>
+  );
+}
+
+describe('<Combobox.Input />', () => {
+  beforeEach(() => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
+  describe('prop: disabled', () => {
+    it('should render aria-disabled attribute when disabled', async () => {
+      render(() => (
+        <Combobox.Root>
+          <Combobox.Input disabled data-testid="input" />
+        </Combobox.Root>
+      ));
+
+      expect(screen.getByTestId('input')).toHaveAttribute('disabled');
+    });
+
+    it('should inherit disabled state from ComboboxRoot', async () => {
+      render(() => (
+        <Combobox.Root disabled>
+          <Combobox.Input data-testid="input" />
+        </Combobox.Root>
+      ));
+
+      expect(screen.getByTestId('input')).toHaveAttribute('disabled');
+    });
+
+    it('should inherit disabled state from Field.Root', async () => {
+      render(() => (
+        <Field.Root disabled>
+          <Combobox.Root>
+            <Combobox.Input data-testid="input" />
+          </Combobox.Root>
+        </Field.Root>
+      ));
+
+      expect(screen.getByTestId('input')).toHaveAttribute('disabled');
+    });
+
+    it('should not open popup when disabled', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root>
+          <Combobox.Input disabled data-testid="input" />
+          <PopupList>
+            <Combobox.Item value="a">a</Combobox.Item>
+            <Combobox.Item value="b">b</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      await user.click(screen.getByTestId('input'));
+
+      expect(screen.queryByRole('listbox')).toBe(null);
+    });
+
+    it('should prioritize local disabled over root disabled', async () => {
+      render(() => (
+        <Combobox.Root disabled={false}>
+          <Combobox.Input disabled data-testid="input" />
+        </Combobox.Root>
+      ));
+
+      expect(screen.getByTestId('input')).toHaveAttribute('disabled');
+    });
+  });
+
+  describe('rendering as a different element', () => {
+    // The injected `type: 'text'` was removed so the input can be rendered as a
+    // `<textarea>` without receiving an attribute that element does not support.
+    it('renders as a <textarea> without an invalid `type` attribute and stays editable', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root items={['apple', 'banana']}>
+          <Combobox.Input
+            data-testid="input"
+            render={(props) => <textarea {...(props as any)} />}
+          />
+          <ItemsPopup />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId<HTMLTextAreaElement>('input');
+      expect(input.tagName).toBe('TEXTAREA');
+      expect(input).not.toHaveAttribute('type');
+
+      await user.type(input, 'app');
+      expect(input.value).toBe('app');
+    });
+
+    // A non-input control only carries the combobox ARIA attributes while the popup
+    // is open; a native <input> exposes them even when closed.
+    it('applies combobox aria attributes to a <textarea> only while the popup is open', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root items={['apple', 'banana']}>
+          <Combobox.Input
+            data-testid="input"
+            render={(props) => <textarea {...(props as any)} />}
+          />
+          <ItemsPopup />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+
+      expect(input).not.toHaveAttribute('role', 'combobox');
+      expect(input).not.toHaveAttribute('aria-expanded');
+      expect(input).not.toHaveAttribute('aria-controls');
+
+      await user.type(input, 'a');
+      const listbox = await screen.findByRole('listbox');
+
+      expect(input).toHaveAttribute('role', 'combobox');
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(input).toHaveAttribute('aria-controls', listbox.id);
+    });
+
+    // An inline list is exposed for as long as it's rendered, so a non-input control carries
+    // the combobox ARIA attributes from the start rather than waiting for the open state.
+    it('applies combobox aria attributes to an inline <textarea> before it is interacted with', async () => {
+      render(() => (
+        <Combobox.Root inline items={['apple', 'banana']}>
+          <Combobox.Input
+            data-testid="input"
+            render={(props) => <textarea {...(props as any)} />}
+          />
+          <Combobox.List>
+            {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+          </Combobox.List>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+      const listbox = screen.getByRole('listbox');
+
+      expect(input).toHaveAttribute('role', 'combobox');
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(input).toHaveAttribute('aria-controls', listbox.id);
+      expect(input).toHaveAttribute('aria-haspopup', 'listbox');
+      expect(input).toHaveAttribute('aria-autocomplete', 'list');
+    });
+  });
+
+  describe('prop: readOnly', () => {
+    it('should render aria-readonly and readonly attributes when readOnly', async () => {
+      render(() => (
+        <Combobox.Root readOnly>
+          <Combobox.Input data-testid="input" />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+      expect(input).toHaveAttribute('aria-readonly', 'true');
+      expect(input).toHaveAttribute('readonly');
+    });
+
+    it('should open popup when readOnly', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root readOnly>
+          <Combobox.Input data-testid="input" />
+          <PopupList>
+            <Combobox.Item value="a">a</Combobox.Item>
+            <Combobox.Item value="b">b</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      await user.click(screen.getByTestId('input'));
+
+      expect(await screen.findByRole('listbox')).toHaveAttribute('aria-readonly', 'true');
+    });
+
+    it('should not change the input value when typing while readOnly', async () => {
+      const onInputValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root readOnly onInputValueChange={onInputValueChange}>
+          <Combobox.Input data-testid="input" />
+          <PopupList>
+            <Combobox.Item value="a">a</Combobox.Item>
+            <Combobox.Item value="b">b</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+
+      await user.type(input, 'a');
+
+      expect(input).toHaveValue('');
+      expect(onInputValueChange).not.toHaveBeenCalled();
+    });
+
+    it('allows interactions when readOnly={false}', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root readOnly={false}>
+          <Combobox.Input data-testid="input" />
+          <PopupList>
+            <Combobox.Item value="a">a</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+      await user.click(input);
+      await waitFor(() => expect(screen.getByRole('listbox')).not.toBe(null));
+
+      await waitFor(() => {
+        screen.getByRole('option', { name: 'a' });
+      });
+      await user.click(screen.getByRole('option', { name: 'a' }));
+      expect(input).toHaveValue('a');
+    });
+  });
+
+  describe('prop: required', () => {
+    it('sets aria-required attribute when required', async () => {
+      render(() => (
+        <Combobox.Root required>
+          <Combobox.Input data-testid="input" />
+        </Combobox.Root>
+      ));
+
+      expect(screen.getByTestId('input')).toHaveAttribute('aria-required', 'true');
+    });
+  });
+
+  describe('onOpenChange reason', () => {
+    it('fires with reason input-press when Input is clicked', async () => {
+      const onOpenChange = vi.fn();
+      const user = setupUser();
+
+      render(() => (
+        <Combobox.Root items={['apple', 'banana']} onOpenChange={onOpenChange}>
+          <Combobox.Input data-testid="input" />
+          <ItemsPopup />
+        </Combobox.Root>
+      ));
+
+      await user.click(screen.getByTestId('input'));
+
+      expect(onOpenChange.mock.calls.length).toBeGreaterThan(0);
+      expect(onOpenChange.mock.lastCall?.[0]).toBe(true);
+      expect(onOpenChange.mock.lastCall?.[1].reason).toBe(REASONS.inputPress);
+    });
+  });
+
+  describe('interaction behavior', () => {
+    it('clears selected value when input text is cleared (single selection)', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root items={['apple', 'banana']} defaultValue="apple">
+          <Combobox.Input />
+          <ItemsPopup />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+
+      expect(input.value).toBe('apple');
+
+      await user.clear(input);
+
+      expect(input.value).toBe('');
+
+      await user.type(input, 'a');
+      await waitFor(() => expect(screen.getByRole('listbox')).not.toBe(null));
+
+      const options = screen.getAllByRole('option');
+      options.forEach((opt) => {
+        expect(opt).not.toHaveAttribute('aria-selected', 'true');
+      });
+    });
+
+    it('should open popup on typing when enabled', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root>
+          <Combobox.Input data-testid="input" />
+          <PopupList>
+            <Combobox.Item value="apple">apple</Combobox.Item>
+            <Combobox.Item value="banana">banana</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      await user.type(screen.getByTestId('input'), 'a');
+
+      expect(screen.getByRole('listbox')).not.toBe(null);
+    });
+
+    it('should handle multiple selection with chips when disabled', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root multiple disabled defaultValue={['apple']}>
+          <Combobox.Input data-testid="input" />
+          <Combobox.Chips>
+            <Combobox.Chip data-testid="chip">
+              apple
+              <Combobox.ChipRemove data-testid="remove" />
+            </Combobox.Chip>
+          </Combobox.Chips>
+          <PopupList>
+            <Combobox.Item value="apple">apple</Combobox.Item>
+            <Combobox.Item value="banana">banana</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+      const chip = screen.getByTestId('chip');
+      const remove = screen.getByTestId('remove');
+
+      expect(input).toHaveAttribute('disabled');
+      expect(chip).toHaveAttribute('aria-disabled', 'true');
+      expect(remove).toHaveAttribute('aria-disabled', 'true');
+
+      await user.type(input, '{backspace}');
+      expect(screen.getByTestId('chip')).not.toBe(null);
+    });
+
+    it('should handle multiple selection with chips when readOnly', async () => {
+      const handleValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root
+          multiple
+          readOnly
+          defaultValue={['apple', 'banana']}
+          onValueChange={handleValueChange}
+        >
+          <Combobox.Chips>
+            <Combobox.Value>
+              {(value: string[]) => (
+                <>
+                  <For each={value}>{(item) => <Combobox.Chip>{item}</Combobox.Chip>}</For>
+                  <Combobox.Input data-testid="input" />
+                </>
+              )}
+            </Combobox.Value>
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+
+      expect(input).toHaveAttribute('aria-readonly', 'true');
+
+      await user.click(input);
+      await user.keyboard('{Backspace}');
+
+      expect(handleValueChange).not.toHaveBeenCalled();
+      expect(screen.getByText('banana')).not.toBe(null);
+    });
+
+    it('should move focus to clear button when pressing Escape and popup is closed', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root items={['apple', 'banana']} defaultValue="apple">
+          <Combobox.Input data-testid="input" />
+          <Combobox.Clear data-testid="clear" />
+          <PopupList>
+            <Combobox.Item value="apple">apple</Combobox.Item>
+            <Combobox.Item value="banana">banana</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+
+      input.focus();
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => {
+        expect(input.value).toBe('');
+      });
+
+      await user.type(input, 'a');
+
+      await waitFor(() => {
+        expect(screen.getByRole('listbox')).not.toBe(null);
+      });
+      await user.click(screen.getByRole('option', { name: 'apple' }));
+
+      await user.type(input, 'a');
+      await waitFor(() => {
+        expect(screen.getByRole('listbox')).not.toBe(null);
+      });
+
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => {
+        expect(input.value).toBe('apple');
+      });
+      expect(screen.queryByRole('listbox')).toBe(null);
+
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => {
+        expect(input.value).toBe('');
+      });
+    });
+
+    it('pressing Home moves caret to start', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root>
+          <Combobox.Input />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+
+      input.focus();
+      await user.type(input, 'banana');
+      expect(input.value).toBe('banana');
+
+      await user.keyboard('{Home}');
+
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe(0);
+    });
+
+    it('pressing End moves caret to end', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root>
+          <Combobox.Input />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+
+      input.focus();
+      await user.type(input, 'apple');
+      expect(input.value).toBe('apple');
+
+      await user.keyboard('{End}');
+
+      expect(input.selectionStart).toBe(input.value.length);
+      expect(input.selectionEnd).toBe(input.value.length);
+    });
+
+    it('preserves caret position when controlled and inserting in the middle', async () => {
+      function Controlled() {
+        const [value, setValue] = signal('');
+        return (
+          <Combobox.Root inputValue={value()} onInputValueChange={(v) => setValue(v)}>
+            <Combobox.Input />
+          </Combobox.Root>
+        );
+      }
+
+      const user = setupUser();
+      render(() => <Controlled />);
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+
+      await user.type(input, 'abcd');
+      expect(input.value).toBe('abcd');
+
+      // Move caret left twice to position after "ab"
+      await user.keyboard('{ArrowLeft}{ArrowLeft}');
+      expect(input.selectionStart).toBe(2);
+      expect(input.selectionEnd).toBe(2);
+
+      await user.keyboard('xxx');
+      expect(input.value).toBe('abxxxcd');
+      expect(input.selectionStart).toBe(5);
+      expect(input.selectionEnd).toBe(5);
+
+      await user.keyboard('y');
+      expect(input.value).toBe('abxxxycd');
+      expect(input.selectionStart).toBe(6);
+      expect(input.selectionEnd).toBe(6);
+    });
+
+    it('clears the chip highlight when focus returns to the input', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root multiple defaultValue={['apple', 'banana', 'cherry']}>
+          <Combobox.Chips>
+            <Combobox.Chip data-testid="chip-apple">apple</Combobox.Chip>
+            <Combobox.Chip data-testid="chip-banana">banana</Combobox.Chip>
+            <Combobox.Chip data-testid="chip-cherry">cherry</Combobox.Chip>
+            <Combobox.Input data-testid="input" />
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+
+      await act(() => input.focus());
+      await user.keyboard('{ArrowLeft}{ArrowLeft}');
+      expect(screen.getByTestId('chip-banana')).toHaveFocus();
+
+      await act(() => input.focus());
+      await user.keyboard('{ArrowLeft}');
+      expect(screen.getByTestId('chip-cherry')).toHaveFocus();
+    });
+
+    it('removes the last chip after clicking from a chip back to the input', async () => {
+      const handleValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root
+          multiple
+          openOnInputClick={false}
+          defaultValue={['apple', 'banana', 'cherry']}
+          onValueChange={handleValueChange}
+        >
+          <Combobox.Chips>
+            <Combobox.Chip data-testid="chip-apple">apple</Combobox.Chip>
+            <Combobox.Chip data-testid="chip-banana">banana</Combobox.Chip>
+            <Combobox.Chip data-testid="chip-cherry">cherry</Combobox.Chip>
+            <Combobox.Input data-testid="input" />
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+
+      await user.click(input);
+      await user.keyboard('{ArrowLeft}');
+      expect(screen.getByTestId('chip-cherry')).toHaveFocus();
+
+      await user.click(input);
+      expect(input).toHaveFocus();
+
+      await user.keyboard('{Backspace}');
+
+      expect(handleValueChange.mock.calls.length).toBe(1);
+      expect(handleValueChange.mock.calls[0][0]).toEqual(['apple', 'banana']);
+    });
+
+    it('removes the last chip after leaving a chip and tabbing back to the input', async () => {
+      const handleValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <div>
+          <button data-testid="outside">outside</button>
+          <Combobox.Root
+            multiple
+            defaultValue={['apple', 'banana', 'cherry']}
+            onValueChange={handleValueChange}
+          >
+            <Combobox.Chips>
+              <Combobox.Chip data-testid="chip-apple">apple</Combobox.Chip>
+              <Combobox.Chip data-testid="chip-banana">banana</Combobox.Chip>
+              <Combobox.Chip data-testid="chip-cherry">cherry</Combobox.Chip>
+              <Combobox.Input data-testid="input" />
+            </Combobox.Chips>
+          </Combobox.Root>
+        </div>
+      ));
+
+      const input = screen.getByTestId('input');
+      const outside = screen.getByTestId('outside');
+
+      await user.click(outside);
+      await user.tab();
+      await user.keyboard('{ArrowLeft}');
+      expect(screen.getByTestId('chip-cherry')).toHaveFocus();
+
+      await user.click(outside);
+      expect(outside).toHaveFocus();
+
+      await user.tab();
+      expect(input).toHaveFocus();
+
+      await user.keyboard('{Backspace}');
+
+      expect(handleValueChange.mock.calls.length).toBe(1);
+      expect(handleValueChange.mock.calls[0][0]).toEqual(['apple', 'banana']);
+    });
+
+    it('keeps focus on the input when navigating toward chips but none are rendered', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root multiple defaultValue={['apple']}>
+          <Combobox.Chips>
+            <Combobox.Input />
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+      input.focus();
+      input.setSelectionRange(0, 0);
+      await user.keyboard('{ArrowLeft}');
+
+      expect(input).toHaveFocus();
+    });
+
+    it('treats a null selectionStart as the beginning of a custom input', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root multiple defaultValue={['apple']}>
+          <Combobox.Chips>
+            <Combobox.Chip data-testid="chip">apple</Combobox.Chip>
+            <Combobox.Input render={(props) => <input {...(props as any)} type="number" />} />
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+      expect(input.selectionStart).toBe(null);
+      input.focus();
+      await user.keyboard('{ArrowLeft}');
+
+      expect(screen.getByTestId('chip')).toHaveFocus();
+    });
+
+    it('keeps the popup open after modified keyboard navigation', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root defaultOpen>
+          <Combobox.Input />
+          <PopupList>
+            <Combobox.Item value="apple">apple</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole('combobox');
+      input.focus();
+
+      await user.keyboard('{Control>}{ArrowDown}{/Control}');
+      expect(screen.getByRole('listbox')).not.toBe(null);
+    });
+
+    it('toggles the highlighted item with Space in multiple mode while keeping the popup open', async () => {
+      const onValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root multiple defaultOpen onValueChange={onValueChange}>
+          <Combobox.Input />
+          <PopupList>
+            <Combobox.Item value="apple">apple</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+      await user.click(input);
+      await user.keyboard('{ArrowDown}');
+      const option = screen.getByRole('option', { name: 'apple' });
+      expect(option).toHaveAttribute('data-highlighted');
+      expect(option).not.toHaveAttribute('data-selected');
+      expect(input.value).toBe('');
+      expect(input).toHaveFocus();
+
+      await user.keyboard(' ');
+
+      expect(onValueChange.mock.lastCall?.[0]).toEqual(['apple']);
+      expect(option).toHaveAttribute('data-selected');
+      expect(option).toHaveAttribute('data-highlighted');
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+      expect(input.value).toBe('');
+      expect(input).toHaveFocus();
+
+      await user.keyboard(' ');
+
+      expect(onValueChange.mock.lastCall?.[0]).toEqual([]);
+      expect(option).not.toHaveAttribute('data-selected');
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+      expect(input.value).toBe('');
+      expect(input).toHaveFocus();
+    });
+
+    it('ignores Space in an empty input without a highlighted item', async () => {
+      const onValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root defaultOpen onValueChange={onValueChange}>
+          <Combobox.Input />
+          <PopupList>
+            <Combobox.Item value="apple">apple</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+      await user.click(input);
+      expect(screen.getByRole('option')).not.toHaveAttribute('data-highlighted');
+
+      await user.keyboard(' ');
+
+      expect(input.value).toBe('');
+      expect(onValueChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('listbox')).not.toBe(null);
+    });
+
+    it('types Space into a non-empty input with a highlighted item', async () => {
+      const onValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root defaultOpen onValueChange={onValueChange}>
+          <Combobox.Input />
+          <PopupList>
+            <Combobox.Item value="apple">apple</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole<HTMLInputElement>('combobox');
+      await user.click(input);
+      await user.keyboard('a{ArrowDown}');
+      expect(screen.getByRole('option')).toHaveAttribute('data-highlighted');
+
+      await user.keyboard(' ');
+
+      expect(input.value).toBe('a ');
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('does not select an item for an IME keydown without a highlight', async () => {
+      const onValueChange = vi.fn();
+      render(() => (
+        <Combobox.Root defaultOpen onValueChange={onValueChange}>
+          <Combobox.Input />
+          <PopupList>
+            <Combobox.Item value="apple">apple</Combobox.Item>
+          </PopupList>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole('combobox');
+      input.focus();
+      fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, which: 229 });
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('does not restore an inline highlight after the highlighted slot is removed', async () => {
+      function Test() {
+        const [items, setItems] = signal(['apple']);
+        return (
+          <div>
+            <Combobox.Root inline open items={items()}>
+              <Combobox.Input />
+              <Combobox.List>
+                {(item: string) => <Combobox.Item value={item}>{item}</Combobox.Item>}
+              </Combobox.List>
+            </Combobox.Root>
+            <button type="button" onClick={() => setItems([])}>
+              remove items
+            </button>
+          </div>
+        );
+      }
+
+      const user = setupUser();
+      render(() => <Test />);
+      const input = screen.getByRole('combobox');
+      input.focus();
+      await user.keyboard('{ArrowDown}');
+      expect(input).toHaveAttribute('aria-activedescendant');
+
+      await user.click(screen.getByRole('button', { name: 'remove items' }));
+      await user.click(input);
+
+      expect(input).not.toHaveAttribute('aria-activedescendant');
+    });
+
+    it('clears a closed multiple value on Escape and stops propagation', async () => {
+      const onValueChange = vi.fn();
+      const onOuterKeyDown = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <div onKeyDown={onOuterKeyDown}>
+          <Combobox.Root multiple defaultValue={['apple']} onValueChange={onValueChange}>
+            <Combobox.Input />
+          </Combobox.Root>
+        </div>
+      ));
+
+      screen.getByRole('combobox').focus();
+      await user.keyboard('{Escape}');
+
+      expect(onValueChange).toHaveBeenCalledWith([], expect.anything());
+      expect(onOuterKeyDown).not.toHaveBeenCalled();
+    });
+
+    it('lets Escape propagate when a closed multiple value is already empty', async () => {
+      const onOuterKeyDown = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <div onKeyDown={onOuterKeyDown}>
+          <Combobox.Root multiple defaultValue={[]}>
+            <Combobox.Input />
+          </Combobox.Root>
+        </div>
+      ));
+
+      screen.getByRole('combobox').focus();
+      await user.keyboard('{Escape}');
+
+      expect(onOuterKeyDown).toHaveBeenCalled();
+    });
+
+    it('lets Escape propagate from a closed inline combobox', async () => {
+      const onOuterKeyDown = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <div onKeyDown={onOuterKeyDown}>
+          <Combobox.Root inline defaultValue="apple">
+            <Combobox.Input />
+          </Combobox.Root>
+        </div>
+      ));
+
+      screen.getByRole('combobox').focus();
+      await user.keyboard('{Escape}');
+
+      expect(onOuterKeyDown).toHaveBeenCalled();
+    });
+
+    it('closes on an empty composition update when input clicks do not open the popup', async () => {
+      render(() => (
+        <Combobox.Root
+          defaultOpen
+          defaultInputValue="x"
+          openOnInputClick={false}
+          filter={null}
+          items={['apple']}
+        >
+          <Combobox.Input />
+          <ItemsPopup />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole('combobox');
+      fireEvent.compositionStart(input);
+      fireEvent.input(input, { target: { value: '' } });
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBe(null);
+      });
+    });
+
+    it('clears the highlight on an empty composition update while staying open', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root defaultOpen defaultInputValue="x" filter={null} items={['apple']}>
+          <Combobox.Input />
+          <ItemsPopup />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole('combobox');
+      input.focus();
+      await user.keyboard('{ArrowDown}');
+      expect(input).toHaveAttribute('aria-activedescendant');
+
+      fireEvent.compositionStart(input);
+      fireEvent.input(input, { target: { value: '' } });
+
+      expect(screen.getByRole('listbox')).not.toBe(null);
+      expect(input).not.toHaveAttribute('aria-activedescendant');
+    });
+
+    it('removes the last rendered chip when pressing Backspace in an empty input', async () => {
+      const handleValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root
+          multiple
+          defaultValue={['apple', 'banana', 'cherry']}
+          onValueChange={handleValueChange}
+        >
+          <Combobox.Chips>
+            <Combobox.Value>
+              {(value: string[]) => (
+                <>
+                  <For each={value.slice(0, 2)}>
+                    {(item) => <Combobox.Chip>{item}</Combobox.Chip>}
+                  </For>
+                  <Combobox.Input data-testid="input" />
+                </>
+              )}
+            </Combobox.Value>
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      await user.click(screen.getByTestId('input'));
+      await user.keyboard('{Backspace}');
+
+      expect(handleValueChange.mock.calls.length).toBe(1);
+      expect(handleValueChange.mock.calls[0][0]).toEqual(['apple', 'cherry']);
+    });
+
+    it('removes the last chip after tabbing from a chip back to the input', async () => {
+      const handleValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root
+          multiple
+          open={false}
+          defaultValue={['apple', 'banana', 'cherry']}
+          onValueChange={handleValueChange}
+        >
+          <Combobox.Chips>
+            <Combobox.Value>
+              {(value: string[]) => (
+                <>
+                  <For each={value}>
+                    {(item) => <Combobox.Chip data-testid={item}>{item}</Combobox.Chip>}
+                  </For>
+                  <Combobox.Input data-testid="input" />
+                </>
+              )}
+            </Combobox.Value>
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+
+      await user.click(input);
+      await user.keyboard('{ArrowLeft}');
+      expect(screen.getByTestId('cherry')).toHaveFocus();
+
+      await user.tab();
+      expect(input).toHaveFocus();
+
+      await user.keyboard('{Backspace}');
+
+      expect(handleValueChange.mock.calls.length).toBe(1);
+      expect(handleValueChange.mock.calls[0][0]).toEqual(['apple', 'banana']);
+    });
+
+    it('focuses the last chip with ArrowLeft after tabbing from a chip back to the input', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root multiple open={false} defaultValue={['apple', 'banana', 'cherry']}>
+          <Combobox.Chips>
+            <Combobox.Value>
+              {(value: string[]) => (
+                <>
+                  <For each={value}>
+                    {(item) => <Combobox.Chip data-testid={item}>{item}</Combobox.Chip>}
+                  </For>
+                  <Combobox.Input data-testid="input" />
+                </>
+              )}
+            </Combobox.Value>
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByTestId('input');
+      const lastChip = screen.getByTestId('cherry');
+
+      await user.click(input);
+      await user.keyboard('{ArrowLeft}');
+      expect(lastChip).toHaveFocus();
+
+      await user.tab();
+      expect(input).toHaveFocus();
+
+      await user.keyboard('{ArrowLeft}');
+      expect(lastChip).toHaveFocus();
+    });
+
+    it('removes the last selected value when no chips are rendered', async () => {
+      const handleValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root
+          multiple
+          defaultValue={['apple', 'banana']}
+          onValueChange={handleValueChange}
+        >
+          <Combobox.Chips>
+            <Combobox.Value>
+              {(value: string[]) => (
+                <>
+                  <span>{`+${value.length} selected`}</span>
+                  <Combobox.Input data-testid="input" />
+                </>
+              )}
+            </Combobox.Value>
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+
+      await user.click(screen.getByTestId('input'));
+      await user.keyboard('{Backspace}');
+
+      expect(handleValueChange.mock.calls.length).toBe(1);
+      expect(handleValueChange.mock.calls[0][0]).toEqual(['apple']);
+    });
+
+    it('closes the popup when tabbing out', async () => {
+      const user = setupUser();
+      render(() => (
+        <div>
+          <Combobox.Root>
+            <Combobox.Input />
+            <PopupList>
+              <Combobox.Item value="apple">apple</Combobox.Item>
+              <Combobox.Item value="banana">banana</Combobox.Item>
+            </PopupList>
+          </Combobox.Root>
+          <button type="button" data-testid="button">
+            button
+          </button>
+        </div>
+      ));
+
+      const input = screen.getByRole('combobox');
+      const button = screen.getByTestId('button');
+
+      await user.click(input);
+
+      await waitFor(() => {
+        expect(screen.getByRole('listbox')).not.toBe(null);
+      });
+
+      await user.tab();
+
+      await waitFor(() => {
+        expect(button).toHaveFocus();
+      });
+      expect(screen.queryByRole('listbox')).toBe(null);
+
+      await user.click(input);
+
+      await waitFor(() => {
+        expect(screen.getByRole('listbox')).not.toBe(null);
+      });
+
+      await user.tab();
+
+      await waitFor(() => {
+        expect(button).toHaveFocus();
+      });
+      expect(screen.queryByRole('listbox')).toBe(null);
+    });
+  });
+
+  describe('data state attributes', () => {
+    it('toggles data-list-empty when the filtered list is empty', async () => {
+      const user = setupUser();
+      render(() => (
+        <Combobox.Root items={['apple', 'banana']}>
+          <Combobox.Input />
+          <ItemsPopup />
+        </Combobox.Root>
+      ));
+
+      const input = screen.getByRole('combobox');
+
+      await user.click(input);
+
+      await waitFor(() => expect(screen.getByRole('listbox')).not.toBe(null));
+      expect(input).not.toHaveAttribute('data-list-empty');
+
+      await user.type(input, 'zzz');
+
+      expect(input).toHaveAttribute('data-list-empty');
+
+      await user.clear(input);
+
+      expect(input).not.toHaveAttribute('data-list-empty');
+    });
+  });
+});

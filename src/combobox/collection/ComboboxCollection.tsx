@@ -1,7 +1,8 @@
 // Port of packages/react/src/combobox/collection/ComboboxCollection.tsx
 // Solid: `items.map(children)` becomes `<For>`, which passes the item as a value and the index as
-// an accessor. Each row is created once with its index at creation; the items register their
-// current index through the composite list.
+// an accessor. A row whose render function takes no index is created once (the items register
+// their current index through the composite list); one that takes the index is re-created when
+// its index changes, as React re-renders it with the new index.
 import { For, untrack, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useComboboxDerivedItemsContext } from '../root/ComboboxRootContext';
@@ -22,7 +23,13 @@ export function ComboboxCollection(props: ComboboxCollection.Props): JSX.Element
 
   const renderItem = untrack(() => props.children);
 
-  return <For each={itemsToRender()}>{(item, index) => renderItem(item, untrack(index))}</For>;
+  const usesIndex = renderItem.length > 1;
+
+  return (
+    <For each={itemsToRender()}>
+      {(item, index) => (usesIndex ? <>{renderItem(item, index())}</> : renderItem(item, 0))}
+    </For>
+  );
 }
 
 export interface ComboboxCollectionState {}
