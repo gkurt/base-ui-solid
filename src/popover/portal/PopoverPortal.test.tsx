@@ -1,17 +1,25 @@
 // Port of packages/react/src/popover/portal/PopoverPortal.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes signals. `describeConformance` is ported
-// as the 'conformance' block (element, ref, class); `portalConformanceTests` as 'Portal conformance'
-// for its `container` cases.
+// Solid: rewritten against `test-utils`; `setProps` becomes signals. The 'conformance' block
+// (element, ref, class) stays alongside `describeConformance`; `portalConformanceTests` is ported
+// as 'Portal conformance' for its `container` cases.
 // Dropped: the `portalConformanceTests` event-propagation cases (React-tree propagation through
-// portals), container-resolution cases that count React commits / layout effects, `React.Activity`
-// cases, and the React element `render` prop cases.
+// portals), container-resolution cases that count React commits / layout effects, and
+// `React.Activity` cases.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { flush, render, screen } from 'test-utils';
 import { Popover } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Popover.Portal />', () => {
+  describeConformance((props) => <Popover.Portal {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Popover.Root open>{node()}</Popover.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a div and forwards the ref', () => {
       const ref = vi.fn();

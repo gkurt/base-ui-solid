@@ -2,15 +2,17 @@
 // Upstream's 'rendering' block runs only in the browser (real layout). Here JSDOM gets a mocked
 // layout (tabs laid out in a row inside the list, widths from their inline style, 30px high) and
 // a controllable ResizeObserver, so the CSS-variable, resize and multi-indicator cases run.
-// Dropped: describeConformance (no shared harness yet); the transform/rotation/flip/scale cases
+// Dropped: the transform/rotation/flip/scale cases
 // (need real CSS layout and transforms); 'keeps observing a tab whose rendered element type
 // changes' (Solid reads `render` once); the 'perf' render-count case becomes a check that the
-// render function runs once (with 20 tabs instead of 100: the mocked layout is quadratic); 'pre-hydration rendering' / 'pre-hydration script execution'
+// render function runs once (with 20 tabs instead of 100: the mocked layout is quadratic);
+// 'pre-hydration rendering' / 'pre-hydration script execution'
 // (React SSR/hydration; `PrehydrationScript` is not ported).
 import { afterEach, beforeEach, expect, describe, it, vi } from 'vitest';
 import { createSignal, For, Show } from 'solid-js';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { Tabs } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 const TAB_HEIGHT = 30;
 const DEFAULT_TAB_WIDTH = 100;
@@ -122,6 +124,21 @@ function expectBubblePositionVariables(bubble: HTMLElement, tabList: HTMLElement
 }
 
 describe('<Tabs.Indicator />', () => {
+  describeConformance((props) => <Tabs.Indicator {...props} />, () => ({
+    render: (node) => {
+      return render(() => (
+        <Tabs.Root defaultValue={1}>
+          <Tabs.List>
+            <Tabs.Tab value={1} />
+            {node()}
+          </Tabs.List>
+        </Tabs.Root>
+      ));
+    },
+    refInstanceof: window.HTMLSpanElement,
+    testRenderPropWith: 'div',
+  }));
+
   it('renders a span with the ref and class', () => {
     let ref: HTMLElement | undefined;
     render(() => (

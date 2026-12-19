@@ -1,7 +1,7 @@
 // Port of packages/react/src/toggle-group/ToggleGroup.test.tsx
-// Solid: rendered with `test-utils`; `setProps` becomes a signal. Dropped: `describeConformance`
-// (React conformance suite) and the "nested in Toolbar.Group" transition case (Toolbar is ported
-// separately). The `skipIf(isJSDOM)` groups run here with `fireEvent`: jsdom does not synthesize
+// Solid: rendered with `test-utils`; `setProps` becomes a signal. Dropped: the "nested in
+// Toolbar.Group" transition case (Toolbar is ported separately). The `skipIf(isJSDOM)` groups run
+// here with `fireEvent`: jsdom does not synthesize
 // a click from Enter on a native button, so that click is dispatched by hand.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
@@ -11,8 +11,14 @@ import type { TextDirection } from '../direction-provider';
 import { ToggleGroup } from '.';
 import { Toggle } from '../toggle';
 import type { Orientation } from '../internals/types';
+import { describeConformance } from '../../test/describeConformance';
 
 describe('<ToggleGroup />', () => {
+  describeConformance((props) => <ToggleGroup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render,
+  }));
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

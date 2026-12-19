@@ -1,12 +1,20 @@
 // Port of packages/react/src/password-field/group/PasswordFieldGroup.test.tsx
 // Solid: `act` becomes a direct call followed by `flush()`.
-// Dropped: describeConformance (no shared harness yet); a few direct checks replace it.
+// A few direct checks stay alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import { flush, render, screen } from 'test-utils';
 import { PasswordFieldPreview as PasswordField } from '..';
 import { Field } from '../../field';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<PasswordField.Group />', () => {
+  describeConformance((props) => <PasswordField.Group {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <PasswordField.Root>{node()}</PasswordField.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a div and forwards the ref', () => {
       let element: HTMLElement | undefined;

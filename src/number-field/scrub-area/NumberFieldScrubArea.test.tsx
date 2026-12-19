@@ -3,13 +3,14 @@
 // (`requestPointerLock` resolves, `exitPointerLock` is a no-op) and layout stubbed where a case
 // measures it. The real-browser click case dispatches pointerdown, pointerup and the native click
 // itself. `setProps` becomes a signal.
-// Dropped: describeConformance (no shared harness yet) and 'React.Activity' (React-only).
+// Dropped: 'React.Activity' (React-only).
 import { createSignal, Show } from 'solid-js';
 import { screen, fireEvent } from 'test-utils';
 import { render, act, pasteText } from '../test-utils';
 import { NumberField } from '../index';
 import { expect, vi, describe, it, beforeEach, afterEach } from 'vitest';
 import { platform } from '../../base-utils/platform';
+import { describeConformance } from '../../../test/describeConformance';
 
 const isWebKit = platform.engine.webkit;
 
@@ -42,6 +43,13 @@ function createPointerMoveEvent({ movementX = 0, movementY = 0 }) {
 }
 
 describe('<NumberField.ScrubArea />', () => {
+  describeConformance((props) => <NumberField.ScrubArea {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render: async (node) => {
+      return render(() => <NumberField.Root>{node()}</NumberField.Root>);
+    },
+  }));
+
   
 
   it('has presentation role', async () => {

@@ -1,9 +1,8 @@
 // Port of packages/react/src/menu/trigger/MenuTrigger.test.tsx
 //
 // Solid: rewritten against `test-utils`. `act(...)` becomes `flush()`; the `clock` cases use vi fake
-// timers. Dropped: the conformance suite (`describeConformance`), the browser-only cases
-// (`skipIf(isJSDOM)`: native Shift+Tab out of the trigger, the mouseup within the trigger's bounds
-// but outside its DOM).
+// timers. Dropped: the browser-only cases (`skipIf(isJSDOM)`: native Shift+Tab out of the
+// trigger, the mouseup within the trigger's bounds but outside its DOM).
 // `render={<X />}` element render props become `render={(props) => <X {...props} />}`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -16,6 +15,7 @@ import { Toggle } from '../../toggle';
 import { ToggleGroup } from '../../toggle-group';
 import { Toolbar } from '../../toolbar';
 import { PATIENT_CLICK_THRESHOLD } from '../../internals/constants';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function settle() {
   for (let i = 0; i < 3; i += 1) {
@@ -25,6 +25,15 @@ async function settle() {
 }
 
 describe('<Menu.Trigger />', () => {
+  describeConformance((props) => <Menu.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render: (node) => {
+      return render(() => <Menu.Root open>{node()}</Menu.Root>);
+    },
+  }));
+
   it('throws without Menu.Root or a handle', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

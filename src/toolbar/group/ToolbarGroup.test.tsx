@@ -1,10 +1,40 @@
 // Port of packages/react/src/toolbar/group/ToolbarGroup.test.tsx
-// Dropped: describeConformance (no shared harness yet; a small ref/class/render check stands in).
+// A small ref/class/render check stays alongside `describeConformance`.
 import { expect, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Toolbar } from '..';
+import { describeConformance } from '../../../test/describeConformance';
+import { NOOP } from '../../internals/noop';
+import { ToolbarRootContext } from '../root/ToolbarRootContext';
+import { CompositeRootContext } from '../../internals/composite/root/CompositeRootContext';
+
+const testCompositeContext: CompositeRootContext = {
+  highlightedIndex: 0,
+  onHighlightedIndexChange: NOOP,
+  highlightItemOnHover: false,
+  relayKeyboardEvent: NOOP,
+  syncTabStop: NOOP,
+};
+
+const testToolbarContext: ToolbarRootContext = {
+  disabled: false,
+  orientation: 'horizontal',
+};
 
 describe('<Toolbar.Group />', () => {
+  describeConformance((props) => <Toolbar.Group {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => {
+      return render(() => (
+        <ToolbarRootContext value={testToolbarContext}>
+          <CompositeRootContext value={testCompositeContext}>
+            {node()}
+          </CompositeRootContext>
+        </ToolbarRootContext>
+      ));
+    },
+  }));
+
   it('renders a div with the ref, class and render tag', () => {
     let ref: HTMLElement | undefined;
     render(() => (

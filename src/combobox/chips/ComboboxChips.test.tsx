@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/chips/ComboboxChips.test.tsx
-// Dropped:
-// - `describeConformance` (React conformance suite).
 // Adapted: `ReactDOM.createPortal` becomes Solid's `<Portal mount>`. Native events from a Solid
 // portal don't bubble through the component tree, so that case checks the same outcome without
 // exercising React's portal propagation.
@@ -10,8 +8,16 @@ import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Combobox } from '..';
 import { Field } from '../../field';
 import { flushMicrotasks, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.Chips />', () => {
+  describeConformance((props) => <Combobox.Chips {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Combobox.Root>{node()}</Combobox.Root>);
+    },
+  }));
+
   it('does not set role="toolbar" when there are no chips', async () => {
     render(() => (
       <Combobox.Root multiple>

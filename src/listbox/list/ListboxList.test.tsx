@@ -1,6 +1,6 @@
 // Port of packages/react/src/listbox/list/ListboxList.test.tsx
-// Dropped: `describeConformance` (React conformance suite); 'passes focus to the tab stop without
-// scrolling after a press' (`skipIf(isJSDOM)`: needs real layout and scrolling).
+// Dropped: 'passes focus to the tab stop without scrolling after a press' (`skipIf(isJSDOM)`: needs
+// real layout and scrolling).
 // `act` becomes `flushMicrotasks`; `setProps` re-renders through a props signal; React `key` lists
 // become `<For>`; `ReactDOM.createPortal` becomes `<Portal mount>`; a React element in `render`
 // becomes a render function that merges its handler with `mergeProps`. React's `onBlur` listens to
@@ -14,6 +14,7 @@ import { fireEvent, screen } from 'test-utils';
 import { mergeProps } from '../../merge-props';
 import { ListboxPreview as Listbox } from '..';
 import { flushMicrotasks, render } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 /** Upstream `act(async () => element.focus())`. */
 async function focus(element: HTMLElement) {
@@ -22,6 +23,13 @@ async function focus(element: HTMLElement) {
 }
 
 describe('<Listbox.List />', () => {
+  describeConformance((props) => <Listbox.List {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Listbox.Root>{node()}</Listbox.Root>);
+    },
+  }));
+
   describe('ARIA attributes', () => {
     it.each([
       { name: 'multiple selection', multiple: true, expected: 'true' },

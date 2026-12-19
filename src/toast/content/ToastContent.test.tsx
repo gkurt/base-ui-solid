@@ -1,12 +1,12 @@
 // Port of packages/react/src/toast/content/ToastContent.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance'
-// block (element, ref, class, style, render function); its React-element `render` cases are
-// dropped. The toast list is a keyed `<For>`.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`. The toast list is a keyed `<For>`.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, For } from 'solid-js';
 import { fireEvent, render, screen } from 'test-utils';
 import { Toast } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 const toast = {
   id: 'test',
@@ -14,6 +14,19 @@ const toast = {
 };
 
 describe('<Toast.Content />', () => {
+  describeConformance((props) => <Toast.Content {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Toast.Provider>
+          <Toast.Viewport>
+            <Toast.Root toast={toast}>{node()}</Toast.Root>
+          </Toast.Viewport>
+        </Toast.Provider>
+      ));
+    },
+  }));
+
   function renderContent(props: Toast.Content.Props) {
     return render(() => (
       <Toast.Provider>

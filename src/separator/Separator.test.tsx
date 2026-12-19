@@ -1,11 +1,17 @@
 // Port of packages/react/src/separator/Separator.test.tsx
-// Solid: rendered with `test-utils`. Dropped: `describeConformance` (React conformance suite),
-// replaced by the basic element/ref check.
+// Solid: rendered with `test-utils`. The basic element/ref check stays alongside
+// `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Separator } from '.';
+import { describeConformance } from '../../test/describeConformance';
 
 describe('<Separator />', () => {
+  describeConformance((props) => <Separator {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('forwards the ref and supports a render function', () => {
     let element: HTMLElement | undefined;
     render(() => (

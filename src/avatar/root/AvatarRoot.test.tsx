@@ -1,10 +1,16 @@
 // Port of packages/react/src/avatar/root/AvatarRoot.test.tsx
-// Solid: `describeConformance` (React conformance suite) is replaced by the basic checks it makes.
+// Solid: the basic element checks stay alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Avatar } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Avatar.Root />', () => {
+  describeConformance((props) => <Avatar.Root {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLSpanElement,
+  }));
+
   it('renders a span and forwards the ref', () => {
     let element: HTMLSpanElement | undefined;
     render(() => <Avatar.Root data-testid="root" ref={(el) => (element = el)} />);

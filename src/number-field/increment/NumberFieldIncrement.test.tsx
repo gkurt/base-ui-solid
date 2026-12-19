@@ -5,11 +5,21 @@ import { render, act, createClock, pasteText } from '../test-utils';
 import { NumberField } from '../index';
 import { expect, describe, it } from 'vitest';
 import { CHANGE_VALUE_TICK_DELAY, START_AUTO_CHANGE_DELAY } from '../utils/constants';
+import { describeConformance } from '../../../test/describeConformance';
 
 // Mirrors the touch settle delay in `usePressAndHold`.
 const TOUCH_TIMEOUT = 50;
 
 describe('<NumberField.Increment />', () => {
+  describeConformance((props) => <NumberField.Increment {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render(node) {
+      return render(() => <NumberField.Root>{node()}</NumberField.Root>);
+    },
+  }));
+
   const clock = createClock();
 
 

@@ -6,7 +6,6 @@
 // `'button'` tag. The upstream `skipIf(isJSDOM)` 'Form' group is ported and runs in jsdom: its
 // cases only rely on clicks, focus and `FormData`.
 // Dropped (React-only):
-// - describeConformance (React conformance suite)
 // - 'keeps checkbox ids unique in a shared Field.Root during SSR' (both cases, `renderToString`)
 // - 'labels the group rather than pointing Field.Label at one checkbox inside it' (hydration; the
 //   non-SSR half, that the label has no `for` and labels the group, is kept as a client case)
@@ -22,6 +21,7 @@ import { CheckboxGroup } from '.';
 import { Checkbox } from '../checkbox';
 import { Field } from '../field';
 import { Form } from '../form';
+import { describeConformance } from '../../test/describeConformance';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -39,6 +39,11 @@ async function click(element: HTMLElement) {
 }
 
 describe('<CheckboxGroup />', () => {
+  describeConformance((props) => <CheckboxGroup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render,
+  }));
+
   it('forwards the ref to the root element', () => {
     let element: HTMLDivElement | undefined;
     render(() => <CheckboxGroup ref={(el) => (element = el)} />);

@@ -1,13 +1,21 @@
 // Port of packages/react/src/toggle/Toggle.test.tsx
-// Solid: rendered with `test-utils`. Dropped: `describeConformance` (React conformance suite);
-// ref and render-function cases cover it. Composite props arrive as `tabindex` (lowercase).
+// Solid: rendered with `test-utils`. The ref and render-function cases stay alongside
+// `describeConformance`. Composite props arrive as `tabindex` (lowercase).
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { Toggle } from '.';
 import { ToggleGroup } from '../toggle-group/ToggleGroup';
+import { describeConformance } from '../../test/describeConformance';
 
 describe('<Toggle />', () => {
+  describeConformance((props) => <Toggle {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render,
+  }));
+
   it('renders a button and forwards the ref', () => {
     let element: HTMLButtonElement | undefined;
     render(() => <Toggle ref={(el) => (element = el)} />);

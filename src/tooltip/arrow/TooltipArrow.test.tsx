@@ -1,14 +1,30 @@
 // Port of packages/react/src/tooltip/arrow/TooltipArrow.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`.
 // Dropped: 'is marked uncentered when it cannot point at the anchor' and 'is not marked uncentered
 // when it can point at the anchor' (`skipIf(isJSDOM)`: they need real layout).
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Tooltip } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Tooltip.Arrow />', () => {
+  describeConformance((props) => <Tooltip.Arrow {...props} />, () => ({
+    refInstanceof: window.Element,
+    render(node) {
+      return render(() => (
+        <Tooltip.Root open>
+          <Tooltip.Portal>
+            <Tooltip.Positioner>
+              <Tooltip.Popup>{node()}</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderArrow(props: Tooltip.Arrow.Props) {
       return render(() => (

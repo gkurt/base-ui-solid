@@ -1,13 +1,21 @@
 // Port of packages/react/src/field/description/FieldDescription.test.tsx (rewritten for Solid rendering)
-// `describeConformance` has no port: a few direct checks replace it.
+// A few direct element checks stay alongside `describeConformance`.
 // Dropped (React element `render` props, whose `id` the port cannot read): 'describes the control
 // with the id of the render element', 'does not reference a missing id when the render element
 // removes it'. A render function receives the resolved id instead; that is covered below.
 import { expect, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Field } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Field.Description />', () => {
+  describeConformance((props) => <Field.Description {...props} />, () => ({
+    refInstanceof: window.HTMLParagraphElement,
+    render(node) {
+      return render(() => <Field.Root>{node()}</Field.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a paragraph and forwards the ref', () => {
       let element: HTMLElement | undefined;

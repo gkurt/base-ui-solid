@@ -1,10 +1,11 @@
 // Port of packages/react/src/switch/thumb/SwitchThumb.test.tsx
-// Solid: rendered with `test-utils`. Dropped: `describeConformance` (React conformance suite); the
-// ref and render-function cases below cover it.
+// Solid: rendered with `test-utils`. The ref and render-function cases below stay alongside
+// `describeConformance`.
 import { expect, vi, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Switch } from '..';
 import { SwitchRootContext } from '../root/SwitchRootContext';
+import { describeConformance } from '../../../test/describeConformance';
 
 const testContext: SwitchRootContext = {
   checked: false,
@@ -19,6 +20,15 @@ const testContext: SwitchRootContext = {
 };
 
 describe('<Switch.Thumb />', () => {
+  describeConformance((props) => <Switch.Thumb {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render: (node) => {
+      return render(() => (
+        <SwitchRootContext value={testContext}>{node()}</SwitchRootContext>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a span and forwards the ref', () => {
       let element: HTMLElement | undefined;

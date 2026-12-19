@@ -1,16 +1,24 @@
 // Port of packages/react/src/popover/backdrop/PopoverBackdrop.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
-// `RecordState`'s layout effect becomes a `createEffect` on the state's `transitionStatus`.
-// `user.hover` becomes mouse events (the hover trigger only reacts to mouse pointer events).
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`. `RecordState`'s layout effect becomes a
+// `createEffect` on the state's `transitionStatus`. `user.hover` becomes mouse events (the hover
+// trigger only reacts to mouse pointer events).
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createEffect } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Popover } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Popover.Backdrop />', () => {
+  describeConformance((props) => <Popover.Backdrop {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Popover.Root open>{node()}</Popover.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     function renderBackdrop(props: Popover.Backdrop.Props) {
       return render(() => (

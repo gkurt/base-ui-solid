@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/empty/ComboboxEmpty.test.tsx
-// Dropped:
-// - `describeConformance` (React conformance suite).
 // Adapted: `key`ed list render functions drop `key`, `rerender` becomes a signal for `items`,
 // `render={<p />}` becomes a render function, and `clock.withFakeTimers()` becomes
 // `vi.useFakeTimers()` with `clock.tick` as `vi.advanceTimersByTime`.
@@ -10,8 +8,27 @@ import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
 import { INITIAL_LIVE_REGION_TEXT_MUTATION_RESET_DELAY } from '../../internals/useInitialLiveRegionTextMutation';
 import { flushMicrotasks } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.Empty />', () => {
+  describeConformance((props) => <Combobox.Empty {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Combobox.Root defaultOpen>
+          <Combobox.Portal>
+            <Combobox.Positioner>
+              <Combobox.Popup>
+                {node()}
+                <Combobox.List />
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ));
+    },
+  }));
+
   it('renders when there are no filtered items', async () => {
     render(() => (
       <Combobox.Root items={[]} defaultOpen>

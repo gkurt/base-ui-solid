@@ -1,6 +1,6 @@
 // Port of packages/react/src/combobox/positioner/ComboboxPositioner.test.tsx
 // Dropped:
-// - `describeConformance` and `positionerConformanceTests` (conformance suites, not ported; see
+// - `positionerConformanceTests` (conformance suite, not ported; see
 //   select/positioner/SelectPositioner.test.tsx).
 // - 'keeps the popup on the preferred side when its capped height fits below tall content'
 //   (`skipIf(isJSDOM)`): depends on real CSS (`min()`, `var(--available-height)`) and layout.
@@ -13,6 +13,7 @@ import { onSettled } from 'solid-js';
 import { render, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 function stubWidth(element: HTMLElement, width: number) {
   element.getBoundingClientRect = () =>
@@ -30,6 +31,17 @@ function stubWidth(element: HTMLElement, width: number) {
 }
 
 describe('<Combobox.Positioner />', () => {
+  describeConformance((props) => <Combobox.Positioner {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Combobox.Root open>
+          <Combobox.Portal>{node()}</Combobox.Portal>
+        </Combobox.Root>
+      ));
+    },
+  }));
+
   it('should not lock body scroll when controlled value={[]} triggers a re-render', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     document.body.removeAttribute('style');

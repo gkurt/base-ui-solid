@@ -2,13 +2,20 @@
 //
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`, and the fake clock
 // (`shouldAdvanceTime`) becomes real timers with `waitFor`. Upstream's browser-only case for Space
-// during typeahead runs here in JSDOM too. Dropped: the shared conformance suite (rendered with a
-// stub `MenuRadioGroupContext`) and the React-only render-count case.
+// during typeahead runs here in JSDOM too. Dropped: the React-only render-count case.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
+import { MenuRadioGroupContext } from '../radio-group/MenuRadioGroupContext';
+
+const testRadioGroupContext = {
+  value: '0',
+  setValue: () => {},
+  disabled: false,
+};
 
 function TestMenu(props: {
   rootProps?: Record<string, any>;
@@ -33,6 +40,19 @@ async function openWithClick(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('<Menu.RadioItem />', () => {
+  describeConformance((props) => <Menu.RadioItem value="0" {...props} />, () => ({
+    render: (node) => {
+      return render(() => (
+        <Menu.Root open>
+          <MenuRadioGroupContext value={testRadioGroupContext}>
+            {node()}
+          </MenuRadioGroupContext>
+        </Menu.Root>
+      ));
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   describe('state management', () => {
     it('adds the state and ARIA attributes when selected', async () => {
       const user = userEvent.setup();

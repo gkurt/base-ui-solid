@@ -1,8 +1,8 @@
 // Port of packages/react/src/radio/root/RadioRoot.test.tsx
 // Solid: rendered with `test-utils`; `setProps` becomes signals; `render={<button />}` becomes a
-// render function; `htmlFor` is `for`.
+// render function; `htmlFor` is `for`. A ref and render-function check stay alongside
+// `describeConformance`.
 // Dropped:
-// - `describeConformance` (React conformance suite); a ref and render-function check replace it.
 // - `hiddenInputSizeTests`: it measures layout and is skipped in jsdom upstream.
 // - "prefers a render element's `aria-label` over an associated label": React-element `render`
 //   props (`resolveRenderedAriaLabel` reads the component's own props here, PORTING.md).
@@ -13,8 +13,16 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Radio } from '..';
 import { RadioGroup } from '../../radio-group';
 import { Field } from '../../field';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Radio.Root />', () => {
+  describeConformance((props) => <Radio.Root value="" {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    testRenderPropWith: 'span',
+    button: true,
+    render,
+  }));
+
   describe('conformance', () => {
     it('renders a span and forwards the ref', () => {
       let element: HTMLElement | undefined;

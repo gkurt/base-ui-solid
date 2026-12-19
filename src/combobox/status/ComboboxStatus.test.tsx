@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/status/ComboboxStatus.test.tsx
-// Dropped:
-// - `describeConformance` (React conformance suite).
 // Adapted: `rerender` becomes a signal for the children, `render={<p />}` becomes a render
 // function, and `clock.withFakeTimers()` becomes `vi.useFakeTimers()` with `clock.tick` as
 // `vi.advanceTimersByTime`.
@@ -11,8 +9,16 @@ import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
 import { INITIAL_LIVE_REGION_TEXT_MUTATION_RESET_DELAY } from '../../internals/useInitialLiveRegionTextMutation';
 import { flushMicrotasks, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.Status />', () => {
+  describeConformance((props) => <Combobox.Status {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Combobox.Root>{node()}</Combobox.Root>);
+    },
+  }));
+
   it('renders only when open', async () => {
     const user = setupUser();
     render(() => (

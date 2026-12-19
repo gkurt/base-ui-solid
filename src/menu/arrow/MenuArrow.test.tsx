@@ -1,11 +1,26 @@
 // Port of packages/react/src/menu/arrow/MenuArrow.test.tsx
-// Dropped: `describeConformance` (React conformance suite). The ref and the rendered element are
-// checked directly instead.
+// The direct checks of the ref and the rendered element stay alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Menu.Arrow />', () => {
+  describeConformance((props) => <Menu.Arrow {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>{node()}</Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+    },
+  }));
+
   it('renders a hidden div inside the popup and forwards its ref', () => {
     let element: HTMLDivElement | undefined;
     render(() => (

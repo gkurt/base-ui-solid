@@ -3,8 +3,7 @@
 // `createSignal`, and `fireEvent.change` on the text input becomes `fireEvent.input`.
 // Upstream `skipIf(isJSDOM)` cases run in jsdom except the external-form submission and the
 // `DataTransfer` paste group (jsdom lacks both).
-// Dropped: describeConformance (no shared harness yet) and `hiddenInputSizeTests` (needs layout;
-// skipped in jsdom upstream as well).
+// Dropped: `hiddenInputSizeTests` (needs layout; skipped in jsdom upstream as well).
 import { createSignal, Show } from 'solid-js';
 import { screen, fireEvent, flush, waitFor } from 'test-utils';
 import { render, renderWithProps, act, pasteText } from '../test-utils';
@@ -14,8 +13,14 @@ import { Form } from '../../form';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { expect, vi, describe, it } from 'vitest';
 import { REASONS } from '../../internals/reasons';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<NumberField />', () => {
+  describeConformance((props) => <NumberFieldBase.Root {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render,
+  }));
+
   function NumberField(props: NumberFieldBase.Root.Props) {
     return (
       <NumberFieldBase.Root {...props}>

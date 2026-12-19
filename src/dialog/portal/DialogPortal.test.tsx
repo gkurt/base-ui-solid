@@ -1,13 +1,21 @@
 // Port of packages/react/src/dialog/portal/DialogPortal.test.tsx
-// Dropped: `describeConformance`, `portalConformanceTests` (React conformance suites; the portal
-// itself is covered by `utils/popups/portal/FloatingPortal.test.tsx`) and the React Suspense case.
+// Dropped: `portalConformanceTests` (React conformance suite; the portal itself is covered by
+// `utils/popups/portal/FloatingPortal.test.tsx`) and the React Suspense case.
 import { describe, expect, it, vi } from 'vitest';
 import { flush, render, screen } from 'test-utils';
 import { Errored } from 'solid-js';
 import { signal } from '../../base-utils/signal';
 import { Dialog } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Dialog.Portal />', () => {
+  describeConformance((props) => <Dialog.Portal {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Dialog.Root open>{node()}</Dialog.Root>);
+    },
+  }));
+
   it('throws a descriptive error when a portaled part is rendered without <Dialog.Portal>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

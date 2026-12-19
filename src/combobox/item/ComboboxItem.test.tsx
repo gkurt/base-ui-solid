@@ -1,6 +1,5 @@
 // Port of packages/react/src/combobox/item/ComboboxItem.test.tsx
 // Dropped:
-// - `describeConformance` (React conformance suite).
 // - 'keeps the input focused after selecting an item with touch' (`skipIf(isJSDOM)`: browser-only).
 // - `item re-renders on keystroke`: checks `React.memo` bailouts; Solid components don't re-render.
 // Adapted: `render={<a href />}` elements become render functions, `key`ed `.map` lists become
@@ -12,6 +11,7 @@ import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
 import { useComboboxRootContext } from '../root/ComboboxRootContext';
 import { flushMicrotasks, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 function TwoItems(props: { rootProps?: Record<string, any>; secondDisabled?: boolean }) {
   return (
@@ -34,6 +34,13 @@ function TwoItems(props: { rootProps?: Record<string, any>; secondDisabled?: boo
 }
 
 describe('<Combobox.Item />', () => {
+  describeConformance((props) => <Combobox.Item {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Combobox.Root>{node()}</Combobox.Root>);
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

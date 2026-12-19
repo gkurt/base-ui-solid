@@ -1,7 +1,7 @@
 // Port of packages/react/src/collapsible/panel/CollapsiblePanel.test.tsx
-// Solid: rendered with `test-utils`. Dropped: `describeConformance` (React conformance suite),
-// the `React.Activity` group (React-only) and server-side rendering (`renderToString`; the same
-// initial-open keyframe suppression is checked on a client render here). Browser-only groups
+// Solid: rendered with `test-utils`. Dropped: the `React.Activity` group (React-only) and
+// server-side rendering (`renderToString`; the same initial-open keyframe suppression is checked
+// on a client render here). Browser-only groups
 // (`skipIf(isJSDOM)`) are ported where jsdom allows: motion is detected from inline styles,
 // `scrollHeight` is stubbed, and jsdom has no `getAnimations`, so animations finish at once.
 // `beforematch` is dispatched by hand.
@@ -10,6 +10,7 @@ import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Collapsible } from '..';
 import { REASONS } from '../../internals/reasons';
+import { describeConformance } from '../../../test/describeConformance';
 
 const PANEL_CONTENT = 'This is panel content';
 
@@ -39,6 +40,13 @@ async function waitForFrames(count = 2) {
 }
 
 describe('<Collapsible.Panel />', () => {
+  describeConformance((props) => <Collapsible.Panel {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => {
+      return render(() => <Collapsible.Root defaultOpen>{node()}</Collapsible.Root>);
+    },
+  }));
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

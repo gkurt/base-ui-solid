@@ -1,7 +1,7 @@
 // Port of packages/react/src/checkbox/indicator/CheckboxIndicator.test.tsx
-// Solid: rendered with `test-utils`; state changes go through signals.
+// Solid: rendered with `test-utils`; state changes go through signals. A ref and render-function
+// check stay alongside `describeConformance`.
 // Dropped:
-// - `describeConformance` (React conformance suite); a ref and render-function check replace it.
 // - React-only: 'removes all indicators in a single commit when multiple checkboxes are unchecked'
 //   (`React.Profiler` commits).
 // Adapted (`skipIf(isJSDOM)` upstream): the animation cases run in jsdom with a stubbed
@@ -12,6 +12,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Checkbox } from '..';
 import { CheckboxRootContext } from '../root/CheckboxRootContext';
 import type { CheckboxRootState } from '../root/CheckboxRoot';
+import { describeConformance } from '../../../test/describeConformance';
 
 const testContext: CheckboxRootState = {
   checked: true,
@@ -39,6 +40,15 @@ function createAnimation() {
 }
 
 describe('<Checkbox.Indicator />', () => {
+  describeConformance((props) => <Checkbox.Indicator {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => (
+        <CheckboxRootContext value={testContext}>{node()}</CheckboxRootContext>
+      ));
+    },
+  }));
+
   let animationsDisabled: boolean;
   beforeEach(() => {
     animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;

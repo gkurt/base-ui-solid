@@ -1,8 +1,8 @@
 // Port of packages/react/src/tooltip/viewport/TooltipViewport.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, render function); `viewportConformanceTests` (`openOn: 'focus'`) as
-// 'Viewport conformance' for the cases that run in jsdom.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, render
+// function) stays alongside `describeConformance`; `viewportConformanceTests` (`openOn: 'focus'`)
+// is ported as 'Viewport conformance' for the cases that run in jsdom.
 // Dropped: the React element `render` prop cases, the StrictMode variants, the
 // `viewportConformanceTests` morphing / transition cases, 'anchors the positioner from the far edge
 // while it transitions' and 'should mirror the instant animation type of the tooltip'
@@ -10,8 +10,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Tooltip.Viewport />', () => {
+  describeConformance((props) => <Tooltip.Viewport {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Tooltip.Root open>
+          <Tooltip.Trigger>Trigger</Tooltip.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Positioner>
+              <Tooltip.Popup>{node()}</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderViewport(props: Tooltip.Viewport.Props) {
       return render(() => (

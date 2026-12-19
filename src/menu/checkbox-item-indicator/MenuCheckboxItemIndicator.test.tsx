@@ -1,14 +1,32 @@
 // Port of packages/react/src/menu/checkbox-item-indicator/MenuCheckboxItemIndicator.test.tsx
 //
 // Solid: rewritten against `test-utils`. The case without an exit animation runs in JSDOM (with
-// animations disabled, frames need no stubbing). Dropped: the shared conformance suite and the
-// browser-only cases (`it.skipIf(isJSDOM)`) that wait for a CSS exit animation.
+// animations disabled, frames need no stubbing). Dropped: the browser-only cases
+// (`it.skipIf(isJSDOM)`) that wait for a CSS exit animation.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Menu.CheckboxItemIndicator />', () => {
+  describeConformance((props) => <Menu.CheckboxItemIndicator keepMounted {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.CheckboxItem>{node()}</Menu.CheckboxItem>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

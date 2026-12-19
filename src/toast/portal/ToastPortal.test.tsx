@@ -1,12 +1,20 @@
 // Port of packages/react/src/toast/portal/ToastPortal.test.tsx
 //
-// Solid: `describeConformance` is ported as the 'conformance' block (element, ref, class, style);
-// its React-element `render` cases are dropped.
+// Solid: the 'conformance' block (element, ref, class, style) stays alongside
+// `describeConformance`.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Toast } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Toast.Portal />', () => {
+  describeConformance((props) => <Toast.Portal {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(node);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a div in the body and forwards the ref', () => {
       const ref = vi.fn();

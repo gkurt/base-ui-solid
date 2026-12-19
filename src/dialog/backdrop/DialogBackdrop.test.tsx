@@ -1,11 +1,22 @@
 // Port of packages/react/src/dialog/backdrop/DialogBackdrop.test.tsx
-// Dropped: `describeConformance` (React conformance suite).
 import { describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Dialog } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Dialog.Backdrop />', () => {
+  describeConformance((props) => <Dialog.Backdrop {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => {
+      return render(() => (
+        <Dialog.Root open modal={false}>
+          {node()}
+        </Dialog.Root>
+      ));
+    },
+  }));
+
   it('has role="presentation"', () => {
     render(() => (
       <Dialog.Root open>

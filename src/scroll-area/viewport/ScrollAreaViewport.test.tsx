@@ -1,10 +1,10 @@
 // Port of packages/react/src/scroll-area/viewport/ScrollAreaViewport.test.tsx
-// Dropped: `describeConformance` (React conformance harness); "registers its CSS properties
-// before layout effects in the same commit run" (React insertion-effect ordering; Solid registers
-// them during setup, and `vi.resetModules` would load a second Solid instance); "releases a
-// completed animation target while another animation is paused" (Chromium-only GC check over
-// CDP). The browser-only blocks run against the emulated layout in `../test-layout`; a resize
-// observation the browser delivers when content is revealed is delivered with `notifyResize()`.
+// Dropped: "registers its CSS properties before layout effects in the same commit run" (React
+// insertion-effect ordering; Solid registers them during setup, and `vi.resetModules` would load a
+// second Solid instance); "releases a completed animation target while another animation is paused"
+// (Chromium-only GC check over CDP). The browser-only blocks run against the emulated layout in
+// `../test-layout`; a resize observation the browser delivers when content is revealed is delivered
+// with `notifyResize()`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Errored, flush as solidFlush, Show } from 'solid-js';
 import { fireEvent, flush, render, screen } from 'test-utils';
@@ -19,8 +19,16 @@ import {
   skipInitialResizeObservation,
   useScrollAreaLayout,
 } from '../test-layout';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<ScrollArea.Viewport />', () => {
+  describeConformance((props) => <ScrollArea.Viewport {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <ScrollArea.Root>{node()}</ScrollArea.Root>);
+    },
+  }));
+
   useScrollAreaLayout();
 
   it('only hides scrollbars with ::-webkit-scrollbar where scrollbar-width is unsupported', () => {

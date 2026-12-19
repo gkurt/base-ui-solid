@@ -1,7 +1,7 @@
 // Port of packages/react/src/menu/popup/MenuPopup.test.tsx
 // Dropped:
-// - `describeConformance` and `popupFocusConformanceTests` (React conformance suites). The ref is
-//   checked directly instead.
+// - `popupFocusConformanceTests` (React conformance suite). The direct ref check stays alongside
+//   `describeConformance`.
 // - "uses aria-labelledby from a render element": `render` takes no React element in Solid; the
 //   label comes from the `aria-labelledby` prop instead (kept in that form).
 import { describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Dialog } from '../../dialog';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function settle() {
   for (let i = 0; i < 3; i += 1) {
@@ -20,6 +21,19 @@ async function settle() {
 }
 
 describe('<Menu.Popup />', () => {
+  describeConformance((props) => <Menu.Popup {...props} />, () => ({
+    render: (node) => {
+      return render(() => (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner>{node()}</Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('renders a div and forwards its ref', () => {
     let element: HTMLDivElement | undefined;
     render(() => (

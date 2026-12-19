@@ -1,11 +1,10 @@
 // Port of packages/react/src/combobox/list/ComboboxList.test.tsx
-// Dropped:
-// - `describeConformance` (React conformance suite).
 import { expect, vi, describe, it } from 'vitest';
 import { render, screen } from '../../../test/utils';
 import { Combobox } from '..';
 import { Autocomplete } from '../../autocomplete';
 import { act, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 function SingleItem(props: { rootProps?: Record<string, any>; input?: boolean }) {
   return (
@@ -29,6 +28,13 @@ function enterEvent() {
 }
 
 describe('<Combobox.List />', () => {
+  describeConformance((props) => <Combobox.List {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Combobox.Root>{node()}</Combobox.Root>);
+    },
+  }));
+
   it('sets role=listbox and aria-multiselectable in multiple mode', () => {
     render(() => <SingleItem rootProps={{ multiple: true }} />);
 

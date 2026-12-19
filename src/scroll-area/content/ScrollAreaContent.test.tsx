@@ -1,20 +1,31 @@
 // Port of packages/react/src/scroll-area/content/ScrollAreaContent.test.tsx
-// Dropped: `describeConformance` (React conformance harness) and the WebKit-only
-// "overflow CSS variables in WebKit" block, which checks cascade results of an `@supports` rule
-// that jsdom doesn't evaluate (the rule text itself is still asserted). The browser-only resize
-// case runs against the emulated layout in `../test-layout`.
+// Dropped: the WebKit-only "overflow CSS variables in WebKit" block, which checks cascade results
+// of an `@supports` rule that jsdom doesn't evaluate (the rule text itself is still asserted). The
+// browser-only resize case runs against the emulated layout in `../test-layout`.
 import { describe, expect, it, vi } from 'vitest';
 import { Errored, omit } from 'solid-js';
 import { render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { ScrollArea } from '..';
 import { notifyResize, settle, useScrollAreaLayout } from '../test-layout';
+import { describeConformance } from '../../../test/describeConformance';
 
 function getScrollAreaStyles() {
   return Array.from(document.querySelectorAll('style'), (element) => element.textContent).join('');
 }
 
 describe('<ScrollArea.Content />', () => {
+  describeConformance((props) => <ScrollArea.Content {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <ScrollArea.Root>
+          <ScrollArea.Viewport>{node()}</ScrollArea.Viewport>
+        </ScrollArea.Root>
+      ));
+    },
+  }));
+
   useScrollAreaLayout();
 
   // Solid: the error is caught by an `Errored` boundary instead of rejecting the render call.

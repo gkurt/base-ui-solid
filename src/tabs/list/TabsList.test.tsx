@@ -1,10 +1,11 @@
 // Port of packages/react/src/tabs/list/TabsList.test.tsx
-// Dropped: describeConformance (no shared harness yet). `render={<button disabled />}` uses the
+// `render={<button disabled />}` uses the
 // render function form; `setProps` becomes signals.
 import { expect, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { Tabs } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -19,6 +20,11 @@ function focus(element: HTMLElement) {
 }
 
 describe('<Tabs.List />', () => {
+  describeConformance((props) => <Tabs.List {...props} />, () => ({
+    render: (node) => render(() => <Tabs.Root>{node()}</Tabs.Root>),
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('renders a div with the ref, class and render tag', () => {
     let ref: HTMLElement | undefined;
     render(() => (

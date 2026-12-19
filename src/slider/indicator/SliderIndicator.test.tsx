@@ -1,5 +1,4 @@
 // Port of packages/react/src/slider/indicator/SliderIndicator.test.tsx
-// Dropped: describeConformance (no shared harness yet).
 // Adapted (`skipIf(isJSDOM)` upstream): the parity cases run in jsdom with stubbed control and
 // thumb rects (a 100px control and 10px thumbs, the sizes upstream styles).
 import { describe, expect, it, vi, afterEach } from 'vitest';
@@ -8,8 +7,16 @@ import { flush, render, screen, waitFor } from 'test-utils';
 import { DirectionProvider } from '../../direction-provider';
 import type { TextDirection } from '../../direction-provider';
 import { Slider } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Slider.Indicator />', () => {
+  describeConformance((props) => <Slider.Indicator {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Slider.Root>{node()}</Slider.Root>);
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

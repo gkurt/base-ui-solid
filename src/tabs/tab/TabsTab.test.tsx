@@ -1,5 +1,5 @@
 // Port of packages/react/src/tabs/tab/TabsTab.test.tsx
-// Dropped: describeConformance (no shared harness yet); 'renders a react-router Link' and
+// Dropped: 'renders a react-router Link' and
 // 'settles when the rendered component recreates its merged ref' (React components / React ref
 // identity); the render-element id cases (`render={<button id />}`: React element render props,
 // whose props Solid cannot read). `render={<a />}` uses the tag form; `setProps` becomes signals.
@@ -8,6 +8,7 @@ import { createSignal, Errored } from 'solid-js';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { Tabs } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -42,6 +43,18 @@ function focus(element: HTMLElement) {
 }
 
 describe('<Tabs.Tab />', () => {
+  describeConformance((props) => <Tabs.Tab value="1" {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render: (node) =>
+      render(() => (
+        <Tabs.Root>
+          <Tabs.List>{node()}</Tabs.List>
+        </Tabs.Root>
+      )),
+  }));
+
   it('renders a button with the ref and class', () => {
     let ref: HTMLElement | undefined;
     render(() => (

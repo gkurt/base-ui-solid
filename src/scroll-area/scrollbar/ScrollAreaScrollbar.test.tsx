@@ -1,10 +1,9 @@
 // Port of packages/react/src/scroll-area/scrollbar/ScrollAreaScrollbar.test.tsx
-// Dropped: `describeConformance` (React conformance harness); "adds [data-hovering] when the
-// synthetic pointer target differs from the native path" (React derives `onPointerEnter` from a
-// retargeted `pointerover`; Solid binds the native `pointerenter`). "scroll snap on track press"
-// keeps the jump-to-click assertions but not the re-snap after release, which needs the
-// browser's snapping. The browser-only blocks run against the emulated layout in
-// `../test-layout`.
+// Dropped: "adds [data-hovering] when the synthetic pointer target differs from the native path"
+// (React derives `onPointerEnter` from a retargeted `pointerover`; Solid binds the native
+// `pointerenter`). "scroll snap on track press" keeps the jump-to-click assertions but not the
+// re-snap after release, which needs the browser's snapping. The browser-only blocks run against
+// the emulated layout in `../test-layout`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { omit } from 'solid-js';
 import { fireEvent, flush, render, screen } from 'test-utils';
@@ -13,8 +12,16 @@ import type { TextDirection } from '../../internals/direction-context/DirectionC
 import { ScrollArea } from '..';
 import { SCROLL_TIMEOUT } from '../constants';
 import { settle, useScrollAreaLayout } from '../test-layout';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<ScrollArea.Scrollbar />', () => {
+  describeConformance((props) => <ScrollArea.Scrollbar keepMounted {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <ScrollArea.Root>{node()}</ScrollArea.Root>);
+    },
+  }));
+
   useScrollAreaLayout();
 
   it('is hidden from the accessibility tree by default', () => {

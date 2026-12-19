@@ -1,7 +1,7 @@
 // Port of packages/react/src/tooltip/trigger/TooltipTrigger.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`.
 // Dropped: `beforeEach(resetBrowserPointer)` (browser-only) and 'opens on delayed hover when
 // rendered as a disabled toolbar button' (`skipIf(isJSDOM)`; it relies on real pointer events
 // reaching a disabled-looking toolbar button).
@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -25,6 +26,13 @@ async function wait(ms: number) {
 }
 
 describe('<Tooltip.Trigger />', () => {
+  describeConformance((props) => <Tooltip.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    render(node) {
+      return render(() => <Tooltip.Root>{node()}</Tooltip.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     function renderTrigger(props: Tooltip.Trigger.Props) {
       return render(() => (

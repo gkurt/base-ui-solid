@@ -1,6 +1,6 @@
 // Port of packages/react/src/avatar/fallback/AvatarFallback.test.tsx
 // Solid: rendered with `test-utils`; `setProps` becomes a signal and the mocked hook returns an
-// accessor. Dropped: `describeConformance` (React conformance suite). The browser-only
+// accessor. The browser-only
 // "regression" group needs real image loads and is covered by the Image tests' mock.
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Avatar } from '..';
 import { useImageLoadingStatus } from '../image/useImageLoadingStatus';
 import type { ImageLoadingStatus } from '../root/AvatarRoot';
+import { describeConformance } from '../../../test/describeConformance';
 
 vi.mock('../image/useImageLoadingStatus');
 
@@ -20,6 +21,13 @@ function mockLoadingStatus(getStatus: (src: string | undefined) => ImageLoadingS
 }
 
 describe('<Avatar.Fallback />', () => {
+  describeConformance((props) => <Avatar.Fallback {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Avatar.Root>{node()}</Avatar.Root>);
+    },
+    refInstanceof: window.HTMLSpanElement,
+  }));
+
   beforeEach(() => {
     mockLoadingStatus(() => 'idle');
   });

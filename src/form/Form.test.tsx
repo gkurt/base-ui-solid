@@ -21,9 +21,6 @@
 // - 'prop: actionsRef > validates the form / a field ...' (NumberField -> Field.Control)
 // - 'prop: actionsRef > targets only the current Strict Mode registration ...' (StrictMode
 //   dropped; `key` remount -> <Show keyed>)
-//
-// Dropped:
-// - describeConformance (React conformance harness, not ported).
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, For, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
@@ -31,6 +28,7 @@ import { render, screen, fireEvent, flush, waitFor, within } from 'test-utils';
 import { Form } from '.';
 import { Field } from '../field';
 import { Fieldset } from '../fieldset';
+import { describeConformance } from '../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -49,6 +47,11 @@ function type(element: HTMLElement, value: string) {
 }
 
 describe('<Form />', () => {
+  describeConformance((props) => <Form {...props} />, () => ({
+    refInstanceof: window.HTMLFormElement,
+    render,
+  }));
+
   it('does not submit if there are errors', async () => {
     const onSubmit = vi.fn();
 

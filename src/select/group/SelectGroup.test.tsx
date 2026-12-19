@@ -1,10 +1,17 @@
 // Port of packages/react/src/select/group/SelectGroup.test.tsx
-// Dropped: `describeConformance` (React conformance suite).
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Select } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Select.Group />', () => {
+  describeConformance((props) => <Select.Group {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Select.Root open>{node()}</Select.Root>);
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

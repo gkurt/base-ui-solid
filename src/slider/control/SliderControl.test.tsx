@@ -1,5 +1,4 @@
 // Port of packages/react/src/slider/control/SliderControl.test.tsx
-// Dropped: describeConformance (no shared harness yet).
 // Adapted: jsdom has no `Touch` constructor, so `createTouches` gets a minimal stand-in and the
 // upstream `skipIf(isJSDOM || typeof Touch === 'undefined')` touch cases run. The upstream
 // `skipIf(isJSDOM)` range-resize cases run with stubbed thumb rects standing in for real layout
@@ -10,6 +9,7 @@ import { createSignal, For, omit } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Slider } from '..';
 import { createTouches, getHorizontalSliderRect } from '../utils/test-utils';
+import { describeConformance } from '../../../test/describeConformance';
 
 const globalWithTouch = globalThis as { Touch?: unknown };
 const hadTouch = typeof globalWithTouch.Touch !== 'undefined';
@@ -35,6 +35,13 @@ function stubThumbRect(element: HTMLElement, value: number) {
 }
 
 describe('<Slider.Control />', () => {
+  describeConformance((props) => <Slider.Control {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Slider.Root>{node()}</Slider.Root>);
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('does not apply a tabIndex by default', () => {
     render(() => (
       <Slider.Root defaultValue={50}>

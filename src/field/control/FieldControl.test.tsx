@@ -1,7 +1,7 @@
 // Port of packages/react/src/field/control/FieldControl.test.tsx (rewritten for Solid rendering)
 //
 // React `fireEvent.change` on a text input becomes `fireEvent.input` (Solid binds native events).
-// `describeConformance` has no port: a few direct checks replace it.
+// A few direct element checks stay alongside `describeConformance`.
 //
 // Dropped:
 // - React render-count cases (Solid components run once, there is nothing to count):
@@ -22,6 +22,7 @@ import { render, screen, fireEvent, flush, waitFor } from 'test-utils';
 import { Field } from '..';
 import { Form } from '../../form';
 import { fieldControlConformanceTests } from '../../../test/fieldControlConformanceTests';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -30,6 +31,13 @@ async function flushMicrotasks() {
 }
 
 describe('<Field.Control />', () => {
+  describeConformance((props) => <Field.Control {...props} />, () => ({
+    refInstanceof: window.HTMLInputElement,
+    render(node) {
+      return render(() => <Field.Root>{node()}</Field.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders an <input> by default', () => {
       render(() => (

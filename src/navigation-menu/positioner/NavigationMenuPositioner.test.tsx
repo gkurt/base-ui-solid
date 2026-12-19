@@ -1,12 +1,13 @@
 // Port of packages/react/src/navigation-menu/positioner/NavigationMenuPositioner.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The direct 'conformance' checks (element, ref, class,
+// style, render function) stay alongside `describeConformance`.
 // `useAnchorPositioning` parameters are getters here, so the spy reads `shift` from them.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
 import { render, screen } from 'test-utils';
 import { NavigationMenu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 const useAnchorPositioningSpy = vi.hoisted(() => vi.fn());
 
@@ -25,6 +26,17 @@ vi.mock('../../internals/useAnchorPositioning', async () => {
 });
 
 describe('<NavigationMenu.Positioner />', () => {
+  describeConformance((props) => <NavigationMenu.Positioner {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <NavigationMenu.Root value="test">
+          <NavigationMenu.Portal>{node()}</NavigationMenu.Portal>
+        </NavigationMenu.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     useAnchorPositioningSpy.mockClear();
   });

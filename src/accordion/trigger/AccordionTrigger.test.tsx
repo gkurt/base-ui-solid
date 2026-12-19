@@ -1,12 +1,25 @@
 // Port of packages/react/src/accordion/trigger/AccordionTrigger.test.tsx
 // Solid: rendered with `test-utils`; React-element `render` props become render functions, and
-// `user.keyboard('[Tab]')` becomes a tabindex check (jsdom has no tab navigation). Dropped:
-// `describeConformance` (React conformance suite), replaced by the basic element/ref check.
+// `user.keyboard('[Tab]')` becomes a tabindex check (jsdom has no tab navigation). The basic
+// element/ref check stays alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Accordion } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Accordion.Trigger />', () => {
+  describeConformance((props) => <Accordion.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render: (node) =>
+      render(() => (
+        <Accordion.Root>
+          <Accordion.Item>{node()}</Accordion.Item>
+        </Accordion.Root>
+      )),
+  }));
+
   it('renders a button and forwards the ref', () => {
     let element: HTMLButtonElement | undefined;
     render(() => (

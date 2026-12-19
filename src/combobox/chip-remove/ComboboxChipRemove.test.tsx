@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/chip-remove/ComboboxChipRemove.test.tsx
-// Dropped:
-// - `describeConformance` (React conformance suite).
 // Adapted: `await expect(render(...)).rejects` becomes an `Errored` boundary inside the Root,
 // `key`ed `.map` lists become `<For>`, `act(fn)` becomes the `act`/`focus` helpers, and
 // `render={<div />}` becomes a render function.
@@ -9,8 +7,23 @@ import { Errored, For } from 'solid-js';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Combobox } from '..';
 import { act, flushMicrotasks, focus, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.ChipRemove />', () => {
+  describeConformance((props) => <Combobox.ChipRemove {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+    render(node) {
+      return render(() => (
+        <Combobox.Root multiple>
+          <Combobox.Chips>
+            <Combobox.Chip>{node()}</Combobox.Chip>
+          </Combobox.Chips>
+        </Combobox.Root>
+      ));
+    },
+  }));
+
   it('throws a descriptive error when rendered outside <Combobox.Chip>', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

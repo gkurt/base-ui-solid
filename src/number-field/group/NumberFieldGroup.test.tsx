@@ -4,8 +4,16 @@ import { screen, fireEvent, flush, waitFor } from 'test-utils';
 import { render, act, createClock, pasteText } from '../test-utils';
 import { NumberField } from '../index';
 import { expect, describe, it } from 'vitest';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<NumberField.Group />', () => {
+  describeConformance((props) => <NumberField.Group {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <NumberField.Root>{node()}</NumberField.Root>);
+    },
+  }));
+
   
 
   it('has role prop', async () => {

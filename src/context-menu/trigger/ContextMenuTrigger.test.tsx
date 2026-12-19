@@ -3,14 +3,13 @@
 // Solid: rewritten against `test-utils`. `clock.tick(n)` becomes `vi.advanceTimersByTime(n)` plus a
 // flush; `act(...)` becomes `flush()`. The `long press` cases are `skipIf(isJSDOM)` upstream only
 // because jsdom has no `Touch` constructor: here they dispatch plain touch-list objects.
-// Dropped: `describeConformance` (the shared conformance suite is not ported; `render`, `class` and
-// `ref` handling are covered by `useRenderElement`'s tests).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import userEvent from '@testing-library/user-event';
 import { ContextMenu } from '..';
 import { Menu } from '../../menu';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -29,6 +28,13 @@ function touch(target: EventTarget, clientX: number, clientY: number, identifier
 }
 
 describe('<ContextMenu.Trigger />', () => {
+  describeConformance((props) => <ContextMenu.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <ContextMenu.Root>{node()}</ContextMenu.Root>);
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
     vi.useFakeTimers({ shouldAdvanceTime: true });

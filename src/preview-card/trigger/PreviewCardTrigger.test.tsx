@@ -1,12 +1,13 @@
 // Port of packages/react/src/preview-card/trigger/PreviewCardTrigger.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`.
 // Dropped: `beforeEach(resetBrowserPointer)` (browser-only).
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function wait(ms: number) {
   await new Promise((resolve) => {
@@ -16,6 +17,13 @@ async function wait(ms: number) {
 }
 
 describe('<PreviewCard.Trigger />', () => {
+  describeConformance((props) => <PreviewCard.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLAnchorElement,
+    render(node) {
+      return render(() => <PreviewCard.Root open>{node()}</PreviewCard.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     function renderTrigger(props: PreviewCard.Trigger.Props) {
       return render(() => (

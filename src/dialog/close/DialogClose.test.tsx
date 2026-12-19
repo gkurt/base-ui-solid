@@ -1,12 +1,27 @@
 // Port of packages/react/src/dialog/close/DialogClose.test.tsx
-// Dropped: `describeConformance` (React conformance suite). The custom element case uses the
-// `render` function form instead of a React element.
+// The custom element case uses the `render` function form instead of a React element.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { Dialog } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Dialog.Close />', () => {
+  describeConformance((props) => <Dialog.Close {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render: (node) => {
+      return render(() => (
+        <Dialog.Root open modal={false}>
+          <Dialog.Portal>
+            <Dialog.Popup>{node()}</Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+      ));
+    },
+  }));
+
   const user = userEvent.setup();
   async function click(element: Element) {
     await user.click(element);

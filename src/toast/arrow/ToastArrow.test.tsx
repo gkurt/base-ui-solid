@@ -1,12 +1,13 @@
 // Port of packages/react/src/toast/arrow/ToastArrow.test.tsx
 //
-// Solid: `describeConformance` is ported as the 'conformance' block (element, ref, class, style,
-// render function); its React-element `render` cases are dropped.
+// Solid: the 'conformance' block (element, ref, class, style, render function) stays alongside
+// `describeConformance`.
 // Dropped: 'mirrors the resolved side of its positioner' (`skipIf(isJSDOM)`: real layout).
 import { describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
 import { render, screen } from 'test-utils';
 import { Toast } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 const toast: Toast.Root.ToastObject = {
   id: 'test',
@@ -14,6 +15,17 @@ const toast: Toast.Root.ToastObject = {
 };
 
 describe('<Toast.Arrow />', () => {
+  describeConformance((props) => <Toast.Arrow {...props} />, () => ({
+    refInstanceof: window.Element,
+    render(node) {
+      return render(() => (
+        <Toast.Provider>
+          <Toast.Positioner toast={toast}>{node()}</Toast.Positioner>
+        </Toast.Provider>
+      ));
+    },
+  }));
+
   function renderArrow(props: Toast.Arrow.Props) {
     return render(() => (
       <Toast.Provider>

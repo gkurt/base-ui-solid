@@ -5,13 +5,13 @@
 // PORTING.md): the viewport size, the trigger's `getBoundingClientRect` / `getClientRects`, and the
 // positioner's (and arrow's) `offsetWidth` / `offsetHeight`, which Floating UI reads as the
 // floating element's size. Positions are read from the positioner's `transform` / `top` / `left`
-// styles, since jsdom has no layout to measure, and checks wait for Floating UI to settle.
-// `describeConformance` is ported as the 'conformance' block (element, ref, class, style, render
-// function); `positionerConformanceTests` (viewport: true, defaultCollisionAvoidance: 'popup') as
-// 'Positioner conformance'. The `Trigger` helper renders a `div` (`render="div"`).
+// styles, since jsdom has no layout to measure, and checks wait for Floating UI to settle. The
+// 'conformance' block (element, ref, class, style, render function) stays alongside
+// `describeConformance`; `positionerConformanceTests` (viewport: true, defaultCollisionAvoidance:
+// 'popup') is ported as 'Positioner conformance'. The `Trigger` helper renders a `div`
+// (`render="div"`).
 // PopoverPositioner.spec.tsx / PopoverRoot.spec.tsx (type-level specs) are not ported.
 // Dropped:
-// - `describeConformance` cases for React element `render` props.
 // - `positionerConformanceTests`: 'rests exactly at collisionPadding from the colliding edge'
 //   (needs `max-height: var(--available-height)` applied by real layout), 'marks the anchor hidden
 //   while a scrolling ancestor clips it' (real scroll clipping), 'passes the same state object while
@@ -28,6 +28,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Popover } from '..';
 import { DirectionProvider } from '../../direction-provider';
 import type { OffsetFunction } from '../../internals/useAnchorPositioning';
+import { describeConformance } from '../../../test/describeConformance';
 
 type RectLike = { left: number; top: number; width: number; height: number };
 
@@ -91,6 +92,18 @@ function Trigger(props: Popover.Trigger.Props) {
 const VIEWPORT = { width: 1000, height: 800 };
 
 describe('<Popover.Positioner />', () => {
+  describeConformance((props) => <Popover.Positioner {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Popover.Root open>
+          <Popover.Trigger>Trigger</Popover.Trigger>
+          <Popover.Portal>{node()}</Popover.Portal>
+        </Popover.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
     Object.defineProperty(document.documentElement, 'clientWidth', {

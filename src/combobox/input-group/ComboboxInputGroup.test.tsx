@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/input-group/ComboboxInputGroup.test.tsx
-// Dropped:
-// - `describeConformance` (React conformance suite).
 // Adapted: `ReactDOM.createPortal` becomes Solid's `<Portal mount>` (native events from a Solid
 // portal don't bubble through the component tree, so that case checks the same outcome without
 // exercising React's portal propagation), and style objects use CSS units.
@@ -10,8 +8,16 @@ import { fireEvent, render, screen } from 'test-utils';
 import { Combobox } from '..';
 import { Field } from '../../field';
 import { setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.InputGroup />', () => {
+  describeConformance((props) => <Combobox.InputGroup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Combobox.Root items={['a']}>{node()}</Combobox.Root>);
+    },
+  }));
+
   it('should not dismiss the popup when clicking inside the input group', async () => {
     const user = setupUser();
     render(() => (

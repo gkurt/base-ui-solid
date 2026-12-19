@@ -1,13 +1,18 @@
 // Port of packages/react/src/meter/root/MeterRoot.test.tsx
-// Dropped: describeConformance (no shared harness yet) and the server-side rendering case
-// (React hydration). `setProps` becomes signals.
+// Dropped: the server-side rendering case (React hydration). `setProps` becomes signals.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, flush } from 'test-utils';
 import { Meter } from '..';
 import type { MeterRoot } from './MeterRoot';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Meter.Root />', () => {
+  describeConformance((props) => <Meter.Root value={50} {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   function formatPercent(value: number) {
     return value.toLocaleString(undefined, { style: 'percent' });
   }

@@ -1,6 +1,5 @@
 // Port of packages/react/src/slider/thumb/SliderThumb.test.tsx
 // Dropped:
-// - describeConformance (no shared harness yet).
 // - React-only: the server-side rendering and hydration cases (`renderToString`, the
 //   pre-hydration script, the en-US-until-hydrated `aria-valuetext` case).
 // - Layout-only (`skipIf(isJSDOM)` upstream, they need real layout or a real `ResizeObserver`):
@@ -24,6 +23,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Slider } from '..';
 import { Field } from '../../field';
 import { createTouches, getHorizontalSliderRect } from '../utils/test-utils';
+import { describeConformance } from '../../../test/describeConformance';
 
 const globalWithTouch = globalThis as { Touch?: unknown };
 const hadTouch = typeof globalWithTouch.Touch !== 'undefined';
@@ -72,6 +72,13 @@ function focus(element: HTMLElement) {
 }
 
 describe('<Slider.Thumb />', () => {
+  describeConformance((props) => <Slider.Thumb {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Slider.Root>{node()}</Slider.Root>);
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('adds data-disabled when only the thumb is disabled', () => {
     render(() => (
       <Slider.Root defaultValue={50}>

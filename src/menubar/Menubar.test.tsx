@@ -7,7 +7,6 @@
 // - `closeOnClick on nested items behavior` (`skipIf(isJSDOM)`): moving the pointer from the
 //   submenu trigger to an item relies on `safePolygon` with real layout; in jsdom every rect is
 //   empty, so the hover-opened submenu closes on `mouseleave` before the click.
-// - `describeConformance`: the shared conformance suite is not ported.
 // - `scroll locking` (`skipIf(isJSDOM)`): needs real layout to measure the popup against the
 //   viewport width.
 // - `filterable menubar menus`: `Menu.FilterProvider`, `Menu.Input` and `Menu.List` are not ported.
@@ -19,6 +18,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menubar } from '.';
 import { DirectionProvider } from '../direction-provider';
 import { Menu } from '../menu';
+import { describeConformance } from '../../test/describeConformance';
 
 // Port of packages/react/test/pointer.ts (`pressWithTouch`).
 function pressWithTouch(element: HTMLElement) {
@@ -45,6 +45,13 @@ function touchClick(element: HTMLElement) {
 }
 
 describe('<Menubar />', () => {
+  describeConformance((props) => <Menubar {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Menubar>{node()}</Menubar>);
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

@@ -1,12 +1,20 @@
 // Port of packages/react/src/menu/backdrop/MenuBackdrop.test.tsx
-// Dropped: `describeConformance` (React conformance suite). The ref is checked directly instead.
+// The direct ref check stays alongside `describeConformance`.
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createEffect } from 'solid-js';
 import { render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Menu.Backdrop />', () => {
+  describeConformance((props) => <Menu.Backdrop {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Menu.Root open>{node()}</Menu.Root>);
+    },
+  }));
+
   it('renders a div and forwards its ref', () => {
     let element: HTMLDivElement | undefined;
     render(() => (

@@ -1,9 +1,8 @@
 // Port of packages/react/src/otp-field/input/OTPFieldInput.test.tsx
 // Solid: `fireEvent.change` on a slot becomes a `value` write plus `fireEvent.input` (Solid binds
 // native `input` events), `rerender`/`setProps` become `renderWithProps`, and `act(() => focus())`
-// becomes a focus followed by a flush.
+// becomes a focus followed by a flush. A few direct checks stay alongside `describeConformance`.
 // Dropped:
-// - describeConformance (no shared harness): a few direct checks replace it.
 // - "allows a composed focus handler to prevent internal focus state" and "allows a composed blur
 //   handler to preserve internal focus state": native focus/blur events can't be canceled, so
 //   `preventDefault()` in them leaves `defaultPrevented` false (React's synthetic events allow it).
@@ -16,8 +15,16 @@ import { OTPField } from '..';
 import { Field } from '../../field';
 import { DirectionProvider } from '../../direction-provider';
 import { REASONS } from '../../internals/reasons';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<OTPField.Input />', () => {
+  describeConformance((props) => <OTPField.Input {...props} />, () => ({
+    refInstanceof: window.HTMLInputElement,
+    render(node) {
+      return render(() => <OTPField.Root length={1}>{node()}</OTPField.Root>);
+    },
+  }));
+
   const OTP_LENGTH = 6;
   const modifierKeys = [
     ['Ctrl', { ctrlKey: true }],

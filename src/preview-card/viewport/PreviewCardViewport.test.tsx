@@ -1,16 +1,33 @@
 // Port of packages/react/src/preview-card/viewport/PreviewCardViewport.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, render function); `viewportConformanceTests` as 'Viewport conformance' for
-// the cases that run in jsdom.
-// Dropped: the React element `render` prop cases, the StrictMode variants, and the
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, render
+// function) stays alongside `describeConformance`; `viewportConformanceTests` is ported as
+// 'Viewport conformance' for the cases that run in jsdom.
+// Dropped: the StrictMode variants and the
 // `skipIf(isJSDOM)` morphing / transition cases (CSS transitions).
 import { Errored } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<PreviewCard.Viewport />', () => {
+  describeConformance((props) => <PreviewCard.Viewport {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <PreviewCard.Root open>
+          <PreviewCard.Trigger>Trigger</PreviewCard.Trigger>
+          <PreviewCard.Portal>
+            <PreviewCard.Positioner>
+              <PreviewCard.Popup>{node()}</PreviewCard.Popup>
+            </PreviewCard.Positioner>
+          </PreviewCard.Portal>
+        </PreviewCard.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderViewport(props: PreviewCard.Viewport.Props) {
       return render(() => (

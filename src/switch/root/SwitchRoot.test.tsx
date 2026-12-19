@@ -2,9 +2,9 @@
 // Solid: rendered with `test-utils`; `setProps` and re-renders become signals, `key` remounts
 // become `<Show keyed>`, `act` becomes `flush()`, `render={<button />}` becomes `render="button"`,
 // and `onSubmit` handlers read the native `SubmitEvent`. The upstream `skipIf(isJSDOM)` form cases
-// are ported: jsdom submits forms and builds `FormData`.
+// are ported: jsdom submits forms and builds `FormData`. The ref and render-function cases stay
+// alongside `describeConformance`.
 // Dropped (React-only):
-// - `describeConformance` (React conformance suite); the ref and render-function cases cover it.
 // - `hiddenInputSizeTests` (needs layout; skipped in jsdom upstream as well).
 // - "prefers a render element's `aria-label` over an associated label": `render` is never an
 //   element whose props could be read (see `internals/resolveRenderedAriaLabel.ts`).
@@ -16,6 +16,7 @@ import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Switch } from '..';
 import { Field } from '../../field';
 import { Form } from '../../form';
+import { describeConformance } from '../../../test/describeConformance';
 
 function createFormDataSpy(name: string) {
   return vi.fn((event: SubmitEvent) => {
@@ -43,6 +44,13 @@ function setup(ui: () => JSX.Element) {
 }
 
 describe('<Switch.Root />', () => {
+  describeConformance((props) => <Switch.Root {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    testRenderPropWith: 'span',
+    button: true,
+    render,
+  }));
+
   describe('conformance', () => {
     it('renders a span and forwards the ref', () => {
       let element: HTMLElement | undefined;

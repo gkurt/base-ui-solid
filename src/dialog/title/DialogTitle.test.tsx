@@ -1,15 +1,28 @@
 // Port of packages/react/src/dialog/title/DialogTitle.test.tsx
-// Dropped: `describeConformance` (React conformance suite) and the cases whose React element
-// `render` prop overrides or removes the id (Solid resolves the id from the part's own props, see
-// PORTING.md); the render-prop case below uses a render function and the part's own `id`.
-// `setProps` becomes signals.
+// Dropped: the cases whose React element `render` prop overrides or removes the id (Solid resolves
+// the id from the part's own props, see PORTING.md); the render-prop case below uses a render
+// function and the part's own `id`. `setProps` becomes signals.
 import { describe, expect, it } from 'vitest';
 import { flush, render, screen } from 'test-utils';
 import { Show } from 'solid-js';
 import { signal } from '../../base-utils/signal';
 import { Dialog } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Dialog.Title />', () => {
+  describeConformance((props) => <Dialog.Title {...props} />, () => ({
+    refInstanceof: window.HTMLHeadingElement,
+    render: (node) => {
+      return render(() => (
+        <Dialog.Root open modal={false}>
+          <Dialog.Portal>
+            <Dialog.Popup>{node()}</Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+      ));
+    },
+  }));
+
   it('labels the popup with its generated id', () => {
     render(() => (
       <Dialog.Root open modal={false}>

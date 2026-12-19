@@ -1,11 +1,19 @@
 // Port of packages/react/src/progress/label/ProgressLabel.test.tsx
-// Dropped: describeConformance. `render={<span id />}` cases use the render function form.
+// `render={<span id />}` cases use the render function form.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, render, screen } from 'test-utils';
 import { Progress } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Progress.Label />', () => {
+  describeConformance((props) => <Progress.Label {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Progress.Root value={40}>{node()}</Progress.Root>);
+    },
+    refInstanceof: window.HTMLSpanElement,
+  }));
+
   it('updates and clears the progress bar label association', () => {
     function App() {
       const [labelId, setLabelId] = createSignal('label-a');

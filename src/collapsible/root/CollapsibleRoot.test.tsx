@@ -1,16 +1,22 @@
 // Port of packages/react/src/collapsible/root/CollapsibleRoot.test.tsx
 // Solid: rendered with `test-utils` and `fireEvent` (flushes after each event). Dropped:
-// `describeConformance` (React conformance suite) and `React.StrictMode`. The `skipIf(isJSDOM)`
-// groups run here: jsdom reports no CSS motion, so the panel unmounts synchronously on close.
+// `React.StrictMode`. The `skipIf(isJSDOM)` groups run here: jsdom reports no CSS motion, so the
+// panel unmounts synchronously on close.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen } from 'test-utils';
 import { Collapsible } from '..';
 import { REASONS } from '../../internals/reasons';
+import { describeConformance } from '../../../test/describeConformance';
 
 const PANEL_CONTENT = 'This is panel content';
 
 describe('<Collapsible.Root />', () => {
+  describeConformance((props) => <Collapsible.Root {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('renders a div and forwards the ref', () => {
     let element: HTMLDivElement | undefined;
     render(() => <Collapsible.Root data-testid="root" ref={(el) => (element = el)} />);

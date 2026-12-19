@@ -2,9 +2,9 @@
 // Solid: rendered with `test-utils`; `setProps`/`rerender` become signals, `key` remounts become
 // `<Show keyed>`, `act` becomes `flush()`, `render={<button />}` becomes `render="button"`, and
 // `onSubmit` handlers read the native `SubmitEvent`. The upstream `skipIf(isJSDOM)` form cases are
-// ported: jsdom submits forms and builds `FormData`.
+// ported: jsdom submits forms and builds `FormData`. The ref and render-function cases stay
+// alongside `describeConformance`.
 // Dropped (React-only):
-// - `describeConformance` (React conformance suite); ref and render-function cases cover it.
 // - `hiddenInputSizeTests` (needs layout; skipped in jsdom upstream as well).
 // - 'defers an explicit id until hydration but keeps Field.Label associated during SSR'
 //   (`renderToString`/hydration).
@@ -22,6 +22,7 @@ import { Checkbox } from '..';
 import { CheckboxGroup } from '../../checkbox-group';
 import { Field } from '../../field';
 import { Form } from '../../form';
+import { describeConformance } from '../../../test/describeConformance';
 
 function createFormDataSpy(name: string) {
   return vi.fn((event: SubmitEvent) => {
@@ -51,6 +52,13 @@ function setup(ui: () => JSX.Element) {
 type User = ReturnType<typeof setup>['user'];
 
 describe('<Checkbox.Root />', () => {
+  describeConformance((props) => <Checkbox.Root {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    testRenderPropWith: 'span',
+    button: true,
+    render,
+  }));
+
   describe('conformance', () => {
     it('renders a span and forwards the ref', () => {
       let element: HTMLElement | undefined;

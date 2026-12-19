@@ -1,8 +1,8 @@
 // Port of packages/react/src/navigation-menu/trigger/NavigationMenuTrigger.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, render function); its React element `render` cases are dropped. State
-// changes (`useState`) become signals; `act(fn)` becomes `fn(); flush()`.
+// Solid: rewritten against `test-utils`. The direct 'conformance' checks (element, ref, class,
+// render function) stay alongside `describeConformance`. State changes (`useState`) become
+// signals; `act(fn)` becomes `fn(); flush()`.
 // `toBeVisible()` checks become presence checks: the positioner stays transparent until Floating
 // UI's `computePosition` settles.
 // `skipIf(isJSDOM)` cases run here where they don't depend on real layout, with fake timers and
@@ -26,6 +26,7 @@ import { cleanup, fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { NavigationMenu } from '..';
 import { DirectionProvider } from '../../direction-provider';
 import { OPEN_DELAY } from '../utils/constants';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 5; i += 1) {
@@ -53,6 +54,21 @@ function hover(element: Element) {
 }
 
 describe('<NavigationMenu.Trigger />', () => {
+  describeConformance((props) => <NavigationMenu.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render(node) {
+      return render(() => (
+        <NavigationMenu.Root>
+          <NavigationMenu.List>
+            <NavigationMenu.Item>{node()}</NavigationMenu.Item>
+          </NavigationMenu.List>
+        </NavigationMenu.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderTrigger(props: NavigationMenu.Trigger.Props) {
       return render(() => (

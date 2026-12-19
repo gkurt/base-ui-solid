@@ -1,13 +1,20 @@
 // Port of packages/react/src/preview-card/backdrop/PreviewCardBackdrop.test.tsx
 //
-// Solid: rewritten against `test-utils`; `user.hover` becomes mouse events. `describeConformance`
-// is ported as the 'conformance' block (element, ref, class, style, render function); its React
-// element `render` cases are dropped.
+// Solid: rewritten against `test-utils`; `user.hover` becomes mouse events. The 'conformance'
+// block (element, ref, class, style, render function) stays alongside `describeConformance`.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<PreviewCard.Backdrop />', () => {
+  describeConformance((props) => <PreviewCard.Backdrop {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <PreviewCard.Root open>{node()}</PreviewCard.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     function renderBackdrop(props: PreviewCard.Backdrop.Props) {
       return render(() => (

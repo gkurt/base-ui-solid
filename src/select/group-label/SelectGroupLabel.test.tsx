@@ -1,17 +1,28 @@
 // Port of packages/react/src/select/group-label/SelectGroupLabel.test.tsx
-// Dropped: `describeConformance` (React conformance suite); 'replaces and unregisters its label in
-// Strict Mode' (React-only); the `prop: render` cases ('labels the group with the id of the render
-// element', 'does not reference a missing id when the render element removes it'): a Solid `render`
-// is a tag name or an opaque callback, never an element whose `id` prop could be read (see
-// internals/resolveRenderedId.ts). `rerender` becomes signals; React `key` remounts become
-// `<Show>` toggles.
+// Dropped: 'replaces and unregisters its label in Strict Mode' (React-only); the `prop: render`
+// cases ('labels the group with the id of the render element', 'does not reference a missing id
+// when the render element removes it'): a Solid `render` is a tag name or an opaque callback, never
+// an element whose `id` prop could be read (see internals/resolveRenderedId.ts). `rerender` becomes
+// signals; React `key` remounts become `<Show>` toggles.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Errored, Show } from 'solid-js';
 import { flush, render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Select } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Select.GroupLabel />', () => {
+  describeConformance((props) => <Select.GroupLabel {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Select.Root open>
+          <Select.Group>{node()}</Select.Group>
+        </Select.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

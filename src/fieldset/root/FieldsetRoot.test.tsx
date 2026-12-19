@@ -1,5 +1,5 @@
 // Port of packages/react/src/fieldset/root/FieldsetRoot.test.tsx (rewritten for Solid rendering)
-// `describeConformance` has no port: a few direct checks replace it.
+// A few direct checks stay alongside `describeConformance`.
 // Dropped (needs components not ported yet, rendered as React elements: RadioGroup,
 // CheckboxGroup, Checkbox, Slider): 'passes disabled to rendered Base UI roots'.
 import { expect, describe, it } from 'vitest';
@@ -7,8 +7,14 @@ import { createSignal } from 'solid-js';
 import { render, screen, fireEvent } from 'test-utils';
 import { Field } from '../../field';
 import { Fieldset } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Fieldset.Root />', () => {
+  describeConformance((props) => <Fieldset.Root {...props} />, () => ({
+    refInstanceof: window.HTMLFieldSetElement,
+    render,
+  }));
+
   describe('conformance', () => {
     it('renders a fieldset and forwards the ref', () => {
       let element: HTMLElement | undefined;

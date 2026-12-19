@@ -2,9 +2,9 @@
 // Solid: `fireEvent.change` becomes `fireEvent.input` (the input listens to `input`), and
 // `React.useState` becomes `createSignal`. Rendering outside the Root is caught by an `Errored`
 // boundary (the part renders inside the Root's provider).
-// Dropped: describeConformance (no shared harness yet), the two focus/blur `preventDefault` cases
-// (see 'consumer-prevented defaults') and 'warns without an owner stack when React
-// cannot provide one' (React's `captureOwnerStack`; the port always warns without a stack).
+// Dropped: the two focus/blur `preventDefault` cases (see 'consumer-prevented defaults') and 'warns
+// without an owner stack when React cannot provide one' (React's `captureOwnerStack`; the port
+// always warns without a stack).
 import { createSignal, Errored } from 'solid-js';
 import { screen, fireEvent, waitFor } from 'test-utils';
 import { render, renderWithProps, act, pasteText } from '../test-utils';
@@ -12,8 +12,16 @@ import { Field } from '../../field';
 import { NumberField } from '../index';
 import { expect, vi, describe, it } from 'vitest';
 import { REASONS } from '../../internals/reasons';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<NumberField.Input />', () => {
+  describeConformance((props) => <NumberField.Input {...props} />, () => ({
+    refInstanceof: window.HTMLInputElement,
+    render(node) {
+      return render(() => <NumberField.Root>{node()}</NumberField.Root>);
+    },
+  }));
+
   
   function pasteWithError(target: HTMLElement, error: Error) {
     const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });

@@ -1,8 +1,8 @@
 // Port of packages/react/src/toolbar/button/ToolbarButton.test.tsx
-// Dropped: describeConformance (no shared harness yet; a small ref/class/render check stands in);
-// the Switch, Menu, Select, Dialog, AlertDialog and Popover cases (those components are not ported
-// to the new layout yet). React element render props become render functions that merge their
-// own props with `mergeProps`; the `onClickCapture` assertion is dropped (no capture props in
+// A small ref/class/render check stays alongside `describeConformance`.
+// Dropped: the Switch, Menu, Select, Dialog, AlertDialog and Popover cases (those components are
+// not ported to the new layout yet). React element render props become render functions that merge
+// their own props with `mergeProps`; the `onClickCapture` assertion is dropped (no capture props in
 // Solid). Upstream's `skipIf(isJSDOM)` cases run here.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
@@ -12,6 +12,23 @@ import { Toggle } from '../../toggle';
 import { ToggleGroup } from '../../toggle-group';
 import { mergeProps } from '../../merge-props';
 import { setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
+import { NOOP } from '../../internals/noop';
+import { ToolbarRootContext } from '../root/ToolbarRootContext';
+import { CompositeRootContext } from '../../internals/composite/root/CompositeRootContext';
+
+const testCompositeContext: CompositeRootContext = {
+  highlightedIndex: 0,
+  onHighlightedIndexChange: NOOP,
+  highlightItemOnHover: false,
+  relayKeyboardEvent: NOOP,
+  syncTabStop: NOOP,
+};
+
+const testToolbarContext: ToolbarRootContext = {
+  disabled: false,
+  orientation: 'horizontal',
+};
 
 // Solid: stands in for upstream's `render={<Toggle {...extra} />}` element render prop.
 function renderToggle(extra: Partial<Toggle.Props<string>> = {}) {
@@ -19,6 +36,21 @@ function renderToggle(extra: Partial<Toggle.Props<string>> = {}) {
 }
 
 describe('<Toolbar.Button />', () => {
+  describeConformance((props) => <Toolbar.Button {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render: (node) => {
+      return render(() => (
+        <ToolbarRootContext value={testToolbarContext}>
+          <CompositeRootContext value={testCompositeContext}>
+            {node()}
+          </CompositeRootContext>
+        </ToolbarRootContext>
+      ));
+    },
+  }));
+
   it('renders a button with the ref, class and render tag', () => {
     let ref: HTMLElement | undefined;
     render(() => (

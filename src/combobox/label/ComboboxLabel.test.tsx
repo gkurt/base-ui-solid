@@ -1,6 +1,5 @@
 // Port of packages/react/src/combobox/label/ComboboxLabel.test.tsx
 // Dropped:
-// - `describeConformance` (React conformance suite).
 // - `prop: render` ('labels the trigger with the id of the render element', 'does not reference a
 //   missing id when the render element removes it'): a Solid `render` is a tag name or an opaque
 //   callback, never an element whose `id` prop could be read (see internals/resolveRenderedId.ts).
@@ -11,8 +10,28 @@ import { render } from 'test-utils';
 import { reset as resetLoggedErrors } from '../../base-utils/error';
 import { Combobox } from '..';
 import { flushMicrotasks } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.Label />', () => {
+  describeConformance((props) => <Combobox.Label {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Combobox.Root>
+          {node()}
+          <Combobox.Trigger>Open</Combobox.Trigger>
+          <Combobox.Portal>
+            <Combobox.Positioner>
+              <Combobox.Popup>
+                <Combobox.Input />
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     resetLoggedErrors();
   });

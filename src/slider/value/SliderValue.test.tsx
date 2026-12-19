@@ -1,12 +1,20 @@
 // Port of packages/react/src/slider/value/SliderValue.test.tsx
-// Dropped: describeConformance (no shared harness yet) and the server-side rendering cases
-// (React hydration; `useFormatLocale` has no hydration phase here). `setProps` becomes a signal.
+// Dropped: the server-side rendering cases (React hydration; `useFormatLocale` has no hydration
+// phase here). `setProps` becomes a signal.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, flush } from 'test-utils';
 import { Slider } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Slider.Value />', () => {
+  describeConformance((props) => <Slider.Value {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Slider.Root>{node()}</Slider.Root>);
+    },
+    refInstanceof: window.HTMLOutputElement,
+  }));
+
   it('renders a single value', () => {
     render(() => (
       <Slider.Root defaultValue={40}>

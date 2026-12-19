@@ -1,13 +1,24 @@
 // Port of packages/react/src/listbox/group/ListboxGroup.test.tsx
-// Dropped: `describeConformance` (React conformance suite). `setProps` re-renders through a props
-// signal.
+// `setProps` re-renders through a props signal.
 import { expect, describe, it } from 'vitest';
 import { Show } from 'solid-js';
 import { screen } from 'test-utils';
 import { ListboxPreview as Listbox } from '..';
 import { render } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Listbox.Group />', () => {
+  describeConformance((props) => <Listbox.Group {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Listbox.Root>
+          <Listbox.List>{node()}</Listbox.List>
+        </Listbox.Root>
+      ));
+    },
+  }));
+
   it('associates the label with the group', () => {
     render(() => (
       <Listbox.Root>

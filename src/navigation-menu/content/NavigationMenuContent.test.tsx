@@ -2,7 +2,6 @@
 //
 // Solid: rewritten against `test-utils`; `act(fn)` becomes `fn(); flush()`.
 // Dropped:
-// - `describeConformance` (skipped upstream).
 // - 'server-side rendering' (`renderToString`): SSR is not ported.
 // The 'post-hydration' cases run as plain client renders.
 import { describe, expect, it } from 'vitest';
@@ -10,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { NavigationMenu } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 5; i += 1) {
@@ -39,6 +39,26 @@ function SingleItemMenu(props: { content: () => JSX.Element }) {
 }
 
 describe('<NavigationMenu.Content />', () => {
+  // Solid: upstream skips this suite (`describeConformance.skip`), whose Item has no `value`, so the
+  // content never mounts. Giving the Item the Root's `value` mounts it, and the suite runs.
+  describeConformance((props) => <NavigationMenu.Content {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <NavigationMenu.Root value="test">
+          <NavigationMenu.Item value="test">{node()}</NavigationMenu.Item>
+          <NavigationMenu.Portal>
+            <NavigationMenu.Positioner>
+              <NavigationMenu.Popup>
+                <NavigationMenu.Viewport />
+              </NavigationMenu.Popup>
+            </NavigationMenu.Positioner>
+          </NavigationMenu.Portal>
+        </NavigationMenu.Root>
+      ));
+    },
+  }));
+
   it('keeps the content mounted (hidden) post-hydration when keepMounted is true', () => {
     render(() => (
       <SingleItemMenu

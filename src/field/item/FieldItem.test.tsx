@@ -1,5 +1,5 @@
 // Port of packages/react/src/field/item/FieldItem.test.tsx (rewritten for Solid rendering)
-// `describeConformance` has no port: a few direct checks replace it.
+// A few direct element checks stay alongside `describeConformance`.
 // Dropped (need components not ported yet: Checkbox, CheckboxGroup, Radio, RadioGroup):
 // 'disables a wrapped checkbox', 'disables a wrapped radio', 'associates a Field.Item label with a
 // parent checkbox'. The Field.Item side of them (disabled state and its own label scope) is
@@ -8,8 +8,16 @@ import { expect, vi, describe, it } from 'vitest';
 import type { JSX } from '@solidjs/web';
 import { render, screen } from 'test-utils';
 import { Field } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Field.Item />', () => {
+  describeConformance((props) => <Field.Item {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Field.Root>{node()}</Field.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a div and forwards the ref', () => {
       let element: HTMLElement | undefined;

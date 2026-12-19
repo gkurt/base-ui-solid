@@ -1,5 +1,5 @@
 // Port of packages/react/src/select/trigger/SelectTrigger.test.tsx
-// Dropped: `describeConformance`; browser-only (`skipIf(isJSDOM)`) cases: closing an
+// Dropped: browser-only (`skipIf(isJSDOM)`) cases: closing an
 // item-aligned popup on trigger focus, and both `data-popup-side` style-hook cases (they need
 // layout). `render={<div />}` becomes `render="div"`, `act(wait(20))` becomes a real 20ms wait
 // followed by a flush.
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Select } from '..';
 import { flushMicrotasks, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function wait(ms: number) {
   await new Promise((resolve) => {
@@ -16,6 +17,14 @@ async function wait(ms: number) {
 }
 
 describe('<Select.Trigger />', () => {
+  describeConformance((props) => <Select.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+    render(node) {
+      return render(() => <Select.Root open>{node()}</Select.Root>);
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

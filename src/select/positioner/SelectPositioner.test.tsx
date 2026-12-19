@@ -1,6 +1,6 @@
 // Port of packages/react/src/select/positioner/SelectPositioner.test.tsx
-// Dropped: `describeConformance` and `positionerConformanceTests` (conformance suites, not ported;
-// the latter is `skipIf(isJSDOM)` upstream anyway). The `kept-mounted positioner` describe is
+// Dropped: `positionerConformanceTests` (conformance suite, not ported; it is `skipIf(isJSDOM)`
+// upstream anyway). The `kept-mounted positioner` describe is
 // `skipIf(isJSDOM)` upstream; it is kept here because jsdom still runs Floating UI's transform
 // positioning (with zeroed geometry), which is all it asserts on.
 // Solid-only tests (marked) cover the `alignItemWithTrigger` side states.
@@ -8,8 +8,20 @@ import { expect, describe, it, beforeEach } from 'vitest';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { Select } from '..';
 import { flushMicrotasks, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Select.Positioner />', () => {
+  describeConformance((props) => <Select.Positioner {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Select.Root open>
+          <Select.Portal>{node()}</Select.Portal>
+        </Select.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

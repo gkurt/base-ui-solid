@@ -1,5 +1,5 @@
 // Port of packages/react/src/tabs/root/TabsRoot.test.tsx
-// Dropped: describeConformance (no shared harness yet); 'cleans and replaces panel registrations in
+// Dropped: 'cleans and replaces panel registrations in
 // Strict Mode' (React StrictMode; kept without StrictMode); the defaultValue-change `toErrorDev`
 // assertion (the warning is checked with a console spy instead); 'popups' (Popover/Dialog are not
 // ported to the new layout yet). `setProps` becomes signals; `act` becomes `flush`.
@@ -11,6 +11,7 @@ import { fireEvent, flush, render, screen, waitFor, within } from 'test-utils';
 import { DirectionProvider } from '../../direction-provider';
 import type { TextDirection } from '../../internals/direction-context/DirectionContext';
 import { Tabs } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -45,6 +46,11 @@ function focus(element: HTMLElement) {
 }
 
 describe('<Tabs.Root />', () => {
+  describeConformance((props) => <Tabs.Root value={0} {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('renders a div with the ref, class and render tag', () => {
     let ref: HTMLElement | undefined;
     const { container } = render(() => (

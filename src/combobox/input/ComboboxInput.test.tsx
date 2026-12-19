@@ -1,6 +1,5 @@
 // Port of packages/react/src/combobox/input/ComboboxInput.test.tsx
 // Dropped:
-// - `describeConformance` (React conformance suite).
 // - `skipIf(isJSDOM)` browser-only cases: 'scrolls to the start and end when pressing Home/End on
 //   overflowing input' (needs text layout) and 'sets data-popup-side to the current popup side'
 //   (needs real positioning).
@@ -16,6 +15,7 @@ import { Combobox } from '..';
 import { Field } from '../../field';
 import { REASONS } from '../../internals/reasons';
 import { act, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 function PopupList(props: { children: JSX.Element }) {
   return (
@@ -44,6 +44,13 @@ function ItemsPopup() {
 }
 
 describe('<Combobox.Input />', () => {
+  describeConformance((props) => <Combobox.Input {...props} />, () => ({
+    refInstanceof: window.HTMLInputElement,
+    render(node) {
+      return render(() => <Combobox.Root>{node()}</Combobox.Root>);
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

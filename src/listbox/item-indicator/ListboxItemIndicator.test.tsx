@@ -1,11 +1,24 @@
 // Port of packages/react/src/listbox/item-indicator/ListboxItemIndicator.test.tsx
-// Dropped: `describeConformance` (React conformance suite).
 import { expect, describe, it } from 'vitest';
 import { fireEvent, screen } from 'test-utils';
 import { ListboxPreview as Listbox } from '..';
 import { render } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Listbox.ItemIndicator />', () => {
+  describeConformance((props) => <Listbox.ItemIndicator keepMounted {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => (
+        <Listbox.Root>
+          <Listbox.List>
+            <Listbox.Item value="a">{node()}</Listbox.Item>
+          </Listbox.List>
+        </Listbox.Root>
+      ));
+    },
+  }));
+
   function TestListbox(props: { keepMounted?: boolean }) {
     return (
       <Listbox.Root defaultValue="a">

@@ -1,7 +1,6 @@
 // Port of packages/react/src/combobox/popup/ComboboxPopup.test.tsx
 // Dropped:
-// - `describeConformance` and `popupFocusConformanceTests` (shared React conformance suites, not
-//   ported).
+// - `popupFocusConformanceTests` (shared React conformance suite, not ported).
 // - `skipIf(isJSDOM)` browser-only cases that need a running CSS exit animation: 'stays "dismiss"
 //   on the popup while the exit animation runs' and the whole `controlled \`open\` prop` describe.
 // Adapted: `className` becomes `class`, React state becomes signals and `useRef` a `{ current }`
@@ -11,8 +10,22 @@ import { fireEvent, render, screen, waitFor } from '../../../test/utils';
 import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
 import { act, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Combobox.Popup />', () => {
+  describeConformance((props) => <Combobox.Popup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Combobox.Root open>
+          <Combobox.Portal>
+            <Combobox.Positioner>{node()}</Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

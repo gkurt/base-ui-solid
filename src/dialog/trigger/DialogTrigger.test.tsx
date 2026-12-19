@@ -1,13 +1,26 @@
 // Port of packages/react/src/dialog/trigger/DialogTrigger.test.tsx
-// Dropped: `describeConformance` (React conformance suite). The custom element case uses the
-// `render` function form instead of a React element.
+// The custom element case uses the `render` function form instead of a React element.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { flush, render, screen } from 'test-utils';
 import { Errored } from 'solid-js';
 import { Dialog } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Dialog.Trigger />', () => {
+  describeConformance((props) => <Dialog.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render: (node) => {
+      return render(() => (
+        <Dialog.Root open modal={false}>
+          {node()}
+        </Dialog.Root>
+      ));
+    },
+  }));
+
   const user = userEvent.setup();
 
   it('throws a descriptive error without a root or handle', () => {

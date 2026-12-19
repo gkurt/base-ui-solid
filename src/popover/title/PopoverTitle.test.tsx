@@ -1,9 +1,8 @@
 // Port of packages/react/src/popover/title/PopoverTitle.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes signals. `describeConformance` is
-// ported as the 'conformance' block (element, ref, class, style, render function).
+// Solid: rewritten against `test-utils`; `setProps` becomes signals. The 'conformance' block
+// (element, ref, class, style, render function) stays alongside `describeConformance`.
 // Dropped:
-// - the React element `render` prop cases of `describeConformance`;
 // - 'does not reference a missing id when the render element removes it' and 'does not let an older
 //   title without an id clear the newer title': both remove the id through a React element `render`
 //   prop (`render={<h2 id={undefined} />}`), whose props Solid has no counterpart for (PORTING.md:
@@ -15,6 +14,7 @@ import { Show } from 'solid-js';
 import { flush, render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Popover } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 function renderInPopup(node: () => any) {
   return render(() => (
@@ -30,6 +30,22 @@ function renderInPopup(node: () => any) {
 }
 
 describe('<Popover.Title />', () => {
+  describeConformance((props) => <Popover.Title {...props} />, () => ({
+    refInstanceof: window.HTMLHeadingElement,
+    render(node) {
+      return render(() => (
+        <Popover.Root open>
+          <Popover.Trigger>Trigger</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup>{node()}</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     it('renders an h2 and forwards the ref', () => {
       const ref = vi.fn();
