@@ -8,22 +8,17 @@
 // React `key` remounts become keyed `<Show>`, `useIsoLayoutEffect(fn, [])` becomes `onSettled`, and
 // payload render functions read `arg.payload` where it renders. `StaleRefButton` reads its `ref`
 // once at setup (Solid components run once, so every component "retains" the first ref).
-// The `describe.skipIf(isJSDOM)` cases that only need events (no layout, no CSS animations) are
-// ported, driven with `fireEvent` / `user-event`. A payload rendered as the Popup's only child is
+// `user` is a `userEvent.setup()` instance. A payload rendered as the Popup's only child is
 // wrapped in a `<span>` (a lone text child of a part is read once, see PORTING.md).
 // Dropped:
-// - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
 // - `{ strict: false }` render option: React StrictMode.
 // - `does not re-render inactive triggers` keeps its cases, but in Solid a render function runs
 //   once, so the counter only shows that the bystander trigger was not re-created.
-// - 'multiple detached triggers': the six `trigger-change` instant cases (real CSS transitions,
-//   `getAnimations()`) and 'keeps positioning correct when conditional triggers unmount and the
-//   tree remounts' (real layout) are browser-only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createSignal, For, omit, onSettled, Show, untrack } from 'solid-js';
+import { createEffect, createSignal, For, omit, onSettled, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, resetBrowserPointer, screen, waitFor } from 'test-utils';
 import { Popover } from '..';
 import { PATIENT_CLICK_THRESHOLD } from '../../internals/constants';
 import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
@@ -50,7 +45,33 @@ const clock = {
   },
 };
 
+/**
+ * Solid: upstream pushes `state.instant` from the Popup's `render` function on every render that
+ * matches; a Solid `render` function runs once with a live state, so an effect records each
+ * change while `when()` holds instead.
+ */
+function recordInstants(
+  state: { instant?: string | undefined },
+  when: () => boolean,
+  list: (string | undefined)[],
+) {
+  createEffect(
+    () => {
+      // Read both before the condition, so a change of either re-runs it.
+      const instant = state.instant;
+      return when() ? { instant } : null;
+    },
+    (value) => {
+      if (value) {
+        list.push(value.instant);
+      }
+    },
+  );
+}
+
 describe('<Popover.Root />', () => {
+  beforeEach(resetBrowserPointer);
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
@@ -252,6 +273,20 @@ describe('<Popover.Root />', () => {
     // Migrating from the fallback store to the root's store must not churn the merged ref, which
     // would hand the consumer a spurious `null` and back.
     expect(refCalls).toEqual([screen.getByRole('button', { name: 'Trigger' })]);
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: Popover.createHandle,
+    Root: Popover.Root,
+    Trigger: Popover.Trigger,
+    Portal: Popover.Portal,
+    Positioner: Popover.Positioner,
+    Popup: Popover.Popup,
+    Viewport: Popover.Viewport,
+    Close: Popover.Close,
+    openInteractions: ['click'],
+    ariaExpanded: true,
+    throwOnMissingTrigger: true,
   });
 
   describe('does not re-render inactive triggers', () => {
@@ -561,7 +596,7 @@ describe('<Popover.Root />', () => {
     });
   });
 
-  describe('multiple triggers within Root', () => {
+  describe.skipIf(isJSDOM)('multiple triggers within Root', () => {
     it('returns focus to the active trigger when opening programmatically from body focus', async () => {
       const user = userEvent.setup();
 
@@ -700,7 +735,505 @@ describe('<Popover.Root />', () => {
     });
   });
 
-  describe('multiple detached triggers', () => {
+  describe.skipIf(isJSDOM)('multiple detached triggers', () => {
+    type NumberPayload = { payload: number | undefined };
+
+    /**
+     * Renders two detached hover triggers with a real position transition on the
+     * positioner and a real exit transition on the popup, then hands the popover
+     * off from trigger 1 to trigger 2 so `instantType` is `trigger-change`.
+     *
+     * `instantsWhileEnding` records the `instant` state of every closing render,
+     * which is the only way to observe a stale value that a later render clears
+     * before the DOM can be asserted on.
+     */
+    async function renderHoverDetachedTriggers({
+      popupChildren,
+      settleTriggerChange = true,
+      switchDuration = 120,
+      exitDuration = 250,
+    }: {
+      popupChildren?: () => JSX.Element;
+      /**
+       * Set to `false` to return while the positioner is still animating to the
+       * new trigger, so the delayed `trigger-change` restoration is still pending.
+       */
+      settleTriggerChange?: boolean;
+      /** How long the positioner takes to move to the new trigger. */
+      switchDuration?: number;
+      /** How long the popup takes to fade out. */
+      exitDuration?: number;
+    } = {}) {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const testPopover = Popover.createHandle<number>();
+      const instantsWhileEnding: (string | undefined)[] = [];
+
+      const user = userEvent.setup();
+      const utils = render(() => (
+        <div style={{ position: 'relative', width: '400px', height: '200px' }}>
+          <style>
+            {`
+              .positioner {
+                transition:
+                  top ${switchDuration}ms linear,
+                  left ${switchDuration}ms linear,
+                  transform ${switchDuration}ms linear;
+              }
+
+              .popup {
+                opacity: 1;
+                transition: opacity ${exitDuration}ms linear;
+              }
+
+              .popup[data-ending-style] {
+                opacity: 0;
+              }
+
+              .positioner[data-instant],
+              .popup[data-instant] {
+                transition: none;
+              }
+            `}
+          </style>
+
+          <Popover.Trigger
+            handle={testPopover}
+            payload={1}
+            openOnHover
+            delay={0}
+            style={{ position: 'absolute', top: '20px', left: '20px' }}
+          >
+            Trigger 1
+          </Popover.Trigger>
+          <Popover.Trigger
+            handle={testPopover}
+            payload={2}
+            openOnHover
+            delay={0}
+            style={{ position: 'absolute', top: '20px', left: '220px' }}
+          >
+            Trigger 2
+          </Popover.Trigger>
+
+          <Popover.Root handle={testPopover}>
+            {(arg: NumberPayload) => (
+              <Popover.Portal>
+                <Popover.Positioner data-testid="positioner" class="positioner">
+                  <Popover.Popup
+                    data-testid="popup"
+                    class="popup"
+                    render={(props, state) => {
+                      recordInstants(state, () => state.transitionStatus === 'ending', instantsWhileEnding);
+                      return <div {...props} />;
+                    }}
+                  >
+                    <span data-testid="content">{arg.payload}</span>
+                    {popupChildren?.()}
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            )}
+          </Popover.Root>
+        </div>
+      ));
+
+      const trigger1 = screen.getByRole('button', { name: 'Trigger 1' });
+      const trigger2 = screen.getByRole('button', { name: 'Trigger 2' });
+
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('1');
+      });
+
+      await user.hover(trigger2);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('2');
+      });
+
+      if (settleTriggerChange) {
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-instant', 'trigger-change');
+        });
+      }
+
+      // The handoff itself legitimately renders `trigger-change` while closing
+      // the previous trigger's popup. Only the close that follows matters.
+      instantsWhileEnding.length = 0;
+
+      return {
+        ...utils,
+        user,
+        trigger1,
+        trigger2,
+        instantsWhileEnding,
+        popup: screen.getByTestId('popup'),
+      };
+    }
+
+    it('does not apply the trigger-change instant to a hover close after switching triggers', async () => {
+      const { user, trigger2, popup, instantsWhileEnding } = await renderHoverDetachedTriggers();
+
+      await user.unhover(trigger2);
+      await waitFor(() => {
+        expect(popup).toHaveAttribute('data-ending-style');
+      });
+
+      expect(instantsWhileEnding).not.toContain('trigger-change');
+    });
+
+    it('does not apply the trigger-change instant to a non-hover close after switching triggers', async () => {
+      const { popup, instantsWhileEnding } = await renderHoverDetachedTriggers({
+        popupChildren: () => <Popover.Close>Close</Popover.Close>,
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => {
+        expect(popup).toHaveAttribute('data-ending-style');
+      });
+
+      expect(instantsWhileEnding).not.toContain('trigger-change');
+    });
+
+    it('does not apply the trigger-change instant after switching back to the original trigger', async () => {
+      const { user, trigger1, instantsWhileEnding } = await renderHoverDetachedTriggers();
+
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('1');
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-instant', 'trigger-change');
+      });
+      instantsWhileEnding.length = 0;
+
+      await user.unhover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+      });
+
+      expect(instantsWhileEnding).not.toContain('trigger-change');
+    });
+
+    it('does not restore the trigger-change instant after a reopen on the same trigger', async () => {
+      // Leaving and returning mid-exit keeps the positioner mounted and the
+      // trigger unchanged, so nothing re-runs the effect to cancel the pending
+      // switch callback. A slow switch keeps it pending across the reopen.
+      const { user, trigger2 } = await renderHoverDetachedTriggers({
+        settleTriggerChange: false,
+        switchDuration: 500,
+        exitDuration: 400,
+      });
+
+      await user.unhover(trigger2);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+      });
+
+      await user.hover(trigger2);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).not.toHaveAttribute('data-ending-style');
+      });
+
+      const reopenedPopup = screen.getByTestId('popup');
+      await new Promise((resolve) => {
+        setTimeout(resolve, 650);
+      });
+      flush();
+
+      expect(reopenedPopup).not.toHaveAttribute('data-instant');
+    });
+
+    it('does not apply the trigger-change instant to a prop-driven close after a switch', async () => {
+      // A controlled consumer can switch triggers and close entirely through
+      // props, so neither transition passes through `setOpen`.
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const endingInstants: (string | undefined)[] = [];
+      const controls: { setOpen?: (v: boolean) => void; setTriggerId?: (v: string) => void } = {};
+
+      function Test() {
+        const [open, setOpen] = createSignal(false);
+        const [triggerId, setTriggerId] = createSignal<string | null>(null);
+        controls.setOpen = setOpen;
+        controls.setTriggerId = setTriggerId;
+
+        return (
+          <div style={{ position: 'relative', width: '400px', height: '240px' }}>
+            <style>
+              {`
+                .positioner {
+                  transition:
+                    top 300ms linear,
+                    left 300ms linear,
+                    transform 300ms linear;
+                }
+
+                .popup {
+                  opacity: 1;
+                  transition: opacity 400ms linear;
+                }
+
+                .popup[data-ending-style] {
+                  opacity: 0;
+                }
+
+                .positioner[data-instant],
+                .popup[data-instant] {
+                  transition: none;
+                }
+              `}
+            </style>
+
+            <Popover.Root
+              open={open()}
+              triggerId={triggerId()}
+              onOpenChange={(nextOpen, details) => {
+                if (nextOpen) {
+                  setTriggerId(details.trigger?.id ?? null);
+                }
+                setOpen(nextOpen);
+              }}
+            >
+              <Popover.Trigger id="t1" style={{ position: 'absolute', top: '80px', left: '20px' }}>
+                Trigger 1
+              </Popover.Trigger>
+              <Popover.Trigger id="t2" style={{ position: 'absolute', top: '80px', left: '220px' }}>
+                Trigger 2
+              </Popover.Trigger>
+
+              <Popover.Portal>
+                <Popover.Positioner data-testid="positioner" class="positioner">
+                  <Popover.Popup
+                    data-testid="popup"
+                    class="popup"
+                    render={(props, state) => {
+                      recordInstants(state, () => state.transitionStatus === 'ending', endingInstants);
+                      return <div {...props} />;
+                    }}
+                  >
+                    Content
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          </div>
+        );
+      }
+
+      const user = userEvent.setup();
+      render(() => <Test />);
+
+      await user.click(screen.getByRole('button', { name: 'Trigger 1' }));
+      await waitFor(() => {
+        expect(screen.queryByTestId('popup')).not.toBe(null);
+      });
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+      flush();
+
+      controls.setTriggerId!('t2');
+      flush();
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-instant', 'trigger-change');
+      });
+
+      endingInstants.length = 0;
+      controls.setOpen!(false);
+      flush();
+      await waitFor(
+        () => {
+          expect(endingInstants.length).toBeGreaterThan(0);
+        },
+        { timeout: 2000 },
+      );
+
+      expect(endingInstants).not.toContain('trigger-change');
+
+      // Reopening on the same trigger, again purely through props, must not
+      // inherit the `trigger-change` the earlier switch had stored.
+      await waitFor(() => {
+        expect(screen.queryByTestId('popup')).toBe(null);
+      });
+
+      controls.setOpen!(true);
+      flush();
+      await waitFor(() => {
+        expect(screen.queryByTestId('popup')).not.toBe(null);
+      });
+
+      expect(screen.getByTestId('popup')).not.toHaveAttribute('data-instant');
+    });
+
+    it('does not restore the trigger-change instant when a controlled close commits late', async () => {
+      // A controlled consumer can accept the close but commit `open={false}`
+      // later. That commit goes straight through the prop without passing back
+      // through `setOpen`, so a `trigger-change` restored in the meantime would
+      // never be cleared and would collapse the exit transition.
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const instantsWhileEnding: (string | undefined)[] = [];
+      // Renders between the close request and its late commit. The restoration
+      // has to land in this window, or the test isn't exercising the race.
+      const instantsWhileClosePending: (string | undefined)[] = [];
+      const openedTriggerIds: (string | undefined)[] = [];
+      let closeRequested = false;
+      const switchDuration = 200;
+      const commitDelay = 400;
+
+      function Test() {
+        const [open, setOpen] = createSignal(false);
+        const [activeTrigger, setActiveTrigger] = createSignal<string | null>(null);
+
+        return (
+          <div style={{ position: 'relative', width: '400px', height: '200px' }}>
+            <style>
+              {`
+                .positioner {
+                  transition:
+                    top ${switchDuration}ms linear,
+                    left ${switchDuration}ms linear,
+                    transform ${switchDuration}ms linear;
+                }
+
+                .popup {
+                  opacity: 1;
+                  transition: opacity 250ms linear;
+                }
+
+                .popup[data-ending-style] {
+                  opacity: 0;
+                }
+
+                .positioner[data-instant],
+                .popup[data-instant] {
+                  transition: none;
+                }
+              `}
+            </style>
+
+            <Popover.Root
+              open={open()}
+              triggerId={activeTrigger()}
+              onOpenChange={(nextOpen, details) => {
+                if (nextOpen) {
+                  openedTriggerIds.push(details.trigger?.id);
+                  setActiveTrigger(details.trigger?.id ?? null);
+                  setOpen(true);
+                  return;
+                }
+
+                closeRequested = true;
+                setTimeout(() => setOpen(false), commitDelay);
+              }}
+            >
+              <Popover.Trigger
+                payload={1}
+                id="trigger-1"
+                openOnHover
+                delay={0}
+                style={{ position: 'absolute', top: '20px', left: '20px' }}
+              >
+                Trigger 1
+              </Popover.Trigger>
+              <Popover.Trigger
+                payload={2}
+                id="trigger-2"
+                openOnHover
+                delay={0}
+                style={{ position: 'absolute', top: '20px', left: '220px' }}
+              >
+                Trigger 2
+              </Popover.Trigger>
+
+              <Popover.Portal>
+                <Popover.Positioner data-testid="positioner" class="positioner">
+                  <Popover.Popup
+                    data-testid="popup"
+                    class="popup"
+                    render={(props, state) => {
+                      recordInstants(
+                        state,
+                        () => state.transitionStatus === 'ending',
+                        instantsWhileEnding,
+                      );
+                      recordInstants(
+                        state,
+                        () => state.transitionStatus !== 'ending' && closeRequested,
+                        instantsWhileClosePending,
+                      );
+                      return <div {...props} />;
+                    }}
+                  >
+                    Content
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          </div>
+        );
+      }
+
+      const user = userEvent.setup();
+      render(() => <Test />);
+
+      const trigger1 = screen.getByRole('button', { name: 'Trigger 1' });
+      const trigger2 = screen.getByRole('button', { name: 'Trigger 2' });
+
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.queryByTestId('popup')).not.toBe(null);
+      });
+
+      // Let the first open settle so moving to trigger 2 is a real switch.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+      flush();
+
+      await user.hover(trigger2);
+      // Request the close while the switch is still animating.
+      await user.unhover(trigger2);
+
+      await waitFor(
+        () => {
+          expect(instantsWhileEnding.length).toBeGreaterThan(0);
+        },
+        { timeout: 2000 },
+      );
+
+      expect(openedTriggerIds).toEqual(['trigger-1', 'trigger-2']);
+      expect(instantsWhileClosePending).toContain('trigger-change');
+      expect(instantsWhileEnding).not.toContain('trigger-change');
+    });
+
+    it('does not restore the trigger-change instant after a hover close has started', async () => {
+      const { user, trigger2, popup } = await renderHoverDetachedTriggers({
+        settleTriggerChange: false,
+      });
+
+      const positioner = screen.getByTestId('positioner');
+      await waitFor(() => {
+        expect(positioner.getAnimations().length).toBeGreaterThan(0);
+      });
+      const switchAnimations = positioner.getAnimations();
+
+      await user.unhover(trigger2);
+      await waitFor(() => {
+        expect(popup).toHaveAttribute('data-ending-style');
+      });
+
+      await Promise.all(switchAnimations.map((animation) => animation.finished));
+      flush();
+
+      // Still mid-exit: the stale callback must not have marked it instant and
+      // collapsed the transition.
+      expect(screen.getByTestId('popup')).toBe(popup);
+      expect(popup).toHaveAttribute('data-ending-style');
+      expect(popup).not.toHaveAttribute('data-instant');
+    });
+
     it('renders focus guards around the active detached trigger and reports it on close', async () => {
       const user = userEvent.setup();
       const testPopover = Popover.createHandle();
@@ -749,19 +1282,82 @@ describe('<Popover.Root />', () => {
       expect(onOpenChange.mock.calls[1][0]).toBe(false);
       expect(onOpenChange.mock.calls[1][1].trigger).toBe(trigger2);
     });
-  });
 
-  detachedTriggersConformanceTests({
-    createHandle: Popover.createHandle,
-    Root: Popover.Root,
-    Trigger: Popover.Trigger,
-    Portal: Popover.Portal,
-    Positioner: Popover.Positioner,
-    Popup: Popover.Popup,
-    Viewport: Popover.Viewport,
-    Close: Popover.Close,
-    openInteractions: ['click'],
-    ariaExpanded: true,
-    throwOnMissingTrigger: true,
+    it('keeps positioning correct when conditional triggers unmount and the tree remounts', async () => {
+      const testPopover = Popover.createHandle();
+
+      function Test() {
+        const [key, setKey] = createSignal(1);
+        const [showErrorDemo, setShowErrorDemo] = createSignal(true);
+
+        return (
+          <Show when={key()} keyed>
+            {(_key) => (
+              <>
+                <button
+                  onClick={() => {
+                    setShowErrorDemo((prev) => !prev);
+                    setKey((prev) => prev + 1);
+                  }}
+                >
+                  Toggle
+                </button>
+                <div
+                  style={{
+                    display: 'flex',
+                    'flex-direction': 'column',
+                    'align-items': 'flex-start',
+                    gap: '48px',
+                    margin: '50px',
+                  }}
+                >
+                  <Popover.Trigger handle={testPopover} id="trigger-0">
+                    Trigger 0
+                  </Popover.Trigger>
+                  <Show when={showErrorDemo()}>
+                    <Popover.Trigger handle={testPopover} id="trigger-1">
+                      Trigger 1
+                    </Popover.Trigger>
+                  </Show>
+                </div>
+
+                <Popover.Root handle={testPopover} triggerId="trigger-0" open>
+                  <Popover.Portal>
+                    <Popover.Positioner data-testid="positioner" sideOffset={4} align="start">
+                      <Popover.Popup>Content</Popover.Popup>
+                    </Popover.Positioner>
+                  </Popover.Portal>
+                </Popover.Root>
+              </>
+            )}
+          </Show>
+        );
+      }
+
+      const user = userEvent.setup();
+      render(() => <Test />);
+
+      const trigger0 = screen.getByRole('button', { name: 'Trigger 0' });
+      await waitFor(() => {
+        expect(
+          Math.abs(
+            screen.getByTestId('positioner').getBoundingClientRect().left -
+              trigger0.getBoundingClientRect().left,
+          ),
+        ).toBeLessThanOrEqual(1);
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Toggle' }));
+      flush();
+      const trigger0After = screen.getByRole('button', { name: 'Trigger 0' });
+      await waitFor(() => {
+        expect(
+          Math.abs(
+            screen.getByTestId('positioner').getBoundingClientRect().left -
+              trigger0After.getBoundingClientRect().left,
+          ),
+        ).toBeLessThanOrEqual(1);
+      });
+    });
   });
 });
