@@ -76,7 +76,8 @@ export function MenuFilterSubmenuRoot(props: MenuFilterSubmenuRootProps): JSX.El
   }
 
   function handleOpenChange(nextOpen: boolean, details: MenuSubmenuRoot.ChangeEventDetails) {
-    props.onOpenChange?.(nextOpen, details);
+    // Solid: read untracked, as the open state can change from an effect.
+    untrack(() => props.onOpenChange)?.(nextOpen, details);
     if (details.isCanceled) {
       return;
     }

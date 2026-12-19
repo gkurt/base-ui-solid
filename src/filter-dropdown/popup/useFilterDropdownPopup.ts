@@ -17,7 +17,7 @@ import { warn } from '../../base-utils/warn';
 import { activeElement, closest, contains, getTarget } from '../../base-utils/shadowDom';
 import { isTypeableElement } from '../../utils/popups/element';
 import { useFilterDropdownRootContext } from '../root/FilterDropdownRootContext';
-import { refocusOwner } from '../utils/refocusOwner';
+import { isRefocusingOwner, refocusOwner } from '../utils/refocusOwner';
 import type { HTMLProps, Orientation } from '../../internals/types';
 import { isCrossOrientationCloseKey } from '../../utils/popups/interactions/useListNavigation';
 import { useDirection } from '../../internals/direction-context/DirectionContext';
@@ -39,7 +39,29 @@ export function useFilterDropdownPopup(
   // Focus that entered a nested popup by keyboard or click stays there while the
   // pointer crosses the parent popup. Returning to a submenu trigger restores focus to the
   // parent input. Focus that merely followed the pointer in follows it back out.
-  // Solid: computed when needed by `isInNestedPopup` (see the file header).
+  // Solid: computed when needed by `isInNestedPopup` (see the file header). The element that last
+  // received focus through `refocusOwner` outside this popup is recorded, since that focus only
+  // followed the pointer (upstream: it isn't recorded as nested focus).
+  const pointerFocusRef = { current: null as Element | null };
+  createEffect(
+    () => context.open,
+    (open) => {
+      if (!open) {
+        return undefined;
+      }
+      const doc = ownerDocument(focusOwnerRef.current);
+      function handleDocumentFocusIn(event: FocusEvent) {
+        const target = getTarget(event);
+        if (target !== focusOwnerRef.current) {
+          pointerFocusRef.current = isRefocusingOwner() ? (target as Element | null) : null;
+        }
+      }
+      doc.addEventListener('focusin', handleDocumentFocusIn);
+      return () => {
+        doc.removeEventListener('focusin', handleDocumentFocusIn);
+      };
+    },
+  );
   // A tap fires compatibility mouse events, which must not focus the input and raise the
   // on-screen keyboard.
   const pointerTypeRef = { current: 'mouse' };
@@ -70,7 +92,8 @@ export function useFilterDropdownPopup(
   // the `aria-controls` of the triggers that opened them, as `MenuFilterList` finds a nested
   // popup's trigger upstream.
   function isInNestedPopup(popup: Element, element: Element | null) {
-    if (element == null || contains(popup, element)) {
+    // Focus that merely followed the pointer into a nested popup follows it back out.
+    if (element == null || contains(popup, element) || element === pointerFocusRef.current) {
       return false;
     }
     const visited = new Set<Element>();

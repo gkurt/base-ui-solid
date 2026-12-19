@@ -7,7 +7,8 @@
 //   itself (they don't need to bubble).
 // - React restores a controlled input after its change event; Solid doesn't. After each change
 //   the input is written back to the rendered value once the flush settles, which leaves an
-//   accepted edit (and its caret) alone.
+//   accepted edit (and its caret) alone. The value itself is written by an effect rather than the
+//   props (see below).
 // - Solid never calls refs with `null`, so the input clears the host's focus owner ref when it
 //   unmounts.
 // - The WebKit layout effect is a two-phase `createEffect` over `activeItemId`.
@@ -131,6 +132,15 @@ export function FilterDropdownInput(componentProps: FilterDropdownInputHostProps
     inputElement = null;
   });
 
+  // Solid: the value is written by its own effect, only when it differs. A spread re-applies a
+  // bound `value` whenever any of its props changes, which would move the caret to the end
+  // (upstream: React leaves an unchanged controlled value alone).
+  createEffect(renderedValue, (nextValue) => {
+    if (inputElement !== null && inputElement.value !== nextValue) {
+      inputElement.value = nextValue;
+    }
+  });
+
   return useRenderElement('input', componentProps, {
     state,
     ref: [
@@ -164,9 +174,6 @@ export function FilterDropdownInput(componentProps: FilterDropdownInputHostProps
         'aria-autocomplete': undefined,
         get 'aria-controls'() {
           return context.listId;
-        },
-        get value() {
-          return renderedValue();
         },
         onCompositionStart(event: CompositionEvent & { currentTarget: HTMLInputElement }) {
           // Some Android keyboards treat all typing as one composition.

@@ -1,5 +1,6 @@
 // Port of packages/react/src/menu/filter-root/useVirtualFocusParentHandoff.ts
-// Solid: `open` is an accessor; the layout effect is a two-phase `createEffect` over it.
+// Solid: `open` is an accessor; the layout effect is a two-phase `createEffect` over it and the
+// active trigger.
 import { createEffect, type Accessor } from 'solid-js';
 import { ownerDocument } from '../../base-utils/owner';
 import { activeElement, contains } from '../../base-utils/shadowDom';
@@ -41,16 +42,28 @@ export function useVirtualFocusParentHandoff(
     }
   };
 
-  createEffect(open, (isOpen) => {
-    if (!isOpen) {
+  // Solid: the store can clear `activeTriggerElement` in the same flush that closes the popup, so
+  // the trigger is remembered while open.
+  let lastTrigger: Element | null = null;
+  createEffect(
+    () => [open(), store.select('activeTriggerElement')] as const,
+    ([isOpen, activeTrigger]) => {
+      if (isOpen) {
+        lastTrigger = activeTrigger;
+        return;
+      }
+      if (lastTrigger === null && activeTrigger === null) {
+        return;
+      }
       // A parent closing in the same commit, such as on an item press, syncs its controlled
       // `open` in its own layout effect, which runs after this one. An unmount can clear the
       // trigger by then, so read it now.
-      const trigger = store.state.activeTriggerElement;
+      const trigger = activeTrigger ?? lastTrigger;
+      lastTrigger = null;
       const reason = store.select('lastOpenChangeReason');
       queueMicrotask(() => returnToParent(trigger, reason));
-    }
-  });
+    },
+  );
 
   // Real focus entering this submenu is when a plain parent's trigger would blur: the parent has
   // no active item until a keyboard close hands the cursor back to the trigger.
