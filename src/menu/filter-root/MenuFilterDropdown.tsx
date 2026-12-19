@@ -59,7 +59,8 @@ export function MenuFilterDropdown(props: MenuFilterDropdownProps) {
     nextValue: string,
     eventDetails: MenuFilterProvider.ChangeEventDetails,
   ) => {
-    props.onValueChange?.(nextValue, eventDetails);
+    // Solid: read untracked, as the close reset calls it from an effect.
+    untrack(() => props.onValueChange)?.(nextValue, eventDetails);
     if (!eventDetails.isCanceled) {
       setValue(nextValue);
     }

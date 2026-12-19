@@ -5,8 +5,8 @@
 // (`it.skipIf(isJSDOM)`: layout, animations, CSS visibility, real pointer paths), the shared
 // conformance suites (their behaviours are covered below), the React-only cases (layout effects
 // closing on mount, StrictMode, render counts, React 17 legacy mode), and the cases that need parts
-// not ported yet (`Menu.List`, the filter parts, `Dialog`/`AlertDialog`
-// nesting).
+// not ported yet (`Dialog`/`AlertDialog` nesting). The filtering cases are ported with the filter
+// parts (`menu/filter-root`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';

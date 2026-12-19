@@ -74,7 +74,8 @@ export function SelectFilterDropdown(props: SelectFilterDropdownProps) {
     nextValue: string,
     eventDetails: SelectFilterProvider.ChangeEventDetails,
   ) => {
-    props.onValueChange?.(nextValue, eventDetails);
+    // Solid: read untracked, as the close reset calls it from an effect.
+    untrack(() => props.onValueChange)?.(nextValue, eventDetails);
     if (eventDetails.isCanceled) {
       return;
     }

@@ -2,7 +2,6 @@
 // Dropped:
 // - `describeConformance` and `positionerConformanceTests` (React conformance suites). The ref is
 //   checked directly instead.
-// - "enables lazy flipping for a filter menu": the filter parts are not ported.
 // - `prop: anchor`, `prop: keepMounted` and `Menubar parent` are browser-only upstream
 //   (`skipIf(isJSDOM)`).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -184,6 +183,27 @@ describe('<Menu.Positioner />', () => {
     ));
 
     expect(useAnchorPositioningSpy.mock.lastCall?.[0].lazyFlip).toBe(false);
+  });
+
+  it('enables lazy flipping for a filter menu', () => {
+    render(() => (
+      <Menu.FilterProvider>
+        <Menu.Root open>
+          <Menu.Trigger>Actions</Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.Input aria-label="Filter" />
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      </Menu.FilterProvider>
+    ));
+
+    // `'placement'` and not `true`: the filter menu locks the alignment as well as the side, so a
+    // popup that flipped once does not jitter back while typing resizes it.
+    expect(useAnchorPositioningSpy.mock.lastCall?.[0].lazyFlip).toBe('placement');
   });
 
   it('closes an open submenu with a sibling reason when its controlled parent closes', async () => {

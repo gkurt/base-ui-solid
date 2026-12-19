@@ -132,7 +132,8 @@ export function FilterDropdownRoot(props: FilterDropdownRoot.Props): JSX.Element
     nextValue: string,
     eventDetails: FilterDropdownRoot.ChangeEventDetails,
   ) => {
-    props.onValueChange?.(nextValue, eventDetails);
+    // Solid: read untracked, as the close reset calls it from an effect.
+    untrack(() => props.onValueChange)?.(nextValue, eventDetails);
     // Indexes are positional, so a kept highlight would land on whatever fills its slot.
     // With `autoHighlight`, the filtering effect below places the highlight instead.
     if (!eventDetails.isCanceled && !untrack(autoHighlight)) {
