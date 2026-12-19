@@ -1,8 +1,6 @@
 // Port of packages/react/src/combobox/trigger/ComboboxTrigger.test.tsx
 // Dropped:
 // - `describeConformance`: conformance suites are not ported.
-// - 'validates the $name value when blurred' (no selection): uses `Autocomplete`, which is not
-//   ported yet; the single selection row is kept.
 // Adapted: `setProps` becomes a props signal, React state becomes signals, conditional JSX becomes
 // `<Show>`, `key`ed `.map` lists become `<For>`, `useIsoLayoutEffect` becomes `onSettled`,
 // `render={<div />}` becomes `render="div"`, and `act(fn)` becomes the `act` helper. The
@@ -14,6 +12,7 @@ import { fireEvent, render, screen, waitFor } from '../../../test/utils';
 import { pressWithScreenReader } from '../../../test/pointer';
 import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
+import { Autocomplete } from '../../autocomplete';
 import { Field } from '../../field';
 import { REASONS } from '../../internals/reasons';
 import { act, flushMicrotasks, setupUser } from '../testUtils';
@@ -147,6 +146,15 @@ describe('<Combobox.Trigger />', () => {
         </Combobox.Root>
       ),
       expectedValue: 'apple',
+    },
+    {
+      name: 'no selection',
+      control: () => (
+        <Autocomplete.Root defaultValue="query">
+          <Autocomplete.Trigger data-testid="trigger" />
+        </Autocomplete.Root>
+      ),
+      expectedValue: 'query',
     },
   ])('validates the $name value when blurred', async ({ control, expectedValue }) => {
     const validate = vi.fn();

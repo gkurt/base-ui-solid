@@ -4,10 +4,6 @@
 // ComboboxRoot.part2/part3.test.tsx.
 // Dropped:
 // - hiddenInputTypeTests / hiddenInputSizeTests (shared upstream conformance helpers, not ported).
-// - `coverage edge cases`: 'restores the first highlight after an always-highlighted query becomes
-//   empty', 'does not request form submission when no form owns the autocomplete', 'does not
-//   request form submission when requestSubmit is unavailable', 'validates the autocomplete input
-//   when focus leaves its popup': they render `Autocomplete`, which is not ported yet.
 // Adapted: React state becomes signals read through getters, `act(fn)` becomes `fn(); flush()` (or
 // `await act(...)`), `key`ed `.map` lists become `<For>`, `setProps` becomes signals, `htmlFor`
 // becomes `for`, `React.useId()` a fixed id, and the fake-timer renderer becomes
@@ -20,6 +16,7 @@ import { For, Show, createEffect, onCleanup, onSettled } from 'solid-js';
 import { cleanup, fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
+import { Autocomplete } from '../../autocomplete';
 import { Dialog } from '../../dialog';
 import { Field } from '../../field';
 import { Form } from '../../form';
@@ -2935,6 +2932,28 @@ describe('<Combobox.Root />', () => {
       expect(screen.getByTestId('selected-index')).toHaveTextContent('0');
     });
 
+    it('restores the first highlight after an always-highlighted query becomes empty', async () => {
+      const user = setupUser();
+      render(() => (
+        <Autocomplete.Root defaultOpen autoHighlight="always" items={['apple']}>
+          <Autocomplete.Input />
+          <Autocomplete.List>
+            {(item: string) => <Autocomplete.Item value={item}>{item}</Autocomplete.Item>}
+          </Autocomplete.List>
+        </Autocomplete.Root>
+      ));
+
+      const input = screen.getByRole('combobox');
+      await user.type(input, 'z');
+      expect(screen.queryByRole('option')).toBe(null);
+
+      await user.clear(input);
+
+      await waitFor(() => {
+        expect(screen.getByRole('option', { name: 'apple' })).toHaveAttribute('data-highlighted');
+      });
+    });
+
     it('omits groups with no matching items', async () => {
       const items = [
         { value: 'fruit', items: ['apple'] },
@@ -3097,6 +3116,74 @@ describe('<Combobox.Root />', () => {
       expect(onValueChange).not.toHaveBeenCalled();
     });
 
+    it('does not request form submission when no form owns the autocomplete', () => {
+      render(() => (
+        <Autocomplete.Root defaultOpen submitOnItemClick>
+          <Autocomplete.Input />
+          <Autocomplete.Portal>
+            <Autocomplete.Positioner>
+              <Autocomplete.Popup>
+                <Autocomplete.List>
+                  <Autocomplete.Item value="apple">apple</Autocomplete.Item>
+                </Autocomplete.List>
+              </Autocomplete.Popup>
+            </Autocomplete.Positioner>
+          </Autocomplete.Portal>
+        </Autocomplete.Root>
+      ));
+
+      fireEvent.click(screen.getByRole('option', { name: 'apple' }));
+      expect(screen.getByRole('combobox')).toHaveValue('apple');
+    });
+
+    it('does not request form submission when requestSubmit is unavailable', () => {
+      render(() => (
+        <form aria-label="search">
+          <Autocomplete.Root defaultOpen submitOnItemClick>
+            <Autocomplete.Input />
+            <Autocomplete.Portal>
+              <Autocomplete.Positioner>
+                <Autocomplete.Popup>
+                  <Autocomplete.List>
+                    <Autocomplete.Item value="apple">apple</Autocomplete.Item>
+                  </Autocomplete.List>
+                </Autocomplete.Popup>
+              </Autocomplete.Positioner>
+            </Autocomplete.Portal>
+          </Autocomplete.Root>
+        </form>
+      ));
+      const form = screen.getByRole('form', { name: 'search' });
+      Object.defineProperty(form, 'requestSubmit', { configurable: true, value: undefined });
+
+      fireEvent.click(screen.getByRole('option', { name: 'apple' }));
+      expect(screen.getByRole('combobox')).toHaveValue('apple');
+    });
+
+    it('validates the autocomplete input when focus leaves its popup', async () => {
+      const validate = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Field.Root validationMode="onBlur" validate={validate}>
+          <Autocomplete.Root defaultOpen defaultValue="query">
+            <Autocomplete.Trigger>Open</Autocomplete.Trigger>
+            <Autocomplete.Portal>
+              <Autocomplete.Positioner>
+                <Autocomplete.Popup>
+                  <Autocomplete.Input />
+                </Autocomplete.Popup>
+              </Autocomplete.Positioner>
+            </Autocomplete.Portal>
+          </Autocomplete.Root>
+        </Field.Root>
+      ));
+
+      await user.click(document.body);
+
+      await waitFor(() => {
+        expect(validate).toHaveBeenCalledWith('query', expect.anything());
+      });
+    });
   });
 
   describe('within Composite', () => {
