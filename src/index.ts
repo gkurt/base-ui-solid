@@ -1,6 +1,6 @@
 // Port of packages/react/src/index.ts
 // Solid: only the ported components are exported. Not ported yet: autocomplete, combobox,
-// context-menu, csp-provider, drawer, listbox, menubar, navigation-menu, otp-field,
+// context-menu, csp-provider, drawer, listbox, menubar, otp-field,
 // password-field, toast (context-menu/menubar hold only the context files Menu reads).
 export * from './accordion';
 export * from './alert-dialog';
@@ -18,6 +18,7 @@ export * from './input';
 export * from './menu';
 export * from './merge-props';
 export * from './meter';
+export * from './navigation-menu';
 export * from './number-field';
 export * from './popover';
 export * from './preview-card';
