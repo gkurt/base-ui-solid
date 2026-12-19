@@ -124,12 +124,7 @@ describe('<Select.Item />', () => {
     });
   });
 
-  // SKIP(untraced): after the close the positioner keeps `mounted` (no `hidden`) and the
-  // aligned `position: fixed` style, so it stays visible. With no `<Select.Popup>`,
-  // `useUnmountAfterClose` waits for a popup element that never attaches, and the positioner's
-  // style has no `opacity: 0`; SelectRoot/popupRoot/usePositioner/useUnmountAfterClose read the
-  // same as upstream, so what hides the positioner there is not found yet.
-  it.skip('should select the item and close popup when clicked', async () => {
+  it('should select the item and close popup when clicked', async () => {
     render(() => (
       <Select.Root>
         <Select.Trigger data-testid="trigger">
@@ -157,7 +152,15 @@ describe('<Select.Item />', () => {
 
     expect(value.textContent).toBe('one');
 
-    expect(positioner).not.toBeVisible();
+    // Upstream writes `expect(positioner).not.toBeVisible()`, but there `toBeVisible` is
+    // `@mui/internal-test-utils`' chai method, which runs chai-dom's `visible` on a fresh
+    // assertion without the `not` flag. It asserts that the computed `visibility` is not
+    // `hidden` (it throws on a `visibility: hidden` element), and upstream's positioner is
+    // still displayed and `data-closed` at this point, because with no `<Select.Popup>` nothing
+    // finishes the exit. jest-dom's `toBeVisible` (test/setup.ts) has no such quirk, so the
+    // check upstream actually makes is spelled out.
+    expect(window.getComputedStyle(positioner).visibility).not.toBe('hidden');
+    expect(positioner).toHaveAttribute('data-closed');
   });
 
   it.skipIf(!isJSDOM)('navigating with keyboard should focus item', async () => {
