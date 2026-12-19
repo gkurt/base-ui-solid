@@ -1,0 +1,36 @@
+.dr-button { padding: 6px 12px; border: 1px solid #ccc; border-radius: 6px; background: white; cursor: pointer; }
+.dr-backdrop {
+  position: fixed; inset: 0; background: black;
+  opacity: calc(0.4 * (1 - var(--drawer-swipe-progress, 0)));
+  transition: opacity 300ms;
+}
+.dr-backdrop[data-starting-style], .dr-backdrop[data-ending-style] { opacity: 0; }
+.dr-viewport { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; }
+.dr-viewport-side { justify-content: flex-end; align-items: stretch; }
+.dr-viewport-left { justify-content: flex-start; align-items: stretch; }
+.dr-popup {
+  box-sizing: border-box; width: 100%; max-width: 560px; background: white; border-radius: 12px 12px 0 0;
+  padding: 12px 20px 24px; box-shadow: 0 -4px 20px rgba(0,0,0,0.2);
+  transform: translateY(calc(var(--drawer-snap-point-offset, 0px) + var(--drawer-swipe-movement-y, 0px)));
+  transition: transform calc(400ms * var(--drawer-swipe-strength, 1)) cubic-bezier(0.32, 0.72, 0, 1);
+  touch-action: none;
+}
+.dr-popup[data-swiping] { user-select: none; }
+.dr-popup[data-starting-style], .dr-popup[data-ending-style] { transform: translateY(100%); }
+.dr-popup-snap { height: 90vh; }
+.dr-popup-side {
+  height: 100%; width: 320px; border-radius: 12px 0 0 12px;
+  transform: translateX(var(--drawer-swipe-movement-x, 0px));
+}
+.dr-popup-side[data-starting-style], .dr-popup-side[data-ending-style] { transform: translateX(100%); }
+.dr-popup-left { border-radius: 0 12px 12px 0; }
+.dr-popup-left[data-starting-style], .dr-popup-left[data-ending-style] { transform: translateX(-100%); }
+.dr-handle { width: 40px; height: 4px; border-radius: 2px; background: #ccc; margin: 0 auto 12px; }
+.dr-content { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.dr-title { margin: 0; font-size: 18px; }
+.dr-desc { margin: 0; color: #555; font-size: 14px; }
+.dr-indent { padding: 12px; border: 1px solid #ddd; border-radius: 8px; background: white; transition: transform 300ms; transform-origin: top center; }
+.dr-indent[data-active] { transform: scale(0.97); }
+.dr-indent-bg { display: none; }
+.dr-swipe-host { position: relative; height: 80px; border: 1px dashed #aaa; border-radius: 8px; padding: 8px; }
+.dr-swipe-area { position: absolute; top: 0; left: 0; bottom: 0; width: 32px; background: rgba(0, 120, 255, 0.1); }
