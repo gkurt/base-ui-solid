@@ -2,7 +2,8 @@
 //
 // Solid: runs once.
 // - `params` is read lazily, so pass getters for values that change (a Positioner passes its props).
-//   `interactionStore` is read once.
+//   `interactionStore` is read lazily too: Navigation Menu positions against the active trigger's
+//   store, which changes while the positioner stays mounted (upstream re-renders with it).
 // - The return value's fields that upstream recomputes on every render are getters
 //   (`positionerStyles`, `arrowStyles`, `arrowUncentered`, `side`, `align`, `physicalSide`,
 //   `anchorHidden`, `isPositioned`); `arrowRef`, `refs`, `context` and `update` are stable.
@@ -175,7 +176,7 @@ export function useAnchorPositioning(
   const inlineMiddleware = () => params.inline;
   // Private parameters
   const keepMounted = () => params.keepMounted;
-  const interactionStore = untrack(() => params.interactionStore);
+  const interactionStore = () => params.interactionStore;
   const mounted = () => params.mounted;
   const collisionAvoidance = () => params.collisionAvoidance;
   const shift = () => params.shift;
@@ -441,12 +442,12 @@ export function useAnchorPositioning(
   });
 
   createEffect(
-    () => mounted(),
-    (isMounted) => {
+    () => [mounted(), interactionStore()] as const,
+    ([isMounted, currentInteractionStore]) => {
       // Ensure positioning doesn't run initially for `keepMounted` elements that
       // aren't initially open.
       if (!isMounted) {
-        interactionStore.clearPositioning();
+        currentInteractionStore.clearPositioning();
       }
     },
   );
@@ -458,7 +459,9 @@ export function useAnchorPositioning(
   }));
 
   const floating = useBaseUIFloating({
-    rootStore: interactionStore,
+    get rootStore() {
+      return interactionStore();
+    },
     get open() {
       return keepMounted() ? mounted() : undefined;
     },
