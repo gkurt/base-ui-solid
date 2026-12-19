@@ -1,0 +1,49 @@
+/*
+ * Solid: stand-in for upstream's `import 'docs/src/css/index.css'` in test/e2e/main.tsx (this repo has
+ * no docs site). The fixtures rely only on its reset, Tailwind's preflight, so the parts of it that
+ * affect layout and pointer coordinates are reproduced here (the slider tests click at fixed page
+ * coordinates, so the body margin must be 0 as there).
+ */
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0 solid;
+}
+
+html {
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  tab-size: 4;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+h1,
+h2,
+h3 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+ol,
+ul,
+menu {
+  list-style: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background-color: transparent;
+  border-radius: 0;
+}

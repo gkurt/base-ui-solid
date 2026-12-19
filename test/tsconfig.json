@@ -1,0 +1,10 @@
+{
+  "//": "Port of test/tsconfig.json. Solid: extends the repo tsconfig (upstream: tsconfig.base.json). The root tsconfig also checks e2e/ and regressions/; screen-reader/ needs Node's types (process.platform, process.cwd()) and is checked only here, by `pnpm typecheck`. Upstream's `./*.ts` (its setupVitest.ts) is left out: test/*.ts here are the unit-suite helpers, checked by the root tsconfig.",
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom/vitest"],
+    "paths": { "test-utils": ["./utils.ts"], "base-ui-solid/*": ["../src/*"] }
+  },
+  "include": ["e2e/**/*", "regressions/**/*", "screen-reader/**/*", "../src/global.d.ts"],
+  "exclude": ["node_modules", "build", "e2e/build", "regressions/build"]
+}

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { configDefaults } from 'vitest/config';
 import solid from '@solidjs/vite-plugin';
 import { playwright } from '@vitest/browser-playwright';
 
@@ -43,6 +44,9 @@ export default defineConfig(({ mode }) => ({
     // Upstream runs unit tests with `TZ=UTC` (root package.json `test:_unit`).
     env: { TZ: 'UTC' },
     include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,tsx}'],
+    // The browser suites under test/ run on their own configs against a served fixtures app
+    // (upstream keeps them in separate vitest projects: `pnpm test:e2e`, `pnpm test:regressions`).
+    exclude: [...configDefaults.exclude, 'test/e2e/**', 'test/regressions/**', 'test/screen-reader/**'],
     setupFiles: ['./test/setup.ts'],
     server: { deps: { inline: [/solid-js/, /@solidjs/] } },
   },
