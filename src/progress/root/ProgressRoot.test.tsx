@@ -30,17 +30,6 @@ describe('<Progress.Root />', () => {
     refInstanceof: window.HTMLDivElement,
   }));
 
-  it('renders a div with the ref, class and render tag', () => {
-    let ref: HTMLElement | undefined;
-    render(() => (
-      <Progress.Root value={50} ref={(el) => (ref = el)} class="root" render="section" />
-    ));
-    const progressbar = screen.getByRole('progressbar');
-    expect(progressbar.tagName).toBe('SECTION');
-    expect(progressbar).toHaveClass('root');
-    expect(ref).toBe(progressbar);
-  });
-
   describe('ARIA attributes', () => {
     it('sets the correct aria attributes', () => {
       render(() => (

@@ -1,5 +1,8 @@
 // Port of packages/react/src/progress/label/ProgressLabel.test.tsx
-// `render={<span id />}` cases use the render function form.
+// `render={<span id="custom" />}` becomes a render function with the part's own `id`.
+// Dropped: 'does not reference a missing id when the render element removes it' (reads the id of a
+// React element `render` prop; Solid render functions are opaque, like upstream's render callbacks,
+// see `internals/resolveRenderedId.ts`).
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, render, screen } from 'test-utils';
@@ -64,11 +67,14 @@ describe('<Progress.Label />', () => {
     it('labels the progressbar with the id of the render element', () => {
       render(() => (
         <Progress.Root value={30}>
-          <Progress.Label render={(props) => <span {...props} id="custom" />}>Upload</Progress.Label>
+          <Progress.Label id="custom" render={(props) => <span {...props} />}>
+            Upload
+          </Progress.Label>
         </Progress.Root>
       ));
 
       expect(screen.getByText('Upload')).toHaveAttribute('id', 'custom');
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-labelledby', 'custom');
     });
   });
 });
