@@ -11,8 +11,9 @@
 // floating props' capture handlers are instead native capture listeners on the popup's positioner
 // element (the popup itself when it has no positioner), attached while the hook is enabled. React
 // also runs capture handlers for events from portaled descendants of the floating element's React
-// tree; these listeners only see the positioner's DOM subtree. Presses inside floating elements
-// opened later (a nested, portaled popup) are still owned by their layer (see `pressLayers`).
+// tree; here document capture listeners stand in for them for the popup tree's descendants (nested
+// popups), but not for other portaled content (e.g. a nested Dialog). Presses inside floating
+// elements opened later are still owned by their layer (see `pressLayers`).
 import { createEffect, createMemo, onSettled } from 'solid-js';
 import { addEventListener } from '../../../base-utils/addEventListener';
 import { mergeCleanups } from '../../../base-utils/mergeCleanups';
@@ -810,7 +811,27 @@ export function useDismiss(
         return undefined;
       }
 
+      // React also runs these for events from portaled descendants of the floating element's React
+      // tree, such as a nested popup. Its popup tree descendants stand in for them: their presses
+      // reach the document's capture phase without passing through this positioner.
+      const doc = ownerDocument(positionerElementValue);
+      const forDescendants =
+        <E extends Event>(handler: (event: E) => void) =>
+        (event: E) => {
+          const target = getTarget(event) as Element | null;
+          if (
+            !contains(positionerElementValue, target) &&
+            tree()?.descendantContains(store.select('popupNodeId'), target, true)
+          ) {
+            handler(event);
+          }
+        };
+
       return mergeCleanups(
+        addEventListener(doc, 'click', forDescendants(markInsideReactTree), true),
+        addEventListener(doc, 'mousedown', forDescendants(markInsideReactTree), true),
+        addEventListener(doc, 'pointerdown', forDescendants(markInsideReactTree), true),
+        addEventListener(doc, 'mouseup', forDescendants(markInsideReactTree), true),
         addEventListener(positionerElementValue, 'click', markInsideReactTree, true),
         addEventListener(
           positionerElementValue,

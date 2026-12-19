@@ -5,10 +5,29 @@ import './styles.css';
 
 type Demo = { title: string; render: () => JSX.Element };
 const modules = import.meta.glob<{ default: Demo[] }>('./demos/*.tsx', { eager: true });
-const order = ['basics', 'forms', 'layout', 'overlays', 'menus'];
+const order = [
+  'basics',
+  'forms',
+  'otp-field',
+  'password-field',
+  'layout',
+  'navigation-menu',
+  'overlays',
+  'drawer',
+  'toast',
+  'menus',
+  'context-menu',
+  'menubar',
+  'filter',
+  'listbox',
+  'combobox',
+  'autocomplete',
+];
+// Groups missing from `order` go last, alphabetically.
+const rank = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
 const groups = Object.entries(modules)
   .map(([path, mod]) => ({ name: path.replace('./demos/', '').replace('.tsx', ''), demos: mod.default ?? [] }))
-  .sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+  .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
 
 function App() {
   const [filter, setFilter] = createSignal('');
