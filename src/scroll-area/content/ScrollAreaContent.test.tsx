@@ -1,14 +1,23 @@
 // Port of packages/react/src/scroll-area/content/ScrollAreaContent.test.tsx
-// Dropped: the WebKit-only "overflow CSS variables in WebKit" block, which checks cascade results
-// of an `@supports` rule that jsdom doesn't evaluate (the rule text itself is still asserted). The
-// browser-only resize case runs against the emulated layout in `../test-layout`.
+// Solid: `rerender` becomes a signal; style numbers get explicit `px`; the missing-context error is
+// caught by an `Errored` boundary instead of rejecting the render call; a React component that
+// drops its ref becomes a render function that omits it.
+// Dropped:
+// - 'keeps a mask fade with var() fallbacks in nested viewports before hydration': React
+//   `renderToString` markup that is never hydrated.
+// - 'keeps the reset when the rendered element changes': it re-renders with a new `render` element.
+//   A Solid `render` is read once when the part mounts, so there is no element change to follow.
 import { describe, expect, it, vi } from 'vitest';
 import { Errored, omit } from 'solid-js';
-import { render, screen } from 'test-utils';
+import type { JSX } from '@solidjs/web';
+import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
+import { isJSDOM } from '../../base-utils/testUtils';
+import { platform } from '../../base-utils/platform';
 import { ScrollArea } from '..';
-import { notifyResize, settle, useScrollAreaLayout } from '../test-layout';
 import { describeConformance } from '../../../test/describeConformance';
+
+const OVERFLOW_Y_START = '--scroll-area-overflow-y-start';
 
 function getScrollAreaStyles() {
   return Array.from(document.querySelectorAll('style'), (element) => element.textContent).join('');
@@ -26,9 +35,6 @@ describe('<ScrollArea.Content />', () => {
     },
   }));
 
-  useScrollAreaLayout();
-
-  // Solid: the error is caught by an `Errored` boundary instead of rejecting the render call.
   it('throws a descriptive error when rendered outside <ScrollArea.Viewport>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -69,7 +75,78 @@ describe('<ScrollArea.Content />', () => {
     );
   });
 
-  it('recomputes overflow when observed content resizes', async () => {
+  // The reset sits behind a WebKit-only `@supports` query, so its effect is only
+  // observable in a real WebKit browser.
+  describe.skipIf(!platform.engine.webkit)('overflow CSS variables in WebKit', () => {
+    function renderArea(contentProps: () => ScrollArea.Content.Props = () => ({})) {
+      return (
+        <ScrollArea.Root style={{ width: '100px', height: '100px' }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div data-testid="sibling" />
+            <ScrollArea.Content {...contentProps()}>
+              <div data-testid="descendant" style={{ height: '1000px' }} />
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      );
+    }
+
+    async function scrollTo(scrollTop: number) {
+      const viewport = screen.getByTestId('viewport');
+
+      fireEvent.scroll(viewport, { target: { scrollTop } });
+
+      await waitFor(() => {
+        expect(viewport.style.getPropertyValue(OVERFLOW_Y_START)).toBe(`${scrollTop}px`);
+      });
+    }
+
+    function getOverflowYStart(testId: string) {
+      return getComputedStyle(screen.getByTestId(testId)).getPropertyValue(OVERFLOW_Y_START);
+    }
+
+    it('keeps the viewport overflow CSS variables out of the content subtree', async () => {
+      render(() => renderArea());
+      await scrollTo(50);
+
+      // The variables still inherit outside the content element.
+      expect(getOverflowYStart('sibling')).toBe('50px');
+      expect(getOverflowYStart('descendant')).toBe('');
+    });
+
+    it('lets a stylesheet opt the content back in', async () => {
+      render(() => (
+        <>
+          <style>{`.opt-in{${OVERFLOW_Y_START}:inherit}`}</style>
+          {renderArea(() => ({ class: 'opt-in' }))}
+        </>
+      ));
+      await scrollTo(50);
+
+      expect(getOverflowYStart('descendant')).toBe('50px');
+    });
+
+    it('follows an inline opt-in as it is added and removed', async () => {
+      const [contentProps, setContentProps] = signal<ScrollArea.Content.Props>({});
+      render(() => renderArea(contentProps));
+      await scrollTo(50);
+
+      expect(getOverflowYStart('descendant')).toBe('');
+
+      setContentProps({ style: { [OVERFLOW_Y_START]: 'inherit' } as JSX.CSSProperties });
+      await waitFor(() => {
+        expect(getOverflowYStart('descendant')).toBe('50px');
+      });
+
+      setContentProps({});
+      await scrollTo(75);
+
+      expect(getOverflowYStart('sibling')).toBe('75px');
+      expect(getOverflowYStart('descendant')).toBe('');
+    });
+  });
+
+  it.skipIf(isJSDOM)('recomputes overflow when observed content resizes', async () => {
     const [contentHeight, setContentHeight] = signal(50);
 
     render(() => (
@@ -79,17 +156,13 @@ describe('<ScrollArea.Content />', () => {
         </ScrollArea.Viewport>
       </ScrollArea.Root>
     ));
-    await settle();
-
     const root = screen.getByTestId('root');
-    expect(root).not.toHaveAttribute('data-has-overflow-y');
+
+    await waitFor(() => expect(root).not.toHaveAttribute('data-has-overflow-y'));
 
     setContentHeight(1000);
-    await settle();
-    notifyResize();
-    await settle();
 
-    expect(root).toHaveAttribute('data-has-overflow-y');
+    await waitFor(() => expect(root).toHaveAttribute('data-has-overflow-y'));
   });
 
   it('supports a custom content renderer that does not forward its ref', () => {

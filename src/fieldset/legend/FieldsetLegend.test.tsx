@@ -1,11 +1,14 @@
-// Port of packages/react/src/fieldset/legend/FieldsetLegend.test.tsx (rewritten for Solid rendering)
-// A few direct checks stay alongside `describeConformance`.
+// Port of packages/react/src/fieldset/legend/FieldsetLegend.test.tsx
 // Dropped:
-// - SSR (skipped in jsdom upstream as well): 'does not set `aria-labelledby` during SSR when legend
-//   is absent', 'sets `aria-labelledby` after hydration without a custom legend id'.
-// - React element `render` props, whose `id` the port cannot read: 'labels the fieldset with the
-//   id of the render element', 'does not reference a missing id when the render element removes
-//   it'. A render function receives the resolved id instead; that is covered below.
+// - React SSR/hydration (`renderToString`, `skipIf(isJSDOM)` upstream): 'does not set
+//   `aria-labelledby` during SSR when legend is absent', 'sets `aria-labelledby` after hydration
+//   without a custom legend id'.
+// - 'does not reference a missing id when the render element removes it': it removes the id through
+//   a React element `render` prop (`render={<div id={undefined} />}`), whose props Solid has no
+//   counterpart for (PORTING.md: resolvers that read `render.props` reduce to the component's own
+//   props).
+// 'labels the fieldset with the id of the render element' passes the id on the part and renders it
+// through a `render` function.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { render, screen, fireEvent } from 'test-utils';
@@ -19,19 +22,6 @@ describe('<Fieldset.Legend />', () => {
       return render(() => <Fieldset.Root>{node()}</Fieldset.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <Fieldset.Root>
-          <Fieldset.Legend data-testid="legend" ref={(el: HTMLElement) => (element = el)} />
-        </Fieldset.Root>
-      ));
-      expect(screen.getByTestId('legend').tagName).toBe('DIV');
-      expect(element).toBe(screen.getByTestId('legend'));
-    });
-  });
 
   it('should set aria-labelledby on the fieldset automatically', () => {
     render(() => (
@@ -112,7 +102,7 @@ describe('<Fieldset.Legend />', () => {
   });
 
   describe('prop: render', () => {
-    it('labels the fieldset with the id passed to the render function', () => {
+    it('labels the fieldset with the id of the render element', () => {
       render(() => (
         <Fieldset.Root>
           <Fieldset.Legend id="custom" render={(props) => <div {...props} />}>

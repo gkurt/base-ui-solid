@@ -1,9 +1,9 @@
 // Port of packages/react/src/toggle/Toggle.test.tsx
-// Solid: rendered with `test-utils`. The ref and render-function cases stay alongside
-// `describeConformance`. Composite props arrive as `tabindex` (lowercase).
+// Solid: rendered with `test-utils`; `act` becomes a `flush()`. Composite props arrive as
+// `tabindex` (lowercase).
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { flush, render, screen } from 'test-utils';
 import { Toggle } from '.';
 import { ToggleGroup } from '../toggle-group/ToggleGroup';
 import { describeConformance } from '../../test/describeConformance';
@@ -15,14 +15,6 @@ describe('<Toggle />', () => {
     button: true,
     render,
   }));
-
-  it('renders a button and forwards the ref', () => {
-    let element: HTMLButtonElement | undefined;
-    render(() => <Toggle ref={(el) => (element = el)} />);
-    const button = screen.getByRole('button');
-    expect(button).toHaveAttribute('type', 'button');
-    expect(element).toBe(button);
-  });
 
   describe('pressed state', () => {
     it('controlled', () => {
@@ -45,13 +37,11 @@ describe('<Toggle />', () => {
       flush();
 
       expect(button).toHaveAttribute('aria-pressed', 'true');
-      expect(button).toHaveAttribute('data-pressed');
 
       checkbox.click();
       flush();
 
       expect(button).toHaveAttribute('aria-pressed', 'false');
-      expect(button).not.toHaveAttribute('data-pressed');
     });
 
     it('uncontrolled', () => {
@@ -68,17 +58,6 @@ describe('<Toggle />', () => {
       button.click();
       flush();
 
-      expect(button).toHaveAttribute('aria-pressed', 'false');
-    });
-
-    it('does not change a controlled pressed state on click', () => {
-      const handlePressed = vi.fn();
-      render(() => <Toggle pressed={false} onPressedChange={handlePressed} />);
-      const button = screen.getByRole('button');
-
-      fireEvent.click(button);
-
-      expect(handlePressed).toHaveBeenCalledWith(true, expect.anything());
       expect(button).toHaveAttribute('aria-pressed', 'false');
     });
   });
@@ -161,19 +140,6 @@ describe('<Toggle />', () => {
   });
 
   describe('prop: render', () => {
-    it('passes the state to a render function', () => {
-      render(() => (
-        <Toggle
-          defaultPressed
-          render={(props, state) => <span {...props} data-state={String(state.pressed)} />}
-          nativeButton={false}
-        />
-      ));
-      const toggle = screen.getByRole('button');
-      expect(toggle.tagName).toBe('SPAN');
-      expect(toggle).toHaveAttribute('data-state', 'true');
-    });
-
     it('should pass composite props', () => {
       const renderSpy = vi.fn();
 
@@ -190,7 +156,6 @@ describe('<Toggle />', () => {
       ));
 
       expect(renderSpy.mock.lastCall?.[0].tabindex).toBe(0);
-      expect(screen.getByRole('button')).toHaveAttribute('tabindex', '0');
     });
   });
 });

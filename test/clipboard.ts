@@ -1,4 +1,5 @@
 // Port of packages/react/test/clipboard.ts
+// `@mui/internal-test-utils`' fireEvent becomes our flushing wrapper from `./utils`.
 import { fireEvent } from './utils';
 
 /**

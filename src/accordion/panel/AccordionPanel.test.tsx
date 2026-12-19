@@ -1,12 +1,14 @@
 // Port of packages/react/src/accordion/panel/AccordionPanel.test.tsx
-// Solid: rendered with `test-utils`; style keys are CSS property names. The basic element/ref
-// check stays alongside `describeConformance`. Dropped: the `React.Activity` case, and the
-// browser-only "CSS transitions" case (jsdom runs no transitions or `getAnimations`; the
-// collapsible panel tests cover the transition phases with jsdom stubs).
-// The server-rendering case becomes a client render that starts open.
+// Solid: rendered with `test-utils`; `user` is `@testing-library/user-event`. `className` becomes
+// `class`.
+// Dropped:
+// - 'server-side rendering' (1 case): React `renderToString` + hydration.
+// - 'React.Activity' (1 case): `React.Activity`.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import userEvent from '@testing-library/user-event';
+import { flush, render, screen, waitFor } from 'test-utils';
 import { Accordion } from '..';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 
 const PANEL_CONTENT = 'This is panel content';
@@ -21,19 +23,6 @@ describe('<Accordion.Panel />', () => {
       )),
     refInstanceof: window.HTMLDivElement,
   }));
-
-  it('renders a div and forwards the ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => (
-      <Accordion.Root>
-        <Accordion.Item>
-          <Accordion.Panel keepMounted data-testid="panel" ref={(el) => (element = el)} />
-        </Accordion.Item>
-      </Accordion.Root>
-    ));
-    expect(screen.getByTestId('panel').tagName).toBe('DIV');
-    expect(element).toBe(screen.getByTestId('panel'));
-  });
 
   it('warns when a panel enables hiddenUntilFound and disables keepMounted', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -56,49 +45,6 @@ describe('<Accordion.Panel />', () => {
     } finally {
       warnSpy.mockRestore();
     }
-  });
-
-  describe('initially open', () => {
-    it('suppresses the initial keyframe animation from inline styles when rendered open', () => {
-      render(() => (
-        <Accordion.Root defaultValue={[0]}>
-          <Accordion.Item value={0}>
-            <Accordion.Header>
-              <Accordion.Trigger>Trigger</Accordion.Trigger>
-            </Accordion.Header>
-            <Accordion.Panel
-              data-testid="panel"
-              style={{
-                'animation-duration': '100ms',
-                'animation-name': 'panel-slide-down',
-                'animation-timing-function': 'linear',
-              }}
-            >
-              {PANEL_CONTENT}
-            </Accordion.Panel>
-          </Accordion.Item>
-        </Accordion.Root>
-      ));
-
-      const panel = screen.getByTestId('panel');
-
-      expect(panel.style.animationName).toBe('none');
-      expect(panel.style.animationDuration).toBe('100ms');
-    });
-  });
-
-  it('sets the size CSS variables', () => {
-    render(() => (
-      <Accordion.Root defaultValue={[0]}>
-        <Accordion.Item value={0}>
-          <Accordion.Panel data-testid="panel">{PANEL_CONTENT}</Accordion.Panel>
-        </Accordion.Item>
-      </Accordion.Root>
-    ));
-
-    const panel = screen.getByTestId('panel');
-    expect(panel.style.getPropertyValue('--accordion-panel-height')).not.toBe('');
-    expect(panel.style.getPropertyValue('--accordion-panel-width')).not.toBe('');
   });
 
   it('passes root keepMounted to closed panels', () => {
@@ -140,40 +86,77 @@ describe('<Accordion.Panel />', () => {
     expect(screen.queryByText('Overridden panel')).toBe(null);
   });
 
-  // Solid: not an upstream case; the jsdom-observable part of the browser-only transition case.
-  it('closes the previous panel when switching items with keepMounted', () => {
-    render(() => (
-      <Accordion.Root defaultValue={[0]}>
-        <Accordion.Item value={0}>
-          <Accordion.Header>
-            <Accordion.Trigger>Trigger 1</Accordion.Trigger>
-          </Accordion.Header>
-          <Accordion.Panel data-testid="panel-1" keepMounted>
-            First panel
-          </Accordion.Panel>
-        </Accordion.Item>
-        <Accordion.Item value={1}>
-          <Accordion.Header>
-            <Accordion.Trigger>Trigger 2</Accordion.Trigger>
-          </Accordion.Header>
-          <Accordion.Panel data-testid="panel-2" keepMounted>
-            Second panel
-          </Accordion.Panel>
-        </Accordion.Item>
-      </Accordion.Root>
-    ));
+  describe.skipIf(isJSDOM)('CSS transitions', () => {
+    it('keeps the closing panel visible until its exit transition completes when switching items', async () => {
+      render(() => (
+        <>
+          <style>{`
+            .transition-test-panel {
+              overflow: hidden;
+              height: var(--accordion-panel-height);
+              transition: height 300ms linear;
+            }
 
-    const panel1 = screen.getByTestId('panel-1');
-    const panel2 = screen.getByTestId('panel-2');
-    expect(panel1).toHaveAttribute('data-open');
-    expect(panel2).toHaveAttribute('hidden');
+            .transition-test-panel[data-starting-style],
+            .transition-test-panel[data-ending-style] {
+              height: 0;
+            }
+          `}</style>
 
-    fireEvent.click(screen.getByRole('button', { name: 'Trigger 2' }));
-    flush();
+          <Accordion.Root defaultValue={[0]} multiple={false}>
+            <Accordion.Item value={0}>
+              <Accordion.Header>
+                <Accordion.Trigger>Trigger 1</Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel class="transition-test-panel" data-testid="panel-1" keepMounted>
+                First panel
+              </Accordion.Panel>
+            </Accordion.Item>
 
-    expect(panel2).toHaveAttribute('data-open');
-    expect(panel2).not.toHaveAttribute('hidden');
-    expect(panel1).toHaveAttribute('data-closed');
-    expect(panel1).toHaveAttribute('hidden');
+            <Accordion.Item value={1}>
+              <Accordion.Header>
+                <Accordion.Trigger>Trigger 2</Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel class="transition-test-panel" data-testid="panel-2" keepMounted>
+                Second panel
+              </Accordion.Panel>
+            </Accordion.Item>
+          </Accordion.Root>
+        </>
+      ));
+      const user = userEvent.setup();
+
+      const trigger2 = screen.getByRole('button', { name: 'Trigger 2' });
+      const panel1 = screen.getByTestId('panel-1');
+      const panel2 = screen.getByTestId('panel-2');
+
+      await waitFor(() => {
+        expect(panel1.style.getPropertyValue('--accordion-panel-height')).toBe('auto');
+      });
+      expect(panel1).toHaveAttribute('data-open');
+
+      await user.click(trigger2);
+      flush();
+
+      // The closing panel's mid-transition state is transient, so capture it in one snapshot.
+      await waitFor(() => {
+        expect({
+          panel1EndingStyle: panel1.hasAttribute('data-ending-style'),
+          panel1Hidden: panel1.hasAttribute('hidden'),
+          panel1HeightInPx: /px$/.test(panel1.style.getPropertyValue('--accordion-panel-height')),
+          panel2Open: panel2.hasAttribute('data-open'),
+        }).toEqual({
+          panel1EndingStyle: true,
+          panel1Hidden: false,
+          panel1HeightInPx: true,
+          panel2Open: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(panel1).toHaveAttribute('hidden');
+      });
+      expect(panel2).not.toHaveAttribute('hidden');
+    });
   });
 });

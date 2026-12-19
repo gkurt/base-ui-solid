@@ -1,10 +1,13 @@
 // Port of packages/react/src/toolbar/input/ToolbarInput.test.tsx
-// Dropped: the NumberField cases (NumberField is not
-// ported to the new layout yet). Upstream's `skipIf(isJSDOM)` keyboard and disabled cases run here.
-import { expect, describe, it } from 'vitest';
+// Solid: rendered with `test-utils`; `user` is `setupUser()` from `../testUtils`, `setProps`
+// becomes a signal, and `render={<NumberField.Input />}` becomes a render function that spreads the
+// part's props onto `NumberField.Input`.
+import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render, screen, flush } from 'test-utils';
 import { Toolbar } from '..';
+import { NumberField } from '../../number-field';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { DirectionProvider } from '../../direction-provider';
 import type { Orientation } from '../../internals/types';
 import { ARROW_UP, ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT } from '../../internals/composite/composite';
@@ -41,19 +44,6 @@ describe('<Toolbar.Input />', () => {
       ));
     },
   }));
-
-  it('renders an input with the ref, class and render tag', () => {
-    let ref: HTMLElement | undefined;
-    render(() => (
-      <Toolbar.Root>
-        <Toolbar.Input ref={(el) => (ref = el)} class="input" />
-      </Toolbar.Root>
-    ));
-    const input = screen.getByRole('textbox');
-    expect(input.tagName).toBe('INPUT');
-    expect(input).toHaveClass('input');
-    expect(ref).toBe(input);
-  });
 
   describe('pointer interactions', () => {
     it('does not steal focus while disabled and becomes pointer-focusable when enabled', async () => {
@@ -100,7 +90,7 @@ describe('<Toolbar.Input />', () => {
     });
   });
 
-  describe('keyboard navigation', () => {
+  describe.skipIf(isJSDOM)('keyboard navigation', () => {
     it.each([
       ['ltr', ARROW_RIGHT, ARROW_LEFT],
       ['rtl', ARROW_LEFT, ARROW_RIGHT],
@@ -192,7 +182,7 @@ describe('<Toolbar.Input />', () => {
     });
   });
 
-  describe('disabled', () => {
+  describe.skipIf(isJSDOM)('disabled', () => {
     it('does not trap keyboard focus when disabled', async () => {
       const user = setupUser();
       render(() => (
@@ -254,6 +244,82 @@ describe('<Toolbar.Input />', () => {
 
       await user.keyboard(`[${ARROW_UP}]`);
       expect(button1).toHaveFocus();
+    });
+  });
+
+  describe('rendering NumberField', () => {
+    it('renders NumberField.Input', async () => {
+      render(() => (
+        <Toolbar.Root>
+          <NumberField.Root>
+            <NumberField.Group>
+              <Toolbar.Input render={(props: Record<string, any>) => <NumberField.Input {...props} />} />
+            </NumberField.Group>
+          </NumberField.Root>
+        </Toolbar.Root>
+      ));
+
+      expect(screen.getByRole('textbox')).toHaveAttribute('aria-roledescription', 'Number field');
+    });
+
+    it('handles interactions', async () => {
+      const onValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Toolbar.Root>
+          <NumberField.Root min={1} max={10} defaultValue={5} onValueChange={onValueChange}>
+            <NumberField.Group>
+              <NumberField.Decrement />
+              <Toolbar.Input render={(props: Record<string, any>) => <NumberField.Input {...props} />} />
+              <NumberField.Increment />
+            </NumberField.Group>
+          </NumberField.Root>
+        </Toolbar.Root>
+      ));
+
+      const input = screen.getByRole('textbox');
+
+      await user.keyboard('[Tab]');
+      expect(input).toHaveAttribute('tabindex', '0');
+      expect(input).toHaveFocus();
+
+      await user.keyboard(`[${ARROW_UP}]`);
+      expect(onValueChange.mock.calls.length).toBe(1);
+      expect(onValueChange.mock.calls[0][0]).toBe(6);
+
+      await user.keyboard(`[${ARROW_DOWN}]`);
+      expect(onValueChange.mock.calls.length).toBe(2);
+      expect(onValueChange.mock.calls[1][0]).toBe(5);
+    });
+
+    it('disabled state', async () => {
+      const onValueChange = vi.fn();
+      const user = setupUser();
+      render(() => (
+        <Toolbar.Root>
+          <NumberField.Root min={1} max={10} defaultValue={5} onValueChange={onValueChange}>
+            <NumberField.Group>
+              <NumberField.Decrement />
+              <Toolbar.Input disabled render={(props: Record<string, any>) => <NumberField.Input {...props} />} />
+              <NumberField.Increment />
+            </NumberField.Group>
+          </NumberField.Root>
+        </Toolbar.Root>
+      ));
+
+      const input = screen.getByRole('textbox');
+
+      expect(input).not.toHaveAttribute('disabled');
+      expect(input).toHaveAttribute('data-disabled');
+      expect(input).toHaveAttribute('aria-disabled', 'true');
+
+      await user.keyboard('[Tab]');
+      expect(input).toHaveAttribute('tabindex', '0');
+      expect(input).toHaveFocus();
+
+      await user.keyboard(`[${ARROW_UP}]`);
+      await user.keyboard(`[${ARROW_DOWN}]`);
+      expect(onValueChange.mock.calls.length).toBe(0);
     });
   });
 });

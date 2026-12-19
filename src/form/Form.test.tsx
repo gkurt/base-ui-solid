@@ -1,33 +1,23 @@
-// Port of packages/react/src/form/Form.test.tsx (rewritten for Solid rendering)
+// Port of packages/react/src/form/Form.test.tsx
 //
 // Interactions use `fireEvent` from test-utils (it flushes after each event); React's
 // `fireEvent.change` / `user.type` on text inputs become `fireEvent.input`, and `user.tab()`
-// becomes `fireEvent.blur`. Our Form focuses the first invalid field one microtask after an
-// `errors` change (see Form.tsx), so those assertions wait.
-//
-// Adapted (the upstream case used a component that is not ported yet; the same Form behavior is
-// exercised with `Field.Control`):
-// - 'keeps focusing the first invalid field after a control value changes' (Checkbox)
-// - 'keeps the registration-order focus fallback stable across disconnected trees' (Checkbox,
-//   ReactDOM.createPortal -> Solid <Portal mount>)
-// - 'focuses the first invalid field in document order when keyed fields are reordered'
-//   (Checkbox; Solid <For> moves the DOM nodes without remounting)
-// - 'does not submit if an unnamed registered field control is invalid' (Switch)
-// - 'clears invalid state for an unnamed registered field control on change' (Switch)
-// - 'keeps same-name field validity scoped on submit' (Switch)
-// - 'removes the previous registered field id when another control takes over' (Switch)
-// - 'removes errors for every field that changes within a single commit' (Switch)
-// - 'prop: onFormSubmit > runs when the form is submitted' (NumberField field dropped)
-// - 'prop: actionsRef > validates the form / a field ...' (NumberField -> Field.Control)
-// - 'prop: actionsRef > targets only the current Strict Mode registration ...' (StrictMode
-//   dropped; `key` remount -> <Show keyed>)
+// becomes `fireEvent.blur`. `user` comes from `userEvent.setup()`. Our Form focuses the first
+// invalid field one microtask after an `errors` change (see Form.tsx), so those assertions wait.
+// `ReactDOM.createPortal` becomes Solid `<Portal mount>`; keyed `names.map` becomes `<For>`.
+// 'targets only the current Strict Mode registration after name, id, and control replacement' keeps
+// its steps without StrictMode (no Solid counterpart); `key` remounts become `<Show keyed>`.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, For, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { render, screen, fireEvent, flush, waitFor, within } from 'test-utils';
+import userEvent from '@testing-library/user-event';
 import { Form } from '.';
+import { Checkbox } from '../checkbox';
 import { Field } from '../field';
 import { Fieldset } from '../fieldset';
+import { NumberField } from '../number-field';
+import { Switch } from '../switch';
 import { describeConformance } from '../../test/describeConformance';
 
 async function flushMicrotasks() {
@@ -99,30 +89,31 @@ describe('<Form />', () => {
   });
 
   it('keeps focusing the first invalid field after a control value changes', async () => {
+    const user = userEvent.setup();
     render(() => (
       <Form>
         <Field.Root name="a">
-          <Field.Control required data-testid="a" />
+          <Checkbox.Root required data-testid="a" />
         </Field.Root>
         <Field.Root name="b">
-          <Field.Control required data-testid="b" />
+          <Checkbox.Root required data-testid="b" />
         </Field.Root>
         <button type="submit">Submit</button>
       </Form>
     ));
 
-    const controlA = screen.getByTestId('a');
+    const checkboxA = screen.getByTestId('a');
     const submit = screen.getByRole('button', { name: 'Submit' });
 
-    fireEvent.click(submit);
-    expect(controlA).toHaveFocus();
+    await user.click(submit);
+    expect(checkboxA).toHaveFocus();
 
-    // Changing the value updates its field control registration.
-    type(controlA, 'x');
-    type(controlA, '');
+    // Toggling the checkbox updates its field control registration.
+    await user.click(checkboxA);
+    await user.click(checkboxA);
 
-    fireEvent.click(submit);
-    expect(controlA).toHaveFocus();
+    await user.click(submit);
+    expect(checkboxA).toHaveFocus();
   });
 
   it('keeps the registration-order focus fallback stable across disconnected trees', async () => {
@@ -141,12 +132,12 @@ describe('<Form />', () => {
         <Form>
           <Portal mount={firstContainer}>
             <Field.Root name="a">
-              <Field.Control required data-testid="a" />
+              <Checkbox.Root required data-testid="a" />
             </Field.Root>
           </Portal>
           <Portal mount={secondContainer}>
             <Field.Root name="b">
-              <Field.Control required data-testid="b" />
+              <Checkbox.Root required data-testid="b" />
             </Field.Root>
           </Portal>
           <button type="submit">Submit</button>
@@ -154,7 +145,7 @@ describe('<Form />', () => {
       ));
 
       try {
-        const controlA = within(firstContainer).getByTestId('a');
+        const checkboxA = within(firstContainer).getByTestId('a');
         const submit = screen.getByRole('button', { name: 'Submit' });
         const form = submit.closest('form');
         if (!form) {
@@ -162,13 +153,13 @@ describe('<Form />', () => {
         }
 
         fireEvent.submit(form);
-        expect(firstRoot.activeElement).toBe(controlA);
+        expect(firstRoot.activeElement).toBe(checkboxA);
 
-        type(controlA, 'x');
-        type(controlA, '');
+        fireEvent.click(checkboxA);
+        fireEvent.click(checkboxA);
         fireEvent.submit(form);
 
-        expect(firstRoot.activeElement).toBe(controlA);
+        expect(firstRoot.activeElement).toBe(checkboxA);
       } finally {
         unmount();
       }
@@ -190,7 +181,7 @@ describe('<Form />', () => {
             <For each={names()}>
               {(name) => (
                 <Field.Root name={name}>
-                  <Field.Control required data-testid={name} />
+                  <Checkbox.Root required data-testid={name} />
                 </Field.Root>
               )}
             </For>
@@ -200,15 +191,14 @@ describe('<Form />', () => {
       );
     }
 
+    const user = userEvent.setup();
     render(() => <App />);
 
     // Keyed reorder moves the DOM nodes without remounting, so the internal
     // registration Map keeps the original order while the DOM order flips.
-    const a = screen.getByTestId('a');
-    fireEvent.click(screen.getByRole('button', { name: 'Reorder' }));
-    expect(screen.getByTestId('a')).toBe(a);
+    await user.click(screen.getByRole('button', { name: 'Reorder' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
     expect(screen.getByTestId('b')).toHaveFocus();
   });
 
@@ -353,20 +343,21 @@ describe('<Form />', () => {
       event.preventDefault();
     });
 
+    const user = userEvent.setup();
     render(() => (
       <Form onSubmit={onSubmit}>
         <Field.Root>
-          <Field.Control required data-testid="control" />
+          <Switch.Root required />
           <Field.Error data-testid="error" />
         </Field.Root>
         <button type="submit">Submit</button>
       </Form>
     ));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
 
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.getByTestId('control')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByTestId('error')).toBeInTheDocument();
   });
 
@@ -375,10 +366,11 @@ describe('<Form />', () => {
       event.preventDefault();
     });
 
+    const user = userEvent.setup();
     render(() => (
       <Form onSubmit={onSubmit}>
         <Field.Root>
-          <Field.Control required data-testid="control" />
+          <Switch.Root required />
           <Field.Error data-testid="error" />
         </Field.Root>
         <button type="submit">Submit</button>
@@ -386,20 +378,20 @@ describe('<Form />', () => {
     ));
 
     const submit = screen.getByRole('button', { name: 'Submit' });
-    const control = screen.getByTestId('control');
+    const switchControl = screen.getByRole('switch');
 
-    fireEvent.click(submit);
+    await user.click(submit);
 
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(control).toHaveAttribute('aria-invalid', 'true');
+    expect(switchControl).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByTestId('error')).toBeInTheDocument();
 
-    type(control, 'value');
+    await user.click(switchControl);
 
-    expect(control).not.toHaveAttribute('aria-invalid');
+    expect(switchControl).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByTestId('error')).toBe(null);
 
-    fireEvent.click(submit);
+    await user.click(submit);
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
@@ -409,21 +401,22 @@ describe('<Form />', () => {
       event.preventDefault();
     });
 
+    const user = userEvent.setup();
     render(() => (
       <Form onSubmit={onSubmit}>
         <Field.Root name="shared">
-          <Field.Control required data-testid="first" />
+          <Switch.Root required data-testid="first" />
           <Field.Error data-testid="first-error" />
         </Field.Root>
         <Field.Root name="shared">
-          <Field.Control required defaultValue="filled" data-testid="second" />
+          <Switch.Root required defaultChecked data-testid="second" />
           <Field.Error data-testid="second-error" />
         </Field.Root>
         <button type="submit">Submit</button>
       </Form>
     ));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByTestId('first')).toHaveAttribute('aria-invalid', 'true');
@@ -437,18 +430,21 @@ describe('<Form />', () => {
       event.preventDefault();
     });
 
+    const user = userEvent.setup();
     render(() => (
       <Form onSubmit={onSubmit}>
         <Field.Root>
-          <Field.Control required data-testid="first" />
-          <Field.Control required defaultValue="filled" data-testid="second" />
+          <Switch.Root required data-testid="first" />
+          <Switch.Root required defaultChecked data-testid="second" />
           <Field.Error data-testid="error" />
         </Field.Root>
         <button type="submit">Submit</button>
       </Form>
     ));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const submit = screen.getByRole('button', { name: 'Submit' });
+
+    await user.click(submit);
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('error')).toBe(null);
@@ -923,53 +919,53 @@ describe('<Form />', () => {
       expect(screen.getByTestId('name-error')).toHaveTextContent('field error');
     });
 
-    it('removes errors for every field that changes within a single commit', async () => {
-      const errors = { a: 'A error', b: 'B error', c: 'C error' };
+      it('removes errors for every field that changes within a single commit', async () => {
+        const errors = { a: 'A error', b: 'B error', c: 'C error' };
 
-      function MultiChangeApp() {
-        const [a, setA] = createSignal('');
-        const [b, setB] = createSignal('');
-        const [c] = createSignal('');
+        function MultiChangeApp() {
+          const [a, setA] = createSignal(false);
+          const [b, setB] = createSignal(false);
+          const [c, setC] = createSignal(false);
 
-        return (
-          <Form errors={errors}>
-            <Field.Root name="a">
-              <Field.Control value={a()} />
-              <Field.Error data-testid="a-error" />
-            </Field.Root>
-            <Field.Root name="b">
-              <Field.Control value={b()} />
-              <Field.Error data-testid="b-error" />
-            </Field.Root>
-            <Field.Root name="c">
-              <Field.Control value={c()} />
-              <Field.Error data-testid="c-error" />
-            </Field.Root>
-            <button
-              type="button"
-              onClick={() => {
-                setA('a');
-                setB('b');
-              }}
-            >
-              Change both
-            </button>
-          </Form>
-        );
-      }
+          return (
+            <Form errors={errors}>
+              <Field.Root name="a">
+                <Switch.Root checked={a()} onCheckedChange={setA} />
+                <Field.Error data-testid="a-error" />
+              </Field.Root>
+              <Field.Root name="b">
+                <Switch.Root checked={b()} onCheckedChange={setB} />
+                <Field.Error data-testid="b-error" />
+              </Field.Root>
+              <Field.Root name="c">
+                <Switch.Root checked={c()} onCheckedChange={setC} />
+                <Field.Error data-testid="c-error" />
+              </Field.Root>
+              <button
+                type="button"
+                onClick={() => {
+                  setA(true);
+                  setB(true);
+                }}
+              >
+                Change both
+              </button>
+            </Form>
+          );
+        }
 
-      render(() => <MultiChangeApp />);
+        render(() => <MultiChangeApp />);
 
-      expect(screen.queryByTestId('a-error')).not.toBe(null);
-      expect(screen.queryByTestId('b-error')).not.toBe(null);
-      expect(screen.queryByTestId('c-error')).not.toBe(null);
+        expect(screen.queryByTestId('a-error')).not.toBe(null);
+        expect(screen.queryByTestId('b-error')).not.toBe(null);
+        expect(screen.queryByTestId('c-error')).not.toBe(null);
 
-      fireEvent.click(screen.getByText('Change both'));
+        fireEvent.click(screen.getByText('Change both'));
 
-      expect(screen.queryByTestId('a-error')).toBe(null);
-      expect(screen.queryByTestId('b-error')).toBe(null);
-      expect(screen.queryByTestId('c-error')).not.toBe(null);
-    });
+        expect(screen.queryByTestId('a-error')).toBe(null);
+        expect(screen.queryByTestId('b-error')).toBe(null);
+        expect(screen.queryByTestId('c-error')).not.toBe(null);
+      });
   });
 
   describe('prop: onFormSubmit', () => {
@@ -981,6 +977,11 @@ describe('<Form />', () => {
           <Field.Root name="username">
             <Field.Control defaultValue="alice132" />
           </Field.Root>
+          <Field.Root name="quantity">
+            <NumberField.Root defaultValue={5}>
+              <NumberField.Input />
+            </NumberField.Root>
+          </Field.Root>
           <button type="submit">submit</button>
         </Form>
       ));
@@ -990,6 +991,7 @@ describe('<Form />', () => {
       expect(submitSpy.mock.calls.length).toBe(1);
       expect(submitSpy.mock.results.at(-1)?.value.formValues).toEqual({
         username: 'alice132',
+        quantity: 5,
       });
       expect(submitSpy.mock.results.at(-1)?.value.eventDetails.event.defaultPrevented).toBe(true);
     });
@@ -1063,7 +1065,9 @@ describe('<Form />', () => {
               <Field.Error data-testid="error" />
             </Field.Root>
             <Field.Root name="quantity" validate={() => 'error'}>
-              <Field.Control defaultValue="5" />
+              <NumberField.Root defaultValue={5}>
+                <NumberField.Input />
+              </NumberField.Root>
               <Field.Error data-testid="error" />
             </Field.Root>
             <button type="submit">submit</button>
@@ -1091,7 +1095,9 @@ describe('<Form />', () => {
               <Field.Error data-testid="error" />
             </Field.Root>
             <Field.Root name="quantity" validate={() => 'number field error'}>
-              <Field.Control defaultValue="5" />
+              <NumberField.Root defaultValue={5}>
+                <NumberField.Input />
+              </NumberField.Root>
               <Field.Error data-testid="error" />
             </Field.Root>
             <button type="submit">submit</button>
@@ -1109,7 +1115,8 @@ describe('<Form />', () => {
       expect(screen.queryByTestId('error')).toHaveTextContent('number field error');
     });
 
-    it('targets only the current registration after name, id, and control replacement', async () => {
+    // Solid: there is no StrictMode double-mount; the case runs once with the same steps.
+    it('targets only the current Strict Mode registration after name, id, and control replacement', async () => {
       const initialValidate = vi.fn(() => null);
       const renamedValidate = vi.fn(() => null);
       const replacementValidate = vi.fn(() => null);

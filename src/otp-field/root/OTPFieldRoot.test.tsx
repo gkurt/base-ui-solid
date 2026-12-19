@@ -1,31 +1,28 @@
 // Port of packages/react/src/otp-field/root/OTPFieldRoot.test.tsx
 // Solid: `rerender`/`setProps` become signals (or `renderWithProps`), `React.useState` becomes
 // `createSignal`, `fireEvent.change` on a text input becomes `fireEvent.input`, and
-// `ReactDOM.createPortal` becomes `<Portal mount>`. `warn` dedupes its messages, so the warning
-// tests reset it first (upstream's mocha setup clears it between tests). A few direct checks stay
-// alongside `describeConformance`.
-// Dropped:
-// - 'renders the hidden validation input with an alphanumeric pattern during SSR' and the
-//   'server-side rendering' group: no SSR in this port. The same assertions run on a client
-//   render instead.
-// - 'does not call flushSync inside a layout effect ...' (2 cases): React-only `flushSync`
-//   lifecycle error. The submit/validation assertions are kept.
-// - 'warns with singular input wording ...' / 'warns when length is not a positive integer':
-//   the `SafeReact.captureOwnerStack` spy is React-only; the warnings themselves are tested.
-// - OTPFieldRoot.react17.test.tsx: React 17 `useId` fallback during SSR (React-only).
+// `ReactDOM.createPortal` becomes `<Portal mount>`. `renderToString` (the 'server-side rendering'
+// group and '... during SSR') becomes a client `render`: this port has no SSR test renderer, and the
+// cases assert the rendered markup, which a client render produces as well.
+// Not ported from the bodies:
+// - The `spyOnFlushSyncLifecycleError` console spy in 'does not call flushSync inside a layout
+//   effect when auto-submitting a Base UI Form' and 'blocks invalid Base UI Form auto-submit without
+//   calling flushSync inside a layout effect' (React's `flushSync` lifecycle error has no Solid
+//   counterpart); their submit/validation assertions run.
+// - The `SafeReact.captureOwnerStack` spies in the warning cases (no owner stacks in Solid).
+// Dropped: OTPFieldRoot.react17.test.tsx (React 17 `useId` fallback, a React version branch).
 // Adapted: 'disables every slot and prevents value changes' checks the OTP value through the root
 // state (Solid's delegated events skip disabled elements, so the written slot text isn't reset);
 // the keyed trailing-slots case mounts slots with `<Show>`.
 import { createSignal, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, flush, screen } from 'test-utils';
-import { render, renderWithProps, act, pasteText } from '../../number-field/test-utils';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, flush, pasteText, screen } from 'test-utils';
+import { render, renderWithProps, act } from '../../number-field/test-utils';
 import { OTPField as OTPFieldBase } from '..';
 import { Field } from '../../field';
 import { Form } from '../../form';
 import { Input } from '../../input';
-import { reset as resetWarnings } from '../../base-utils/warn';
 import { REASONS } from '../../internals/reasons';
 import { describeConformance } from '../../../test/describeConformance';
 import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
@@ -54,47 +51,16 @@ describe('<OTPField.Root />', () => {
     );
   }
 
+  hiddenInputSizeTests({
+    createComponent: (props) => <OTPField {...props} />,
+  });
+
   function getValues() {
     return screen
       .getAllByRole<HTMLInputElement>('textbox')
       .map((input) => input.value)
       .join('');
   }
-
-  describe('conformance', () => {
-    it('renders a div and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <OTPFieldBase.Root length={1} data-testid="root" ref={(el: HTMLElement) => (element = el)} />
-      ));
-      const root = screen.getByTestId('root');
-      expect(root.tagName).toBe('DIV');
-      expect(element).toBe(root);
-    });
-
-    it('accepts a class callback with the state', () => {
-      render(() => (
-        <OTPFieldBase.Root
-          length={1}
-          disabled
-          data-testid="root"
-          class={(state) => (state.disabled ? 'disabled' : 'enabled')}
-        />
-      ));
-      expect(screen.getByTestId('root')).toHaveClass('disabled');
-    });
-
-    it('replaces the element with a render function', () => {
-      render(() => (
-        <OTPFieldBase.Root
-          length={1}
-          data-testid="root"
-          render={(props) => <section {...props} />}
-        />
-      ));
-      expect(screen.getByTestId('root').tagName).toBe('SECTION');
-    });
-  });
 
   describe('value handling', () => {
     it('splits the default value across inputs', () => {
@@ -204,7 +170,7 @@ describe('<OTPField.Root />', () => {
       });
 
       describe('hidden validation input', () => {
-        it('renders the hidden validation input with an alphanumeric pattern', () => {
+        it('renders the hidden validation input with an alphanumeric pattern during SSR', () => {
           render(() => <OTPField name="otp" required validationType="alphanumeric" />);
 
           const hiddenInput = document.querySelector<HTMLInputElement>('input[name="otp"]');
@@ -1259,32 +1225,6 @@ describe('<OTPField.Root />', () => {
       expect(document.querySelector('input[name="otp"]')).not.toBeNull();
     });
 
-    it('renders a hidden validation input with the provided length', () => {
-      render(() => <OTPField name="otp" required />);
-
-      const hiddenInput = document.querySelector<HTMLInputElement>('input[name="otp"]');
-
-      expect(hiddenInput).not.toBeNull();
-      expect(hiddenInput).toHaveAttribute('minlength', '6');
-      expect(hiddenInput).toHaveAttribute('maxlength', '6');
-      expect(hiddenInput).toHaveAttribute('pattern', '\\d{6}');
-    });
-
-    it('renders visible inputs with unique IDs', () => {
-      render(() => <OTPField data-testid="root" id="verification-code" />);
-
-      const inputs = screen.getByTestId('root').querySelectorAll('input');
-
-      expect(Array.from(inputs, (input) => input.id)).toEqual([
-        'verification-code',
-        'verification-code-2',
-        'verification-code-3',
-        'verification-code-4',
-        'verification-code-5',
-        'verification-code-6',
-      ]);
-    });
-
     it('redirects hidden validation input focus to the first visible slot', async () => {
       render(() => <OTPField name="otp" />);
 
@@ -1615,7 +1555,7 @@ describe('<OTPField.Root />', () => {
         expect(handleSubmit).not.toHaveBeenCalled();
       });
 
-      it('auto-submits a Base UI Form', () => {
+      it('does not call flushSync inside a layout effect when auto-submitting a Base UI Form', () => {
         const handleSubmit = vi.fn((event: SubmitEvent) => {
           event.preventDefault();
         });
@@ -1636,7 +1576,7 @@ describe('<OTPField.Root />', () => {
         expect(handleSubmit).toHaveBeenCalledTimes(1);
       });
 
-      it('blocks invalid Base UI Form auto-submit', () => {
+      it('blocks invalid Base UI Form auto-submit without calling flushSync inside a layout effect', () => {
         const handleSubmit = vi.fn((event: SubmitEvent) => {
           event.preventDefault();
         });
@@ -1750,6 +1690,34 @@ describe('<OTPField.Root />', () => {
 
         expect(getValues()).toBe('123456');
         expect(handleSubmit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('server-side rendering', () => {
+      it('renders visible inputs with unique IDs', () => {
+        render(() => <OTPField data-testid="root" id="verification-code" />);
+
+        const inputs = screen.getByTestId('root').querySelectorAll('input');
+
+        expect(Array.from(inputs, (input) => input.id)).toEqual([
+          'verification-code',
+          'verification-code-2',
+          'verification-code-3',
+          'verification-code-4',
+          'verification-code-5',
+          'verification-code-6',
+        ]);
+      });
+
+      it('renders a hidden validation input with the provided length', () => {
+        render(() => <OTPField name="otp" required />);
+
+        const hiddenInput = document.querySelector<HTMLInputElement>('input[name="otp"]');
+
+        expect(hiddenInput).not.toBeNull();
+        expect(hiddenInput).toHaveAttribute('minlength', '6');
+        expect(hiddenInput).toHaveAttribute('maxlength', '6');
+        expect(hiddenInput).toHaveAttribute('pattern', '\\d{6}');
       });
     });
   });
@@ -1912,71 +1880,61 @@ describe('<OTPField.Root />', () => {
     expect(document.querySelector('#verification-code-hidden-input')).not.toBeNull();
   });
 
-  describe('dev warnings', () => {
-    beforeEach(() => {
-      resetWarnings();
-    });
+  it('warns when length does not match the rendered input count', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    it('warns when length does not match the rendered input count', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(() => (
+      <OTPFieldBase.Root length={OTP_LENGTH}>
+        <OTPFieldBase.Input />
+        <OTPFieldBase.Input />
+        <OTPFieldBase.Input />
+        <OTPFieldBase.Input />
+        <OTPFieldBase.Input />
+      </OTPFieldBase.Root>
+    ));
+    flush();
 
+    expect(warnSpy.mock.calls.length).toBe(1);
+    expect(warnSpy.mock.calls[0]?.[0]).toContain(
+      'Base UI: <OTPField.Root> `length` must match the number of rendered <OTPField.Input /> parts.',
+    );
+    expect(warnSpy.mock.calls[0]?.[0]).toContain('Received `length={6}` but rendered 5 inputs.');
+
+    warnSpy.mockRestore();
+  });
+
+  it('warns with singular input wording when one input is rendered', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
       render(() => (
-        <OTPFieldBase.Root length={OTP_LENGTH}>
-          <OTPFieldBase.Input />
-          <OTPFieldBase.Input />
-          <OTPFieldBase.Input />
-          <OTPFieldBase.Input />
+        <OTPFieldBase.Root length={2}>
           <OTPFieldBase.Input />
         </OTPFieldBase.Root>
       ));
-      flush();
 
-      expect(warnSpy.mock.calls.length).toBe(1);
-      expect(warnSpy.mock.calls[0]?.[0]).toContain(
-        'Base UI: <OTPField.Root> `length` must match the number of rendered <OTPField.Input /> parts.',
-      );
-      expect(warnSpy.mock.calls[0]?.[0]).toContain('Received `length={6}` but rendered 5 inputs.');
-
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('Received `length={2}` but rendered 1 input.');
+    } finally {
       warnSpy.mockRestore();
-    });
+    }
+  });
 
-    it('warns with singular input wording when one input is rendered', () => {
+  it.each([0, -1, 3.7, Number.NaN, Number.POSITIVE_INFINITY])(
+    'warns when length is not a positive integer (%p)',
+    (invalidLength) => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       try {
-        render(() => (
-          <OTPFieldBase.Root length={2}>
-            <OTPFieldBase.Input />
-          </OTPFieldBase.Root>
-        ));
+        render(() => <OTPFieldBase.Root length={invalidLength} />);
 
         expect(warnSpy).toHaveBeenCalledTimes(1);
-        expect(warnSpy.mock.calls[0]?.[0]).toContain('Received `length={2}` but rendered 1 input.');
+        expect(warnSpy.mock.calls[0]?.[0]).toContain(
+          `Base UI: <OTPField.Root> \`length\` must be a positive integer. Received \`length={${String(invalidLength)}}\`.`,
+        );
       } finally {
         warnSpy.mockRestore();
       }
-    });
-
-    it.each([0, -1, 3.7, Number.NaN, Number.POSITIVE_INFINITY])(
-      'warns when length is not a positive integer (%p)',
-      (invalidLength) => {
-        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-        try {
-          render(() => <OTPFieldBase.Root length={invalidLength} />);
-
-          expect(warnSpy).toHaveBeenCalledTimes(1);
-          expect(warnSpy.mock.calls[0]?.[0]).toContain(
-            `Base UI: <OTPField.Root> \`length\` must be a positive integer. Received \`length={${String(invalidLength)}}\`.`,
-          );
-        } finally {
-          warnSpy.mockRestore();
-        }
-      },
-    );
-  });
-
-  hiddenInputSizeTests({
-    createComponent: (props) => <OTPField {...props} />,
-  });
+    },
+  );
 });

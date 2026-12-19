@@ -1,9 +1,10 @@
 // Port of packages/react/src/meter/indicator/MeterIndicator.test.tsx
-// Dropped: the browser-only computed-style cases (skipped in JSDOM).
+// `toHaveComputedStyle` (chai-dom, upstream's test utils) becomes `getComputedStyle` checks.
 import { expect, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Meter } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Meter.Indicator />', () => {
   describeConformance((props) => <Meter.Indicator {...props} />, () => ({
@@ -48,6 +49,40 @@ describe('<Meter.Indicator />', () => {
       ));
 
       expect(screen.getByTestId('indicator').style.width).toBe('0%');
+    });
+  });
+
+  describe.skipIf(isJSDOM)('internal styles', () => {
+    it('sets positioning styles', () => {
+      render(() => (
+        <Meter.Root value={33} style={{ width: '100px' }}>
+          <Meter.Track>
+            <Meter.Indicator data-testid="indicator" />
+          </Meter.Track>
+        </Meter.Root>
+      ));
+
+      const indicator = screen.getByTestId('indicator');
+
+      const computed = getComputedStyle(indicator);
+      expect(computed.left).toBe('0px');
+      expect(computed.width).toBe('33px');
+    });
+
+    it('sets zero width when value is 0', () => {
+      render(() => (
+        <Meter.Root value={0} style={{ width: '100px' }}>
+          <Meter.Track>
+            <Meter.Indicator data-testid="indicator" />
+          </Meter.Track>
+        </Meter.Root>
+      ));
+
+      const indicator = screen.getByTestId('indicator');
+
+      const computed = getComputedStyle(indicator);
+      expect(computed.insetInlineStart).toBe('0px');
+      expect(computed.width).toBe('0px');
     });
   });
 });

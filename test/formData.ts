@@ -1,4 +1,5 @@
 // Port of packages/react/test/formData.ts
+// React's `React.FormEvent<HTMLFormElement>` becomes the native `SubmitEvent`.
 import { vi } from 'vitest';
 
 /**

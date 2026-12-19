@@ -49,7 +49,8 @@ export interface ToolbarLinkState {
   orientation: ToolbarRoot.Orientation;
 }
 
-export interface ToolbarLinkProps extends BaseUIComponentProps<'a', ToolbarLinkState> {}
+export interface ToolbarLinkProps
+  extends BaseUIComponentProps<'a', ToolbarLinkState, JSX.IntrinsicElements['a']> {}
 
 export namespace ToolbarLink {
   export type State = ToolbarLinkState;

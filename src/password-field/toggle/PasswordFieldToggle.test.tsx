@@ -1,11 +1,8 @@
 // Port of packages/react/src/password-field/toggle/PasswordFieldToggle.test.tsx
 // Solid: `act` becomes a direct call followed by `flush()`; `render={<span />}` becomes a tag name.
-// A few direct checks stay alongside `describeConformance`.
-// Dropped:
-// - "focus management" (`skipIf(isJSDOM)` upstream): needs real browser pointer and keyboard
-//   input (vitest/browser), since Testing Library's `user.click` moves focus itself.
-import { describe, expect, it, vi } from 'vitest';
-import { flush, render, screen } from 'test-utils';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { flush, render, resetBrowserPointer, screen } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { PasswordFieldPreview as PasswordField } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -22,19 +19,6 @@ describe('<PasswordField.Toggle />', () => {
       return render(() => <PasswordField.Root>{node()}</PasswordField.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a button and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <PasswordField.Root>
-          <PasswordField.Toggle ref={(el: HTMLElement) => (element = el)} />
-        </PasswordField.Root>
-      ));
-      expect(screen.getByRole('button').tagName).toBe('BUTTON');
-      expect(element).toBe(screen.getByRole('button'));
-    });
-  });
 
   it('toggles the password visibility when clicked', () => {
     render(() => (
@@ -143,6 +127,115 @@ describe('<PasswordField.Toggle />', () => {
       click(button);
 
       expect(input).toHaveAttribute('type', 'password');
+    });
+  });
+
+  describe.skipIf(isJSDOM)('focus management', () => {
+    it('keeps focus and the selection on the input when toggled with a pointer', async () => {
+      onTestFinished(resetBrowserPointer);
+      const { userEvent } = await import('vitest/browser');
+      render(() => (
+        <PasswordField.Root>
+          <PasswordField.Input defaultValue="hunter2" />
+          <PasswordField.Toggle />
+        </PasswordField.Root>
+      ));
+
+      const input = document.querySelector('input')!;
+
+      input.focus();
+      input.setSelectionRange(2, 4);
+      flush();
+
+      await userEvent.click(screen.getByRole('button'));
+      flush();
+
+      expect(input).toHaveFocus();
+      expect(input).toHaveAttribute('type', 'text');
+      // No explicit restoration: focus never leaves the input, and the browser keeps the
+      // selection across the `password`/`text` swap on its own.
+      expect(input.selectionStart).toBe(2);
+      expect(input.selectionEnd).toBe(4);
+    });
+
+    it('keeps focus on the input when toggled with a pointer inside a closed shadow root', async () => {
+      onTestFinished(resetBrowserPointer);
+      const { userEvent } = await import('vitest/browser');
+      const host = document.body.appendChild(document.createElement('div'));
+      const shadowRoot = host.attachShadow({ mode: 'closed' });
+      const container = shadowRoot.appendChild(document.createElement('div'));
+      onTestFinished(() => host.remove());
+
+      render(
+        () => (
+          <PasswordField.Root>
+            <PasswordField.Input />
+            <PasswordField.Toggle />
+          </PasswordField.Root>
+        ),
+        { container },
+      );
+
+      const input = shadowRoot.querySelector('input')!;
+
+      input.focus();
+      flush();
+
+      expect(shadowRoot.activeElement).toBe(input);
+
+      // A locator can't reach into a closed shadow root, so click the host where the toggle is.
+      const buttonRect = shadowRoot.querySelector('button')!.getBoundingClientRect();
+      const hostRect = host.getBoundingClientRect();
+      await userEvent.click(host, {
+        position: {
+          x: buttonRect.left - hostRect.left + buttonRect.width / 2,
+          y: buttonRect.top - hostRect.top + buttonRect.height / 2,
+        },
+      });
+      flush();
+
+      expect(shadowRoot.activeElement).toBe(input);
+      expect(input).toHaveAttribute('type', 'text');
+    });
+
+    it('moves focus to the toggle when it is pressed while the input is not focused', async () => {
+      onTestFinished(resetBrowserPointer);
+      const { userEvent } = await import('vitest/browser');
+      render(() => (
+        <PasswordField.Root>
+          <PasswordField.Input />
+          <PasswordField.Toggle />
+        </PasswordField.Root>
+      ));
+
+      const button = screen.getByRole('button');
+
+      await userEvent.click(button);
+      flush();
+
+      expect(button).toHaveFocus();
+      expect(document.querySelector('input')).toHaveAttribute('type', 'text');
+    });
+
+    it('keeps focus on the toggle when activated with the keyboard', async () => {
+      const { userEvent } = await import('vitest/browser');
+      render(() => (
+        <PasswordField.Root>
+          <PasswordField.Input />
+          <PasswordField.Toggle />
+        </PasswordField.Root>
+      ));
+
+      const button = screen.getByRole('button');
+
+      button.focus();
+      flush();
+
+      await userEvent.keyboard('[Space]');
+      flush();
+
+      expect(button).toHaveFocus();
+      expect(document.querySelector('input')).toHaveAttribute('type', 'text');
     });
   });
 

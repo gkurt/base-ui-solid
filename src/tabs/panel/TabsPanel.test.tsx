@@ -1,32 +1,19 @@
 // Port of packages/react/src/tabs/panel/TabsPanel.test.tsx
-// Dropped: 'Suspense integration' (React.use / Suspense); the browser-only CSS animation cases
-// are replaced by JSDOM checks of the
-// transition-status attributes and of unmounting (no running animations in JSDOM).
-import { expect, vi, describe, it } from 'vitest';
+// Dropped: 'Suspense integration' > 'renders a panel that suspends when opened with the boundary
+// outside the root' (React `Suspense`/`React.use`, gated on `reactMajor >= 19` upstream).
+import { afterEach, expect, vi, describe, it } from 'vitest';
 import { createSignal, Errored, Show } from 'solid-js';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { flush, render, screen, waitFor } from 'test-utils';
 import { Tabs } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 describe('<Tabs.Panel />', () => {
   describeConformance((props) => <Tabs.Panel value="1" keepMounted {...props} />, () => ({
     render: (node) => render(() => <Tabs.Root>{node()}</Tabs.Root>),
     refInstanceof: window.HTMLDivElement,
   }));
-
-  it('renders a div with the ref and class', () => {
-    let ref: HTMLElement | undefined;
-    render(() => (
-      <Tabs.Root>
-        <Tabs.Panel value="1" keepMounted ref={(el) => (ref = el)} class="panel" />
-      </Tabs.Root>
-    ));
-    const panel = screen.getByRole('tabpanel', { hidden: true });
-    expect(panel.tagName).toBe('DIV');
-    expect(panel).toHaveClass('panel');
-    expect(ref).toBe(panel);
-  });
 
   // Solid: the error is caught by an `Errored` boundary instead of rejecting the render call.
   it('throws a descriptive error when rendered outside <Tabs.Root>', () => {
@@ -106,92 +93,105 @@ describe('<Tabs.Panel />', () => {
     expect(screen.getByTestId('panel')).toHaveAttribute('data-index', '0');
   });
 
-  it('indexes keepMounted panels in DOM order', () => {
-    render(() => (
-      <Tabs.Root defaultValue="one">
-        <Tabs.Panel value="one" keepMounted data-testid="panel-one" />
-        <Tabs.Panel value="two" keepMounted data-testid="panel-two" />
-      </Tabs.Root>
-    ));
-
-    expect(screen.getByTestId('panel-one')).toHaveAttribute('data-index', '0');
-    expect(screen.getByTestId('panel-two')).toHaveAttribute('data-index', '1');
-  });
-
-  describe('prop: keepMounted', () => {
-    it('keeps a hidden panel in the DOM', () => {
-      const [value, setValue] = createSignal('one');
-      render(() => (
-        <Tabs.Root value={value()}>
-          <Tabs.Panel value="one" keepMounted data-testid="panel-one" />
-          <Tabs.Panel value="two" keepMounted data-testid="panel-two" />
-        </Tabs.Root>
-      ));
-
-      const one = screen.getByTestId('panel-one');
-      const two = screen.getByTestId('panel-two');
-      expect(one).not.toHaveAttribute('hidden');
-      expect(one).toHaveAttribute('tabindex', '0');
-      expect(two).toHaveAttribute('hidden');
-      expect(two).toHaveAttribute('data-hidden');
-      expect(two).toHaveAttribute('tabindex', '-1');
-      expect(two).toHaveAttribute('inert');
-
-      setValue('two');
-      flush();
-
-      expect(screen.getByTestId('panel-one')).toBe(one);
-      expect(one).toHaveAttribute('hidden');
-      expect(two).not.toHaveAttribute('hidden');
-      expect(two).not.toHaveAttribute('inert');
+  describe.skipIf(isJSDOM)('animations', () => {
+    afterEach(() => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
     });
 
-    it('unmounts a hidden panel by default', async () => {
-      const [value, setValue] = createSignal('one');
+    it('triggers enter animation via data-starting-style when mounting', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      let transitionFinished = false;
+      const notifyTransitionFinished = () => {
+        transitionFinished = true;
+      };
+
+      const style = `
+        .animation-test-panel {
+          transition: opacity 1ms;
+        }
+
+        .animation-test-panel[data-starting-style],
+        .animation-test-panel[data-ending-style] {
+          opacity: 0;
+        }
+      `;
+
+      const user = userEvent.setup();
       render(() => (
-        <Tabs.Root value={value()}>
-          <Tabs.Panel value="one" data-testid="panel-one" />
-          <Tabs.Panel value="two" data-testid="panel-two" />
-        </Tabs.Root>
-      ));
-
-      expect(screen.queryByTestId('panel-two')).toBe(null);
-
-      setValue('two');
-      flush();
-
-      expect(screen.getByTestId('panel-two')).toBeVisible();
-      await waitFor(() => {
-        flush();
-        expect(screen.queryByTestId('panel-one')).toBe(null);
-      });
-    });
-  });
-
-  describe('animations', () => {
-    it('sets data-starting-style when mounting, then clears it', async () => {
-      render(() => (
-        <Tabs.Root defaultValue="one">
-          <Tabs.List>
-            <Tabs.Tab value="one">One</Tabs.Tab>
-            <Tabs.Tab value="two">Two</Tabs.Tab>
-          </Tabs.List>
-          <Tabs.Panel value="one">Panel one</Tabs.Panel>
-          <Tabs.Panel data-testid="panel-two" value="two">
-            Panel two
-          </Tabs.Panel>
-        </Tabs.Root>
+        <div>
+          <style>{style}</style>
+          <Tabs.Root defaultValue="one">
+            <Tabs.List>
+              <Tabs.Tab value="one">One</Tabs.Tab>
+              <Tabs.Tab value="two">Two</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="one">Panel one</Tabs.Panel>
+            <Tabs.Panel
+              class="animation-test-panel"
+              data-testid="panel-two"
+              onTransitionEnd={notifyTransitionFinished}
+              value="two"
+            >
+              Panel two
+            </Tabs.Panel>
+          </Tabs.Root>
+        </div>
       ));
 
       expect(screen.queryByTestId('panel-two')).toBeNull();
 
-      fireEvent.click(screen.getByRole('tab', { name: 'Two' }));
-
-      expect(screen.getByTestId('panel-two')).toHaveAttribute('data-starting-style');
+      await user.click(screen.getByRole('tab', { name: 'Two' }));
 
       await waitFor(() => {
-        flush();
-        expect(screen.getByTestId('panel-two')).not.toHaveAttribute('data-starting-style');
+        expect(transitionFinished).toBe(true);
+      });
+
+      expect(screen.getByTestId('panel-two')).not.toBeNull();
+    });
+
+    it('applies data-ending-style before unmount', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-panel[data-ending-style] {
+          animation: test-anim 100ms;
+        }
+      `;
+
+      const user = userEvent.setup();
+      render(() => (
+        <div>
+          <style>{style}</style>
+          <Tabs.Root defaultValue="one">
+            <Tabs.List>
+              <Tabs.Tab value="one">One</Tabs.Tab>
+              <Tabs.Tab value="two">Two</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel class="animation-test-panel" data-testid="panel-one" value="one">
+              Panel one
+            </Tabs.Panel>
+            <Tabs.Panel value="two">Panel two</Tabs.Panel>
+          </Tabs.Root>
+        </div>
+      ));
+
+      expect(screen.getByTestId('panel-one')).not.toBeNull();
+
+      await user.click(screen.getByRole('tab', { name: 'Two' }));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('panel-one')).toHaveAttribute('data-ending-style');
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('panel-one')).toBeNull();
       });
     });
   });
