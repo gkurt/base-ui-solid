@@ -15,16 +15,6 @@ describe('useTransitionStatus', () => {
     return <div data-testid="status" data-status={transitionStatus() ?? 'none'} />;
   }
 
-  // Upstream: `await act(async () => frame(0))`, which also renders the update React schedules
-  // from the frame. The port applies it in a task after the frame (see `requestAfterFrame`).
-  async function runFrame(frame: FrameRequestCallback) {
-    frame(0);
-    await new Promise((resolve) => {
-      setTimeout(resolve);
-    });
-    flush();
-  }
-
   function renderTest(initialOpen: boolean) {
     const [open, setOpen] = createSignal(initialOpen);
     render(() => <Test open={open()} />);
@@ -43,7 +33,7 @@ describe('useTransitionStatus', () => {
     expect(requestSpy).not.toHaveBeenCalled();
   });
 
-  it('clears the starting status on the next frame after opening', async () => {
+  it('clears the starting status on the next frame after opening', () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(AnimationFrame, 'request').mockImplementation((callback) => {
       frames.push(callback);
@@ -56,12 +46,13 @@ describe('useTransitionStatus', () => {
     expect(screen.getByTestId('status')).toHaveAttribute('data-status', 'starting');
     expect(frames).toHaveLength(1);
 
-    await runFrame(frames[0]);
+    frames[0](0);
+    flush();
 
     expect(screen.getByTestId('status')).toHaveAttribute('data-status', 'none');
   });
 
-  it('clears a stale ending status when reopened before the exit settles', async () => {
+  it('clears a stale ending status when reopened before the exit settles', () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(AnimationFrame, 'request').mockImplementation((callback) => {
       frames.push(callback);
@@ -75,7 +66,8 @@ describe('useTransitionStatus', () => {
     setOpen(true);
     expect(frames).toHaveLength(1);
 
-    await runFrame(frames[0]);
+    frames[0](0);
+    flush();
 
     expect(screen.getByTestId('status')).toHaveAttribute('data-status', 'none');
   });
@@ -114,7 +106,7 @@ describe('useTransitionStatus', () => {
     expect(api.transitionStatus()).toBe('starting');
   });
 
-  it('goes through starting and idle with enableIdleState', async () => {
+  it('goes through starting and idle with enableIdleState', () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(AnimationFrame, 'request').mockImplementation((callback) => {
       frames.push(callback);
@@ -131,7 +123,8 @@ describe('useTransitionStatus', () => {
     flush();
     expect(api.transitionStatus()).toBe('starting');
 
-    await runFrame(frames.at(-1)!);
+    frames.at(-1)!(0);
+    flush();
     expect(api.transitionStatus()).toBe('idle');
   });
 });

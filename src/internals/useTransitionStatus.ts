@@ -9,21 +9,23 @@ import { createEffect, createMemo, createSignal, untrack, type Accessor } from '
 import { AnimationFrame } from '../base-utils/useAnimationFrame';
 
 /**
- * Solid-only: runs `fn` in a task after the next animation frame and returns a canceller.
- * Upstream calls `setState` from the frame callback; React renders that update in a later
- * scheduler task, after the browser has styled the frame, so an element that mounted with
+ * Solid-only: requests `fn` on the next animation frame, as upstream does, and returns a
+ * canceller. Upstream calls `setState` from the frame callback; React renders that update in a
+ * later scheduler task, after the browser has styled the frame, so an element that mounted with
  * `data-starting-style` is styled with it once and its CSS transition runs. A Solid write lands in
- * the frame callback's own microtask, before style, so the starting style would never be computed.
- * The extra task restores React's order.
+ * the frame callback's own microtask, before the browser styles the frame, so the starting style
+ * would never be computed. Reading layout first makes the browser style the mounted element.
  */
 function requestAfterFrame(fn: () => void) {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
   const frame = AnimationFrame.request(() => {
-    timeout = setTimeout(fn);
+    if (typeof document !== 'undefined') {
+      // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+      document.documentElement.offsetWidth;
+    }
+    fn();
   });
   return () => {
     AnimationFrame.cancel(frame);
-    clearTimeout(timeout);
   };
 }
 
