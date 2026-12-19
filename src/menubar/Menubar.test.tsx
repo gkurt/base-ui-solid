@@ -1,15 +1,10 @@
 // Port of packages/react/src/menubar/Menubar.test.tsx
 //
 // Solid: rewritten against `test-utils` and `@testing-library/user-event`; `act(...)` becomes
-// `flush()`. The upstream browser-only (`skipIf(isJSDOM)`, `vitest-browser-react`) click, hover and
-// Escape cases run here with user-event in jsdom.
-// Dropped:
-// - `closeOnClick on nested items behavior` (`skipIf(isJSDOM)`): moving the pointer from the
-//   submenu trigger to an item relies on `safePolygon` with real layout; in jsdom every rect is
-//   empty, so the hover-opened submenu closes on `mouseleave` before the click.
-// - `scroll locking` (`skipIf(isJSDOM)`): needs real layout to measure the popup against the
-//   viewport width.
-// - `filterable menubar menus`: `Menu.FilterProvider`, `Menu.Input` and `Menu.List` are not ported.
+// `flush()`. Upstream's browser-only cases (`skipIf(isJSDOM)`) keep their gate and run in a real
+// browser (`VITEST_ENV=chromium`) with `vitest/browser`'s `userEvent`; upstream mounts those with
+// `vitest-browser-react`'s `render`, which here is the regular `render` (it has no act wrapper to
+// avoid).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, For } from 'solid-js';
@@ -19,18 +14,11 @@ import { Menubar } from '.';
 import { DirectionProvider } from '../direction-provider';
 import { Menu } from '../menu';
 import { describeConformance } from '../../test/describeConformance';
-
-// Port of packages/react/test/pointer.ts (`pressWithTouch`).
-function pressWithTouch(element: HTMLElement) {
-  fireEvent.pointerDown(element, { pointerType: 'touch' });
-  fireEvent.mouseDown(element);
-}
-
-function wait(ms: number) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+import { isJSDOM } from '../base-utils/testUtils';
+import { isScrollLocked } from '../../test/scrollLock';
+import { pressWithTouch } from '../../test/pointer';
+import { resetBrowserPointer } from '../../test/resetBrowserPointer';
+import { wait } from '../../test/wait';
 
 function focus(element: HTMLElement) {
   element.focus();
@@ -45,14 +33,8 @@ function touchClick(element: HTMLElement) {
 }
 
 describe('<Menubar />', () => {
-  describeConformance((props) => <Menubar {...props} />, () => ({
-    render: (node) => {
-      return render(() => <Menubar>{node()}</Menubar>);
-    },
-    refInstanceof: window.HTMLDivElement,
-  }));
-
-  beforeEach(() => {
+  beforeEach(async () => {
+    await resetBrowserPointer();
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
 
@@ -60,10 +42,12 @@ describe('<Menubar />', () => {
     vi.useRealTimers();
   });
 
-  it('renders a div', () => {
-    render(() => <Menubar data-testid="menubar" />);
-    expect(screen.getByTestId('menubar').tagName).toBe('DIV');
-  });
+  describeConformance((props) => <Menubar {...props} />, () => ({
+    render: (node) => {
+      return render(() => <Menubar>{node()}</Menubar>);
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
 
   it('ignores a delayed touch click immediately after focus opens another menu', async () => {
     const user = userEvent.setup();
@@ -236,27 +220,27 @@ describe('<Menubar />', () => {
     { name: 'detached triggers', Component: DetachedTriggerMenubar },
     { name: 'multiple contained triggers', Component: MultipleContainedTriggersMenubar },
   ])('when using $name', ({ Component: TestMenubar }) => {
-    describe('click interactions', () => {
+    describe.skipIf(isJSDOM)('click interactions', () => {
       it('should open the menu after clicking on its trigger and close it when clicking again', async () => {
-        const user = userEvent.setup({ delay: 30 });
+        const { userEvent: user } = await import('vitest/browser');
         render(() => <TestMenubar />);
 
         const fileTrigger = screen.getByTestId('file-trigger');
 
-        await user.click(fileTrigger);
+        await user.click(fileTrigger, { delay: 30 });
         await screen.findByTestId('file-menu');
 
         // Click again to close the menu
-        await user.click(fileTrigger);
+        await user.click(fileTrigger, { delay: 30 });
         await waitFor(() => {
           expect(screen.queryByTestId('file-menu')).toBe(null);
         });
       });
     });
 
-    describe('hover behavior', () => {
+    describe.skipIf(isJSDOM)('hover behavior', () => {
       it('should not open submenus on hover when no submenu is already open', async () => {
-        const user = userEvent.setup();
+        const { userEvent: user } = await import('vitest/browser');
         render(() => <TestMenubar />);
 
         const fileTrigger = screen.getByTestId('file-trigger');
@@ -268,7 +252,7 @@ describe('<Menubar />', () => {
       });
 
       it('should open submenus on hover when another submenu is already open', async () => {
-        const user = userEvent.setup();
+        const { userEvent: user } = await import('vitest/browser');
         render(() => <TestMenubar />);
 
         // First click to open the file menu
@@ -306,7 +290,7 @@ describe('<Menubar />', () => {
       });
 
       it('should open nested submenus on hover when parent menu is open', async () => {
-        const user = userEvent.setup();
+        const { userEvent: user } = await import('vitest/browser');
         render(() => <TestMenubar />);
 
         // First click to open the file menu
@@ -333,7 +317,7 @@ describe('<Menubar />', () => {
       });
 
       it('should open another menu on hover when a nested submenu is open', async () => {
-        const user = userEvent.setup();
+        const { userEvent: user } = await import('vitest/browser');
         render(() => <TestMenubar />);
 
         // First click to open the file menu
@@ -390,6 +374,59 @@ describe('<Menubar />', () => {
         await user.keyboard('{Enter}');
         await waitFor(() => {
           expect(screen.queryByTestId('file-menu')).not.toBe(null);
+        });
+      });
+    });
+
+    describe.skipIf(isJSDOM)('closeOnClick on nested items behavior', () => {
+      it('should respect closeOnClick on nested items when the menu was opened on click', async () => {
+        const { userEvent: user } = await import('vitest/browser');
+        render(() => <TestMenubar />);
+
+        const viewTrigger = screen.getByTestId('view-trigger');
+
+        await user.click(viewTrigger, { delay: 30 });
+        await screen.findByTestId('view-menu');
+
+        const layoutTrigger = screen.getByTestId('layout-trigger');
+        await user.hover(layoutTrigger);
+
+        await screen.findByTestId('layout-menu');
+
+        const layoutItem2 = screen.getByTestId('layout-item-2');
+        await user.click(layoutItem2, { delay: 30 });
+
+        // The layout menu should not close after clicking an item
+        await waitFor(() => {
+          expect(screen.queryByTestId('layout-menu')).not.toBe(null);
+        });
+      });
+
+      // https://github.com/mui/base-ui/issues/2092
+      it('should respect closeOnClick on nested items when the menu was opened on hover', async () => {
+        const { userEvent: user } = await import('vitest/browser');
+        render(() => <TestMenubar />);
+
+        const fileTrigger = screen.getByTestId('file-trigger');
+        const viewTrigger = screen.getByTestId('view-trigger');
+
+        await user.click(fileTrigger, { delay: 30 });
+        await screen.findByTestId('file-menu');
+
+        await user.hover(viewTrigger);
+        await screen.findByTestId('view-menu');
+
+        const layoutTrigger = screen.getByTestId('layout-trigger');
+        await user.hover(layoutTrigger);
+
+        await screen.findByTestId('layout-menu');
+
+        const layoutItem2 = screen.getByTestId('layout-item-2');
+        await user.click(layoutItem2, { delay: 30 });
+
+        // The layout menu should not close after clicking an item
+        await waitFor(() => {
+          expect(screen.queryByTestId('layout-menu')).not.toBe(null);
         });
       });
     });
@@ -532,7 +569,7 @@ describe('<Menubar />', () => {
         });
       });
 
-      it('should close the menu with Escape key', async () => {
+      it.skipIf(isJSDOM)('should close the menu with Escape key', async () => {
         const user = userEvent.setup();
         render(() => <TestMenubar />);
         const fileTrigger = screen.getByTestId('file-trigger');
@@ -603,7 +640,7 @@ describe('<Menubar />', () => {
         expect(shareTrigger).toHaveFocus();
       });
 
-      it('closes open submenus when navigating to the next menubar item with ArrowRight', async () => {
+      it.skipIf(!isJSDOM)('closes open submenus when navigating to the next menubar item with ArrowRight', async () => {
         const rootOnOpenChange = vi.fn();
         const submenuOnOpenChange = vi.fn();
         const nextOnOpenChange = vi.fn();
@@ -689,7 +726,8 @@ describe('<Menubar />', () => {
         expect(nextOnOpenChange.mock.lastCall?.[0]).toBe(true);
       });
 
-      it('should navigate between menus using left/right arrow keys when menus are open', async () => {
+      // Doesn't work in headless mode.
+      it.skipIf(!isJSDOM)('should navigate between menus using left/right arrow keys when menus are open', async () => {
         const user = userEvent.setup();
         render(() => <TestMenubar />);
         const fileTrigger = screen.getByTestId('file-trigger');
@@ -716,7 +754,7 @@ describe('<Menubar />', () => {
       });
     });
 
-    describe('mixed mouse and keyboard interactions', () => {
+    describe.skipIf(!isJSDOM)('mixed mouse and keyboard interactions', () => {
       it('should allow keyboard navigation after opening a menu with mouse click', async () => {
         const user = userEvent.setup();
         render(() => <TestMenubar />);
@@ -770,7 +808,7 @@ describe('<Menubar />', () => {
       });
     });
 
-    describe('touch interactions', () => {
+    describe.skipIf(!isJSDOM)('touch interactions', () => {
       it('closes the entire tree on a single outside press after opening a submenu', async () => {
         render(() => (
           <div>
@@ -801,7 +839,120 @@ describe('<Menubar />', () => {
       });
     });
 
-    describe('prop: loopFocus', () => {
+    describe.skipIf(isJSDOM)('scroll locking', () => {
+      it.each([
+        { name: 'unmounted while closed', keepMounted: false },
+        { name: 'kept mounted while closed', keepMounted: true },
+      ])(
+        'applies scroll lock when a touch-opened submenu $name covers the viewport width',
+        async ({ keepMounted }) => {
+          render(() => (
+            <Menubar modal style={{ display: 'flex' }}>
+              <Menu.Root>
+                <Menu.Trigger data-testid="file-trigger">File</Menu.Trigger>
+                <Menu.Portal keepMounted={keepMounted}>
+                  <Menu.Positioner data-testid="file-menu" style={{ width: 'calc(100vw - 10px)' }}>
+                    <Menu.Popup>
+                      <Menu.Item>Open</Menu.Item>
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+            </Menubar>
+          ));
+
+          const trigger = screen.getByTestId('file-trigger');
+
+          pressWithTouch(trigger);
+
+          const menu = await screen.findByRole('menu');
+          const doc = menu.ownerDocument;
+
+          await waitFor(() => {
+            expect(isScrollLocked(doc)).toBe(true);
+          });
+        },
+      );
+
+      it('does not apply scroll lock when a touch-opened submenu is narrower than the viewport', async () => {
+        render(() => (
+          <Menubar modal style={{ display: 'flex' }}>
+            <Menu.Root>
+              <Menu.Trigger data-testid="file-trigger">File</Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner data-testid="file-menu" style={{ width: '240px' }}>
+                  <Menu.Popup>
+                    <Menu.Item>Open</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </Menubar>
+        ));
+
+        const trigger = screen.getByTestId('file-trigger');
+
+        pressWithTouch(trigger);
+
+        const menu = await screen.findByRole('menu');
+        const doc = menu.ownerDocument;
+
+        expect(isScrollLocked(doc)).toBe(false);
+      });
+
+      it('updates scroll lock when handing off between top-level touch-opened menus', async () => {
+        render(() => (
+          <Menubar modal style={{ display: 'flex' }}>
+            <Menu.Root>
+              <Menu.Trigger data-testid="file-trigger">File</Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner data-testid="file-menu" style={{ width: 'calc(100vw - 10px)' }}>
+                  <Menu.Popup>
+                    <Menu.Item>Open</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+            <Menu.Root>
+              <Menu.Trigger data-testid="edit-trigger">Edit</Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner data-testid="edit-menu" style={{ width: '240px' }}>
+                  <Menu.Popup>
+                    <Menu.Item>Copy</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </Menubar>
+        ));
+
+        const fileTrigger = screen.getByTestId('file-trigger');
+        const editTrigger = screen.getByTestId('edit-trigger');
+        const doc = fileTrigger.ownerDocument;
+
+        pressWithTouch(fileTrigger);
+
+        await screen.findByTestId('file-menu');
+
+        await waitFor(() => {
+          expect(isScrollLocked(doc)).toBe(true);
+        });
+
+        pressWithTouch(editTrigger);
+
+        await screen.findByTestId('edit-menu');
+
+        await waitFor(() => {
+          expect(screen.queryByTestId('file-menu')).toBe(null);
+        });
+
+        await waitFor(() => {
+          expect(isScrollLocked(doc)).toBe(false);
+        });
+      });
+    });
+
+    describe.skipIf(!isJSDOM)('prop: loopFocus', () => {
       describe('when loopFocus == true', () => {
         it('should loop around to the first item after the last one', async () => {
           const user = userEvent.setup();
@@ -899,8 +1050,10 @@ describe('<Menubar />', () => {
       });
     });
 
-    it('correctly opens new menu on hover after clicking on its trigger and entering from hover (#2222)', async () => {
-      const user = userEvent.setup();
+    it.skipIf(isJSDOM)(
+      'correctly opens new menu on hover after clicking on its trigger and entering from hover (#2222)',
+      async () => {
+      const { userEvent: user } = await import('vitest/browser');
       render(() => <TestMenubar />);
 
       const fileTrigger = screen.getByTestId('file-trigger');
@@ -943,7 +1096,8 @@ describe('<Menubar />', () => {
       await waitFor(() => {
         expect(screen.queryByTestId('edit-menu')).not.toBe(null);
       });
-    });
+    },
+    );
 
     describe('role', () => {
       it('sets role="menubar" on the root element', () => {
@@ -1434,3 +1588,63 @@ function MultipleContainedTriggersMenubar(props: Menubar.Props) {
     </Menubar>
   );
 }
+
+describe('filterable menubar menus', () => {
+  beforeEach(async () => {
+    await resetBrowserPointer();
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
+  it.each(['horizontal', 'vertical'] as const)(
+    'preserves %s trigger navigation',
+    async (orientation) => {
+      const user = userEvent.setup();
+      render(() => (
+        <Menubar orientation={orientation}>
+          <Menu.FilterProvider>
+            <Menu.Root>
+              <Menu.Trigger>File</Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner>
+                  <Menu.Popup>
+                    <Menu.Input aria-label="Filter file actions" />
+                    <Menu.List>
+                      <Menu.Item>New file</Menu.Item>
+                      <Menu.Item>Open file</Menu.Item>
+                    </Menu.List>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </Menu.FilterProvider>
+          <Menu.Root>
+            <Menu.Trigger>Edit</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <Menu.Item>Copy</Menu.Item>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </Menubar>
+      ));
+      const file = screen.getByRole('menuitem', { name: 'File' });
+      const edit = screen.getByRole('menuitem', { name: 'Edit' });
+      const nextKey = orientation === 'vertical' ? '[ArrowDown]' : '[ArrowRight]';
+      const openKey = orientation === 'vertical' ? '[ArrowRight]' : '[ArrowDown]';
+      focus(file);
+      await user.keyboard(nextKey);
+      await waitFor(() => expect(edit).toHaveFocus());
+      expect(screen.queryByRole('searchbox')).toBe(null);
+
+      focus(file);
+      await user.keyboard(openKey);
+      const input = await screen.findByRole('searchbox');
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(screen.getByRole('menuitem', { name: 'New file' })).toHaveAttribute(
+        'data-highlighted',
+      );
+    },
+  );
+});

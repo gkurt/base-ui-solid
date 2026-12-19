@@ -1,29 +1,14 @@
 // Port of packages/react/src/menu/filter-root/MenuFilterRoot.initialHighlight.test.tsx
 //
-// Solid: rewritten against `test-utils`; `act(...)` becomes `flush()` and `waitSingleFrame`
-// awaits one animation frame. The two `skipIf(isJSDOM)` cases run here with synthetic pointer
-// sequences; the screen reader press turns off the platform's jsdom flag for its duration, since
-// `isVirtualPointerEvent` short-circuits under jsdom. Nothing dropped.
+// Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`. Nothing dropped.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
-import { platform } from '../../base-utils/platform';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
+import { waitSingleFrame } from '../../../test/wait';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Menu } from '..';
-
-// A mutable copy of `env`, so a case can turn the jsdom flag off.
-vi.mock('../../base-utils/platform', async () => {
-  const actual = await vi.importActual<typeof import('../../base-utils/platform')>(
-    '../../base-utils/platform',
-  );
-  return { platform: { ...actual.platform, env: { ...actual.platform.env } } };
-});
-
-function waitSingleFrame() {
-  return new Promise<void>((resolve) => {
-    requestAnimationFrame(() => resolve());
-  });
-}
 
 function Test(props: { openOnHover?: boolean; onInputFocus?: () => void }) {
   return (
@@ -51,6 +36,7 @@ function Test(props: { openOnHover?: boolean; onInputFocus?: () => void }) {
 }
 
 describe('filterable menu initial highlight', () => {
+  beforeEach(resetBrowserPointer);
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
@@ -136,13 +122,7 @@ describe('filterable menu initial highlight', () => {
     fireEvent.click(element, { detail: 1 });
   }
 
-  it('focuses a submenu input when a screen reader press opens the submenu', async ({
-    onTestFinished,
-  }) => {
-    (platform.env as { jsdom: boolean }).jsdom = false;
-    onTestFinished(() => {
-      (platform.env as { jsdom: boolean }).jsdom = true;
-    });
+  it.skipIf(isJSDOM)('focuses a submenu input when a screen reader press opens the submenu', async () => {
     render(() => (
       <Menu.Root defaultOpen>
         <Menu.Trigger>Actions</Menu.Trigger>
@@ -176,7 +156,7 @@ describe('filterable menu initial highlight', () => {
     await waitFor(() => expect(input).toHaveFocus());
   });
 
-  it('does not focus the input when an item is tapped after a touch open', async () => {
+  it.skipIf(isJSDOM)('does not focus the input when an item is tapped after a touch open', async () => {
     const onInputFocus = vi.fn();
     render(() => <Test onInputFocus={onInputFocus} />);
     const trigger = screen.getByRole('button', { name: 'Actions' });
@@ -189,7 +169,6 @@ describe('filterable menu initial highlight', () => {
 
     const item = await screen.findByRole('menuitem', { name: 'Rename' });
     await waitSingleFrame();
-    flush();
 
     // A tap fires compatibility mouse events, including a `mousemove`, before its `mousedown`.
     firePointer.down(item, { ...touch, timeStamp: 30 });
@@ -197,7 +176,6 @@ describe('filterable menu initial highlight', () => {
     fireEvent.mouseOver(item);
     fireEvent.mouseMove(item);
     await waitSingleFrame();
-    flush();
 
     expect(screen.getByRole('searchbox', { name: 'Filter actions' })).not.toHaveFocus();
     expect(onInputFocus).not.toHaveBeenCalled();
@@ -212,7 +190,6 @@ describe('filterable menu initial highlight', () => {
 
     const input = await screen.findByRole('searchbox', { name: 'Filter actions' });
     await waitSingleFrame();
-    flush();
     expect(input).not.toHaveFocus();
     expect(onInputFocus).not.toHaveBeenCalled();
   });

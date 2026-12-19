@@ -1,13 +1,18 @@
 // Port of packages/react/src/menu/radio-item/MenuRadioItem.test.tsx
 //
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`, and the fake clock
-// (`shouldAdvanceTime`) becomes real timers with `waitFor`. Upstream's browser-only case for Space
-// during typeahead runs here in JSDOM too. Dropped: the React-only render-count case.
+// (`shouldAdvanceTime`) becomes real timers with `waitFor`. Cases gated `skipIf(isJSDOM)` upstream
+// keep the gate and run in a real browser (`VITEST_ENV=chromium`).
+//
+// Dropped (React-only):
+// - perf: does not rerender menu items unnecessarily (React render counts)
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { Errored } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 import { MenuRadioGroupContext } from '../radio-group/MenuRadioGroupContext';
 
@@ -52,6 +57,32 @@ describe('<Menu.RadioItem />', () => {
     },
     refInstanceof: window.HTMLDivElement,
   }));
+
+  // Solid: the error is caught by an `Errored` boundary instead of rejecting the render call
+  // (`Menu.RadioItem` renders its inner part from JSX, so without a boundary the error also
+  // escapes that computation as an uncaught exception).
+  it('throws when rendered outside Menu.RadioGroup', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      render(() => (
+        <Errored
+          fallback={(error) => (
+            <span data-testid="error">{String(typeof error === 'function' ? error() : error)}</span>
+          )}
+        >
+          <Menu.Root open>
+            <Menu.RadioItem value="one" />
+          </Menu.Root>
+        </Errored>
+      ));
+      expect(screen.getByTestId('error')).toHaveTextContent(
+        'MenuRadioGroupContext is missing. MenuRadioGroup parts must be placed within <Menu.RadioGroup>.',
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 
   describe('state management', () => {
     it('adds the state and ARIA attributes when selected', async () => {
@@ -105,42 +136,45 @@ describe('<Menu.RadioItem />', () => {
       },
     );
 
-    it('does not select when Space is pressed during an active typeahead session', async () => {
-      const onValueChange = vi.fn();
-      const user = userEvent.setup();
-      render(() => (
-        <Menu.Root open>
-          <Menu.Portal>
-            <Menu.Positioner>
-              <Menu.Popup>
-                <Menu.RadioGroup defaultValue={0} onValueChange={onValueChange}>
-                  <Menu.RadioItem value={1}>Item One</Menu.RadioItem>
-                  <Menu.RadioItem value={2}>Item Two</Menu.RadioItem>
-                </Menu.RadioGroup>
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
-      ));
+    it.skipIf(isJSDOM)(
+      'does not select when Space is pressed during an active typeahead session',
+      async () => {
+        const onValueChange = vi.fn();
+        const user = userEvent.setup();
+        render(() => (
+          <Menu.Root open>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <Menu.RadioGroup defaultValue={0} onValueChange={onValueChange}>
+                    <Menu.RadioItem value={1}>Item One</Menu.RadioItem>
+                    <Menu.RadioItem value={2}>Item Two</Menu.RadioItem>
+                  </Menu.RadioGroup>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        ));
 
-      const [itemOne, itemTwo] = screen.getAllByRole('menuitemradio');
+        const [itemOne, itemTwo] = screen.getAllByRole('menuitemradio');
 
-      itemOne.focus();
-      flush();
+        itemOne.focus();
+        flush();
 
-      await user.keyboard('Item T');
+        await user.keyboard('Item T');
 
-      await waitFor(() => {
-        expect(itemTwo).toHaveFocus();
-      });
+        await waitFor(() => {
+          expect(itemTwo).toHaveFocus();
+        });
 
-      await user.keyboard('[Space]');
-      await user.keyboard('[Space]');
-      flush();
+        await user.keyboard('[Space]');
+        await user.keyboard('[Space]');
+        flush();
 
-      expect(onValueChange.mock.calls.length > 0).toBe(false);
-      expect(itemTwo).toHaveAttribute('aria-checked', 'false');
-    });
+        expect(onValueChange.mock.calls.length > 0).toBe(false);
+        expect(itemTwo).toHaveAttribute('aria-checked', 'false');
+      },
+    );
 
     it('calls `onValueChange` when the item is clicked', async () => {
       const onValueChange = vi.fn();

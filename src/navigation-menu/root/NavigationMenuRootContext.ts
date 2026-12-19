@@ -46,8 +46,11 @@ export interface NavigationMenuRootContext<Value = any> {
   setViewportInert: SetState<boolean>;
 }
 
+// Solid: upstream sets `displayName` outside production; a Solid context takes its debug name as
+// the `name` option, which becomes the description of its `id` symbol.
 export const NavigationMenuRootContext = createContext<NavigationMenuRootContext<any> | null>(
   null,
+  process.env.NODE_ENV !== 'production' ? { name: 'NavigationMenuRootContext' } : undefined,
 );
 
 function useNavigationMenuRootContext<Value = any>(

@@ -13,8 +13,11 @@ import { Menu } from '../../menu';
 import * as FilterDropdown from '../../../test/filterDropdown';
 import type { FilterDropdownRoot } from './FilterDropdownRoot';
 import { resetAnimationFrameScheduler } from '../../base-utils/useAnimationFrame';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
 
 describe('<FilterDropdown.Root />', () => {
+  beforeEach(resetBrowserPointer);
+
   beforeEach(() => {
     resetAnimationFrameScheduler?.();
   });

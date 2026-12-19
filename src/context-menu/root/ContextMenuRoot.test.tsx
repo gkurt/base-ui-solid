@@ -4,13 +4,12 @@
 // `vi.useFakeTimers({ shouldAdvanceTime: true })`.
 // `popupConformanceTests` / `popupDismissConformanceTests` run from `test/` (their headers list
 // what they drop).
-// Dropped:
-// - `prop: collisionAvoidance` (`skipIf(isJSDOM)`: needs real layout).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { ContextMenu } from '..';
 import { DirectionProvider } from '../../direction-provider';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { REASONS } from '../../internals/reasons';
 import { popupConformanceTests } from '../../../test/popupConformanceTests';
 import type { PopupTestConfig } from '../../../test/popupConformanceTests';
@@ -37,37 +36,6 @@ vi.mock('../../base-utils/platform', async () => {
 });
 
 describe('<ContextMenu.Root />', () => {
-  const popupConfig: PopupTestConfig = {
-    createComponent: (props) => (
-      // The suite never opens it with a press it cancels, the only reason without
-      // `preventUnmountOnClose()`.
-      <ContextMenu.Root {...(props.root as ContextMenu.Root.Props)}>
-        <ContextMenu.Trigger {...props.trigger}>Right-click here</ContextMenu.Trigger>
-        <ContextMenu.Portal {...props.portal}>
-          <ContextMenu.Positioner>
-            <ContextMenu.Popup {...props.popup}>
-              <ContextMenu.Item>Item</ContextMenu.Item>
-            </ContextMenu.Popup>
-          </ContextMenu.Positioner>
-        </ContextMenu.Portal>
-      </ContextMenu.Root>
-    ),
-    render,
-    triggerMouseAction: 'contextmenu',
-    expectedPopupRole: 'menu',
-    reportsTrigger: false,
-  };
-
-  popupConformanceTests(popupConfig);
-
-  popupDismissConformanceTests({
-    ...popupConfig,
-    outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
-    ignoresElementsAddedWhileOpen: true,
-    // Right-clicking elsewhere closes the open context menu before another one opens.
-    opensAlongsideOtherInstances: false,
-  });
-
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
@@ -467,5 +435,84 @@ describe('<ContextMenu.Root />', () => {
       expect(screen.getAllByRole('menu')).toHaveLength(1);
       expect(submenuTrigger).toHaveFocus();
     });
+  });
+
+  describe.skipIf(isJSDOM)('prop: collisionAvoidance', () => {
+    const popupHeight = 100;
+    const popupWidth = 150;
+    const popupStyle = { width: `${popupWidth}px`, height: `${popupHeight}px` };
+
+    it('flips to the opposite side when side: flip is set and there is no space', async () => {
+      const viewportHeight = window.innerHeight;
+
+      render(() => (
+        <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, height: '50px' }}>
+          <ContextMenu.Root open>
+            <ContextMenu.Trigger data-testid="context-trigger">Surface</ContextMenu.Trigger>
+            <ContextMenu.Portal>
+              <ContextMenu.Positioner
+                data-testid="positioner"
+                collisionAvoidance={{ side: 'flip' }}
+                // Anchor near the bottom of the viewport so there's no space below
+                anchor={{
+                  getBoundingClientRect: () =>
+                    DOMRect.fromRect({
+                      width: 0,
+                      height: 0,
+                      x: 100,
+                      y: viewportHeight - 20,
+                    }),
+                }}
+              >
+                <ContextMenu.Popup data-testid="context-popup" style={popupStyle}>
+                  <ContextMenu.Item>Action 1</ContextMenu.Item>
+                  <ContextMenu.Item>Action 2</ContextMenu.Item>
+                  <ContextMenu.Item>Action 3</ContextMenu.Item>
+                </ContextMenu.Popup>
+              </ContextMenu.Positioner>
+            </ContextMenu.Portal>
+          </ContextMenu.Root>
+        </div>
+      ));
+
+      const positioner = screen.getByTestId('positioner');
+
+      await waitFor(() => {
+        // When collisionAvoidance={{ side: 'flip' }} is set and there's no space below,
+        // the menu should flip to the top
+        expect(positioner.getAttribute('data-side')).toBe('top');
+      });
+    });
+  });
+
+  const popupConfig: PopupTestConfig = {
+    createComponent: (props) => (
+      // The suite never opens it with a press it cancels, the only reason without
+      // `preventUnmountOnClose()`.
+      <ContextMenu.Root {...(props.root as ContextMenu.Root.Props)}>
+        <ContextMenu.Trigger {...props.trigger}>Right-click here</ContextMenu.Trigger>
+        <ContextMenu.Portal {...props.portal}>
+          <ContextMenu.Positioner>
+            <ContextMenu.Popup {...props.popup}>
+              <ContextMenu.Item>Item</ContextMenu.Item>
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+    ),
+    render,
+    triggerMouseAction: 'contextmenu',
+    expectedPopupRole: 'menu',
+    reportsTrigger: false,
+  };
+
+  popupConformanceTests(popupConfig);
+
+  popupDismissConformanceTests({
+    ...popupConfig,
+    outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
+    ignoresElementsAddedWhileOpen: true,
+    // Right-clicking elsewhere closes the open context menu before another one opens.
+    opensAlongsideOtherInstances: false,
   });
 });

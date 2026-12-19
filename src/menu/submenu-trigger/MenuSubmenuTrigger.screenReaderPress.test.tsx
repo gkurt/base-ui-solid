@@ -1,7 +1,6 @@
 // Port of packages/react/src/menu/submenu-trigger/MenuSubmenuTrigger.screenReaderPress.test.tsx
-// Solid: upstream skips this suite under jsdom because `isVirtualPointerEvent` returns `false`
-// there (`platform.env.jsdom`). Here the platform module is mocked with `env.jsdom` off so the
-// virtual press is detected, and the suite runs under jsdom. `createRenderer`'s `user` becomes
+// Solid: gated `skipIf(isJSDOM)` like upstream (`isVirtualPointerEvent` returns `false` under
+// jsdom), so it runs in a real browser (`VITEST_ENV=chromium`). `createRenderer`'s `user` becomes
 // `@testing-library/user-event` with a flush after each action; `act` becomes `flush`.
 import { describe, it, expect, vi } from 'vitest';
 import type { ComponentProps } from 'solid-js';
@@ -9,19 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render as baseRender, screen, waitFor } from 'test-utils';
 import { pressWithScreenReader } from '../../../test/pointer';
 import { Menu } from '..';
-
-vi.mock('../../base-utils/platform', async () => {
-  const actual =
-    await vi.importActual<typeof import('../../base-utils/platform')>('../../base-utils/platform');
-
-  return {
-    ...actual,
-    platform: {
-      ...actual.platform,
-      env: { ...actual.platform.env, jsdom: false },
-    },
-  };
-});
+import { isJSDOM } from '../../base-utils/testUtils';
 
 function render(ui: () => any) {
   const userEventInstance = userEvent.setup();
@@ -84,7 +71,8 @@ async function waitForFrames(count = 2) {
   }
 }
 
-describe('<Menu.SubmenuTrigger /> with a screen reader press', () => {
+// `isVirtualPointerEvent` returns `false` under jsdom, so the virtual press cannot be detected there.
+describe.skipIf(isJSDOM)('<Menu.SubmenuTrigger /> with a screen reader press', () => {
   it('toggles the submenu on repeated screen reader activation with the default `openOnHover`', async () => {
     const { user } = render(() => <Test />);
 

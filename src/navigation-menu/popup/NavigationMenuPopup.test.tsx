@@ -1,24 +1,31 @@
 // Port of packages/react/src/navigation-menu/popup/NavigationMenuPopup.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes a signal. The direct 'conformance'
-// checks (element, ref, class, render function) stay alongside `describeConformance`.
-// The 'size transitions' block is `skipIf(isJSDOM)` upstream (it needs layout). It runs here with
-// stubs: the popup's `offsetWidth`/`offsetHeight` follow its open content (700x400 for 'wide',
-// 300x200 for 'narrow'), and `ResizeObserver` reports the popup's size when it starts observing.
-// `toBeVisible()` checks become presence/`hidden` checks: jsdom has no layout, and the positioner
-// stays transparent until Floating UI settles.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Solid: rewritten against `test-utils`; `setProps` becomes a signal, `<style
+// dangerouslySetInnerHTML>` is `<style innerHTML>` and numeric style values get `px`.
+import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createSignal } from 'solid-js';
+import { createSignal, omit } from 'solid-js';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { NavigationMenu } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
+
+const sizeTransitionStyles = `
+  .test-navigation-menu-popup {
+    transition: width 100ms, height 100ms;
+    width: var(--popup-width);
+    height: var(--popup-height);
+  }
+`;
 
 function TestSizedNavigationMenu(
   props: NavigationMenu.Root.Props & { keepMountedPortal?: boolean },
 ) {
+  const rootProps = omit(props, 'keepMountedPortal');
+
   return (
-    <NavigationMenu.Root {...props}>
+    <NavigationMenu.Root {...rootProps}>
+      <style innerHTML={sizeTransitionStyles} />
       <NavigationMenu.List style={{ display: 'flex' }}>
         <NavigationMenu.Item value="wide">
           <NavigationMenu.Trigger>Wide</NavigationMenu.Trigger>
@@ -53,55 +60,6 @@ function spyOnPopupWidthWrites(popup: HTMLElement) {
       .map(([, value]) => value);
 }
 
-/**
- * Solid: see the file header. The size of the popup is the size of its open content.
- */
-function stubPopupLayout() {
-  function getSize(element: HTMLElement) {
-    if (element.getAttribute('data-testid') !== 'popup') {
-      return { width: 0, height: 0 };
-    }
-    const text = element.querySelector('[data-open]')?.textContent ?? '';
-    if (text.includes('Wide panel')) {
-      return { width: 700, height: 400 };
-    }
-    if (text.includes('Narrow panel')) {
-      return { width: 300, height: 200 };
-    }
-    return { width: 0, height: 0 };
-  }
-
-  const widthSpy = vi
-    .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
-    .mockImplementation(function getWidth(this: HTMLElement) {
-      return getSize(this).width;
-    });
-  const heightSpy = vi
-    .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
-    .mockImplementation(function getHeight(this: HTMLElement) {
-      return getSize(this).height;
-    });
-
-  const originalResizeObserver = globalThis.ResizeObserver;
-  globalThis.ResizeObserver = class {
-    constructor(private callback: ResizeObserverCallback) {}
-
-    observe() {
-      this.callback([], this as unknown as ResizeObserver);
-    }
-
-    unobserve() {}
-
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
-
-  return () => {
-    widthSpy.mockRestore();
-    heightSpy.mockRestore();
-    globalThis.ResizeObserver = originalResizeObserver;
-  };
-}
-
 describe('<NavigationMenu.Popup />', () => {
   describeConformance((props) => <NavigationMenu.Popup {...props} />, () => ({
     refInstanceof: window.HTMLElement,
@@ -116,54 +74,7 @@ describe('<NavigationMenu.Popup />', () => {
     },
   }));
 
-  describe('conformance', () => {
-    function renderPopup(props: NavigationMenu.Popup.Props) {
-      return render(() => (
-        <NavigationMenu.Root value="test">
-          <NavigationMenu.Portal>
-            <NavigationMenu.Positioner>
-              <NavigationMenu.Popup data-testid="popup" {...props} />
-            </NavigationMenu.Positioner>
-          </NavigationMenu.Portal>
-        </NavigationMenu.Root>
-      ));
-    }
-
-    it('renders a nav and forwards the ref', () => {
-      const ref = vi.fn();
-      renderPopup({ ref, class: 'popup', style: { color: 'red' } });
-      const popup = screen.getByTestId('popup');
-      expect(popup.tagName).toBe('NAV');
-      expect(popup).toHaveClass('popup');
-      expect(popup.style.color).toBe('red');
-      expect(ref).toHaveBeenCalledWith(popup);
-    });
-
-    it('applies the state forms of `class` and the `render` function', () => {
-      renderPopup({
-        class: (state) => (state.open ? `is-open-${state.side}` : 'is-closed'),
-        render: (props, state) => (
-          <section {...(props as any)} data-state-open={String(state.open)} />
-        ),
-      });
-      const popup = screen.getByTestId('popup');
-      expect(popup.tagName).toBe('SECTION');
-      expect(popup).toHaveClass('is-open-bottom');
-      expect(popup).toHaveAttribute('data-state-open', 'true');
-    });
-  });
-
-  describe('size transitions', () => {
-    let restoreLayout: () => void;
-
-    beforeEach(() => {
-      restoreLayout = stubPopupLayout();
-    });
-
-    afterEach(() => {
-      restoreLayout();
-    });
-
+  describe.skipIf(isJSDOM)('size transitions', () => {
     it('transitions from the previous panel size when switching items by hover', async () => {
       // The safe-polygon lock sets `pointer-events: none` on the list while hovering.
       const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -183,7 +94,7 @@ describe('<NavigationMenu.Popup />', () => {
       await user.hover(screen.getByRole('button', { name: 'Narrow' }));
 
       await waitFor(() => {
-        expect(screen.getByText('Narrow panel')).toBeInTheDocument();
+        expect(screen.getByText('Narrow panel')).toBeVisible();
       });
       await waitFor(() => {
         expect(getPopupWidthWrites()).toContain('auto');
@@ -209,7 +120,7 @@ describe('<NavigationMenu.Popup />', () => {
       flush();
 
       await waitFor(() => {
-        expect(screen.getByText('Narrow panel')).toBeInTheDocument();
+        expect(screen.getByText('Narrow panel')).toBeVisible();
       });
       await waitFor(() => {
         expect(getPopupWidthWrites()).toContain('auto');
@@ -233,7 +144,7 @@ describe('<NavigationMenu.Popup />', () => {
       flush();
 
       await waitFor(() => {
-        expect(screen.getByTestId('positioner')).toHaveAttribute('hidden');
+        expect(screen.getByTestId('positioner')).not.toBeVisible();
       });
 
       const getPopupWidthWrites = spyOnPopupWidthWrites(popup);
@@ -242,7 +153,7 @@ describe('<NavigationMenu.Popup />', () => {
       flush();
 
       await waitFor(() => {
-        expect(screen.getByText('Narrow panel')).toBeInTheDocument();
+        expect(screen.getByText('Narrow panel')).toBeVisible();
       });
       await waitFor(() => {
         expect(getPopupWidthWrites()).toContain('auto');

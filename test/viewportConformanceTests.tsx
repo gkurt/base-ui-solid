@@ -10,7 +10,8 @@
 // - `renderContent` returns JSX; call sites pass the Root's `payload` getter to it inside JSX.
 // - `ignoreActWarnings` and `resetBrowserPointer` have no counterpart (no act warnings; no real
 //   pointer in jsdom).
-// - 'morphing containers' is `describe.skipIf(isJSDOM)` upstream. Here it runs in jsdom with the
+// - 'morphing containers' is `describe.skipIf(isJSDOM)` upstream. In a real browser it uses
+//   upstream's keyframe stylesheet (`getMorphAnimationStyles`). It also runs in jsdom, with the
 //   containers' transitions simulated by `test/simulateCssTransitions`: the morph stylesheet's
 //   values (`[data-starting-style]` on the current container, `[data-ending-style]` on the previous
 //   one, under `[data-transitioning]`) are the simulated style, and an animation finishes on its
@@ -33,6 +34,7 @@ import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
 import { cleanup, flush, render as testRender, screen, waitFor } from './utils';
 import { simulateCssTransitions } from './simulateCssTransitions';
+import { isJSDOM } from '../src/base-utils/testUtils';
 import { DirectionProvider } from '../src/direction-provider';
 import type { Side } from '../src/internals/useAnchorPositioning';
 
@@ -83,6 +85,26 @@ function simulateMorphTransitions(durationMs: number) {
     clearInterval(interval);
     restore();
   };
+}
+
+/** Port of upstream's `getMorphAnimationStyles`: used as is in real browsers. */
+function getMorphAnimationStyles(duration: string) {
+  return `
+    [data-transitioning] [data-previous] {
+      animation: slide-out ${duration} ease-out forwards;
+    }
+    [data-transitioning] [data-current] {
+      animation: slide-in ${duration} ease-out forwards;
+    }
+    @keyframes slide-out {
+      from { transform: translateX(0); opacity: 1; }
+      to { transform: translateX(-30%); opacity: 0; }
+    }
+    @keyframes slide-in {
+      from { transform: translateX(30%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+  `;
 }
 
 /**
@@ -284,8 +306,18 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
         globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
       });
 
-      /** Solid: installs the simulated morph transitions (see the header). */
+      /**
+       * Solid: in a real browser, upstream's morph stylesheet (keyframe animations); in jsdom, the
+       * simulated morph transitions (see the header).
+       */
       function useMorphStyles(duration: string) {
+        if (!isJSDOM) {
+          const style = document.createElement('style');
+          style.textContent = getMorphAnimationStyles(duration);
+          document.head.appendChild(style);
+          restoreTransitions = () => style.remove();
+          return;
+        }
         restoreTransitions = simulateMorphTransitions(parseFloat(duration) * 1000);
       }
 
@@ -457,7 +489,12 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
         });
 
         expect(previousContainer!.textContent).toBe('Content 0');
-        expect(screen.getByText('Content 1')).toBeVisible();
+        // Solid: `waitFor`. The containers are swapped synchronously inside the click, so in a real
+        // browser this runs before the slide-in animation's first frame, while its `from` keyframe
+        // (opacity 0) applies.
+        await waitFor(() => {
+          expect(screen.getByText('Content 1')).toBeVisible();
+        });
       });
 
       it('shows the latest content after rapid trigger changes', async () => {

@@ -5,11 +5,12 @@
 // and the `React.useEffect` that closes the controlled menu becomes a direct signal write.
 //
 // Dropped: "keeps selection state for an auto-focused input in Strict Mode" (React StrictMode).
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Show, createSignal } from 'solid-js';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
 
 // Kept in a separate file so the module mock doesn't leak into `MenuFilterRoot.test.tsx`.
 vi.mock('../../base-utils/platform', async () => {
@@ -53,6 +54,8 @@ function Test(props: { autoFocus?: boolean; inputKey?: string; showInput?: boole
 }
 
 describe('<Menu.FilterProvider><Menu.Root/></Menu.FilterProvider> (WebKit)', () => {
+  beforeEach(resetBrowserPointer);
+
   it('marks only the highlighted item while its input is focused in WebKit', async () => {
     const user = userEvent.setup();
     render(() => <Test />);

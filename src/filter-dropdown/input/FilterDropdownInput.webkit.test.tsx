@@ -1,11 +1,12 @@
 // Port of packages/react/src/filter-dropdown/input/FilterDropdownInput.webkit.test.tsx
 //
 // Solid: rewritten against `test-utils`. Nothing dropped.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from 'test-utils';
 import { Menu } from '../../menu';
 import { Select } from '../../select';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
 
 // Kept in a separate file so the module mock doesn't leak into other tests.
 vi.mock('../../base-utils/platform', async () => {
@@ -64,6 +65,8 @@ function MenuTest() {
 }
 
 describe('FilterDropdownInput (WebKit)', () => {
+  beforeEach(resetBrowserPointer);
+
   it.each([
     { name: 'Select', Component: SelectTest },
     { name: 'Menu', Component: MenuTest },

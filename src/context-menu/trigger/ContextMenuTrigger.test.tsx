@@ -1,8 +1,8 @@
 // Port of packages/react/src/context-menu/trigger/ContextMenuTrigger.test.tsx
 //
 // Solid: rewritten against `test-utils`. `clock.tick(n)` becomes `vi.advanceTimersByTime(n)` plus a
-// flush; `act(...)` becomes `flush()`. The `long press` cases are `skipIf(isJSDOM)` upstream only
-// because jsdom has no `Touch` constructor: here they dispatch plain touch-list objects.
+// flush; `act(...)` becomes `flush()`. The `long press` cases keep upstream's `skipIf(isJSDOM)` gate
+// (jsdom has no `Touch` constructor) and run in a real browser.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { ContextMenu } from '..';
 import { Menu } from '../../menu';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -21,10 +22,6 @@ async function flushMicrotasks() {
 function tick(ms: number) {
   vi.advanceTimersByTime(ms);
   flush();
-}
-
-function touch(target: EventTarget, clientX: number, clientY: number, identifier = 0) {
-  return { identifier, target, clientX, clientY };
 }
 
 describe('<ContextMenu.Trigger />', () => {
@@ -55,16 +52,6 @@ describe('<ContextMenu.Trigger />', () => {
     } finally {
       errorSpy.mockRestore();
     }
-  });
-
-  it('renders a div', () => {
-    render(() => (
-      <ContextMenu.Root>
-        <ContextMenu.Trigger data-testid="trigger" />
-      </ContextMenu.Root>
-    ));
-
-    expect(screen.getByTestId('trigger').tagName).toBe('DIV');
   });
 
   it('should open menu on right click (context menu event)', async () => {
@@ -427,7 +414,7 @@ describe('<ContextMenu.Trigger />', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  describe('long press', () => {
+  describe.skipIf(isJSDOM)('long press', () => {
     it('should open menu on long press on touchscreen devices', () => {
       render(() => (
         <ContextMenu.Root>
@@ -443,7 +430,7 @@ describe('<ContextMenu.Trigger />', () => {
       const trigger = screen.getByTestId('trigger');
 
       fireEvent.touchStart(trigger, {
-        touches: [touch(trigger, 100, 100)],
+        touches: [new Touch({ identifier: 0, target: trigger, clientX: 100, clientY: 100 })],
       });
 
       tick(500);
@@ -468,13 +455,13 @@ describe('<ContextMenu.Trigger />', () => {
       const trigger = screen.getByTestId('trigger');
 
       fireEvent.touchStart(trigger, {
-        touches: [touch(trigger, 100, 100)],
+        touches: [new Touch({ identifier: 0, target: trigger, clientX: 100, clientY: 100 })],
       });
 
       // Simulate touch move (more than 10px movement)
       // This should cancel the long press
       fireEvent.touchMove(trigger, {
-        touches: [touch(trigger, 120, 100)],
+        touches: [new Touch({ identifier: 0, target: trigger, clientX: 120, clientY: 100 })],
       });
 
       tick(500);
@@ -496,8 +483,8 @@ describe('<ContextMenu.Trigger />', () => {
       ));
 
       const trigger = screen.getByTestId('trigger');
-      fireEvent.touchStart(trigger, { touches: [touch(trigger, 100, 100)] });
-      fireEvent.touchMove(trigger, { touches: [touch(trigger, 105, 105)] });
+      fireEvent.touchStart(trigger, { touches: [new Touch({ identifier: 0, target: trigger, clientX: 100, clientY: 100 })] });
+      fireEvent.touchMove(trigger, { touches: [new Touch({ identifier: 0, target: trigger, clientX: 105, clientY: 105 })] });
 
       tick(500);
 
@@ -519,7 +506,7 @@ describe('<ContextMenu.Trigger />', () => {
       ));
 
       const trigger = screen.getByTestId('trigger');
-      fireEvent.touchStart(trigger, { touches: [touch(trigger, 100, 100)] });
+      fireEvent.touchStart(trigger, { touches: [new Touch({ identifier: 0, target: trigger, clientX: 100, clientY: 100 })] });
       fireEvent.touchEnd(trigger);
       tick(500);
 
@@ -542,8 +529,8 @@ describe('<ContextMenu.Trigger />', () => {
       ));
 
       const trigger = screen.getByTestId('trigger');
-      const firstTouch = touch(trigger, 100, 100);
-      const touches = [firstTouch, touch(trigger, 120, 100, 1)];
+      const firstTouch = new Touch({ identifier: 0, target: trigger, clientX: 100, clientY: 100 });
+      const touches = [firstTouch, new Touch({ identifier: 1, target: trigger, clientX: 120, clientY: 100 })];
 
       fireEvent.touchStart(trigger, { touches: [firstTouch] });
       fireEvent.touchMove(trigger, { touches });
@@ -575,7 +562,7 @@ describe('<ContextMenu.Trigger />', () => {
       ));
 
       const trigger = screen.getByTestId('trigger');
-      fireEvent.touchStart(trigger, { touches: [touch(trigger, 100, 100)] });
+      fireEvent.touchStart(trigger, { touches: [new Touch({ identifier: 0, target: trigger, clientX: 100, clientY: 100 })] });
       tick(500);
 
       fireEvent.mouseDown(document.body);
@@ -603,7 +590,7 @@ describe('<ContextMenu.Trigger />', () => {
       const trigger = screen.getByTestId('trigger');
 
       fireEvent.touchStart(trigger, {
-        touches: [touch(trigger, 100, 100)],
+        touches: [new Touch({ identifier: 0, target: trigger, clientX: 100, clientY: 100 })],
       });
 
       tick(500);

@@ -2,7 +2,9 @@
 //
 // Solid: rewritten against `test-utils`; `act(fn)` becomes `fn(); flush()`.
 // Dropped:
-// - 'server-side rendering' (`renderToString`): SSR is not ported.
+// - 'server-side rendering' ('keeps the content mounted (hidden) in the DOM when keepMounted is
+//   true', 'does not keep the content mounted in the DOM when keepMounted is false'): React SSR
+//   (`renderToString`). The client-render counterparts below cover the same `keepMounted` output.
 // The 'post-hydration' cases run as plain client renders.
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';

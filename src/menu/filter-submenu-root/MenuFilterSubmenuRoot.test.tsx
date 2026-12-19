@@ -2,15 +2,16 @@
 //
 // Solid: rewritten against `test-utils`; `React.useState` wrappers become signals, `act(...)`
 // becomes `flush()`, `waitSingleFrame` awaits one animation frame, `{cond && ...}` becomes
-// `<Show>`, and `ReactDOM.flushSync` is a plain `flush()`. The `skipIf(isJSDOM)` cases run here:
-// the exit animation runs against a stubbed `getAnimations` (jsdom has no Web Animations), and
-// the CSS `@keyframes` block it relied on is gone.
+// `<Show>`, and `ReactDOM.flushSync` is a plain `flush()`.
 // Nothing dropped.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor, within } from 'test-utils';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
+import { waitSingleFrame } from '../../../test/wait';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { signal } from '../../base-utils/signal';
 import { Menu } from '..';
 
@@ -28,33 +29,9 @@ vi.mock('../../base-utils/platform', async () => {
   };
 });
 
-function waitSingleFrame() {
-  return new Promise<void>((resolve) => {
-    requestAnimationFrame(() => resolve());
-  });
-}
-
-/**
- * jsdom has no Web Animations: an element whose `getAnimations` reports a pending animation while
- * it has `data-ending-style` stands in for upstream's 10s CSS exit animation.
- */
-function createExitAnimation() {
-  let finish: () => void = () => {};
-  const animation = {
-    finished: new Promise<void>((resolve) => {
-      finish = resolve;
-    }),
-  };
-  return {
-    ref(node: HTMLElement) {
-      (node as any).getAnimations = () =>
-        node.hasAttribute('data-ending-style') ? [animation] : [];
-    },
-    finish: () => finish(),
-  };
-}
-
 describe('<Menu.FilterProvider><Menu.SubmenuRoot/></Menu.FilterProvider>', () => {
+  beforeEach(resetBrowserPointer);
+
   /** A filterable submenu whose parent is a plain, roving-focus `Menu.Root`. */
   function PlainParentMenu(props: {
     submenuProps?: Partial<Menu.FilterProvider.Props & Menu.SubmenuRoot.Props>;
@@ -264,93 +241,108 @@ describe('<Menu.FilterProvider><Menu.SubmenuRoot/></Menu.FilterProvider>', () =>
   });
 
   describe('prop: filter', () => {
-    it('keeps externally filtered items while the submenu animates out', async () => {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+    it.skipIf(isJSDOM)(
+      'keeps externally filtered items while the submenu animates out',
+      async () => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
 
-      const folders = ['Projects', 'Photos', 'Archive'];
-      const onValueChange = vi.fn();
-      const exit = createExitAnimation();
+        const folders = ['Projects', 'Photos', 'Archive'];
+        const onValueChange = vi.fn();
 
-      function ExternalFilterSubmenu() {
-        const { contains } = Menu.useFilter();
-        const [query, setQuery] = signal('');
-        const results = () => folders.filter((folder) => contains(folder, query()));
+        function ExternalFilterSubmenu() {
+          const { contains } = Menu.useFilter();
+          const [query, setQuery] = signal('');
+          const results = () => folders.filter((folder) => contains(folder, query()));
 
-        return (
-          <Menu.Root open>
-            <Menu.Trigger>Actions</Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Positioner>
-                <Menu.Popup>
-                  <Menu.Item>Rename</Menu.Item>
-                  <Menu.FilterProvider
-                    filter={null}
-                    value={query()}
-                    onValueChange={(value, eventDetails) => {
-                      onValueChange(value, eventDetails.reason);
-                      setQuery(value);
-                    }}
-                  >
-                    <Menu.SubmenuRoot defaultOpen>
-                      <Menu.SubmenuTrigger>Move to</Menu.SubmenuTrigger>
-                      <Menu.Portal>
-                        <Menu.Positioner>
-                          <Menu.Popup data-testid="submenu-popup" ref={exit.ref}>
-                            <Menu.Input aria-label="Filter folders" />
-                            <Menu.List data-testid="submenu-list">
-                              <For each={results()} keyed>
-                                {(folder) => <Menu.Item>{folder}</Menu.Item>}
-                              </For>
-                            </Menu.List>
-                          </Menu.Popup>
-                        </Menu.Positioner>
-                      </Menu.Portal>
-                    </Menu.SubmenuRoot>
-                  </Menu.FilterProvider>
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
-        );
-      }
+          return (
+            <>
+              <style>{`
+                @keyframes filter-submenu-external-exit-test {
+                  to { opacity: 0; }
+                }
+                .filter-submenu-external-exit-test[data-ending-style] {
+                  animation: filter-submenu-external-exit-test 10s linear;
+                }
+              `}</style>
+              <Menu.Root open>
+                <Menu.Trigger>Actions</Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Positioner>
+                    <Menu.Popup>
+                      <Menu.Item>Rename</Menu.Item>
+                      <Menu.FilterProvider
+                        filter={null}
+                        value={query()}
+                        onValueChange={(value, eventDetails) => {
+                          onValueChange(value, eventDetails.reason);
+                          setQuery(value);
+                        }}
+                      >
+                        <Menu.SubmenuRoot defaultOpen>
+                          <Menu.SubmenuTrigger>Move to</Menu.SubmenuTrigger>
+                          <Menu.Portal>
+                            <Menu.Positioner>
+                              <Menu.Popup
+                                data-testid="submenu-popup"
+                                class="filter-submenu-external-exit-test"
+                              >
+                                <Menu.Input aria-label="Filter folders" />
+                                <Menu.List data-testid="submenu-list">
+                                  <For each={results()} keyed>
+                                    {(folder) => <Menu.Item>{folder}</Menu.Item>}
+                                  </For>
+                                </Menu.List>
+                              </Menu.Popup>
+                            </Menu.Positioner>
+                          </Menu.Portal>
+                        </Menu.SubmenuRoot>
+                      </Menu.FilterProvider>
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+            </>
+          );
+        }
 
-      function getFolderNames() {
-        return within(screen.getByTestId('submenu-list'))
-          .getAllByRole('menuitem')
-          .map((item) => item.textContent);
-      }
+        function getFolderNames() {
+          return within(screen.getByTestId('submenu-list'))
+            .getAllByRole('menuitem')
+            .map((item) => item.textContent);
+        }
 
-      const user = userEvent.setup();
-      render(() => <ExternalFilterSubmenu />);
+        const user = userEvent.setup();
+        render(() => <ExternalFilterSubmenu />);
 
-      const input = await screen.findByRole('searchbox', { name: 'Filter folders' });
-      await user.click(input);
-      await user.type(input, 'p');
-      await waitFor(() => {
+        const input = await screen.findByRole('searchbox', { name: 'Filter folders' });
+        await user.click(input);
+        await user.type(input, 'p');
+        await waitFor(() => {
+          expect(getFolderNames()).toEqual(['Projects', 'Photos']);
+        });
+
+        await user.keyboard('[Escape]');
+
+        const popup = screen.getByTestId('submenu-popup');
+        await waitFor(() => {
+          expect(popup).toHaveAttribute('data-ending-style');
+        });
         expect(getFolderNames()).toEqual(['Projects', 'Photos']);
-      });
+        expect(input).toHaveValue('p');
+        expect(onValueChange).not.toHaveBeenCalledWith('', 'popup-close');
 
-      await user.keyboard('[Escape]');
-
-      const popup = screen.getByTestId('submenu-popup');
-      await waitFor(() => {
-        expect(popup).toHaveAttribute('data-ending-style');
-      });
-      expect(getFolderNames()).toEqual(['Projects', 'Photos']);
-      expect(input).toHaveValue('p');
-      expect(onValueChange).not.toHaveBeenCalledWith('', 'popup-close');
-
-      exit.finish();
-      await waitFor(() => {
-        expect(screen.queryByTestId('submenu-popup')).toBe(null);
-      });
-      await waitFor(() => {
-        expect(onValueChange).toHaveBeenLastCalledWith('', 'popup-close');
-      });
-    });
+        popup.getAnimations().forEach((animation) => animation.finish());
+        await waitFor(() => {
+          expect(screen.queryByTestId('submenu-popup')).toBe(null);
+        });
+        await waitFor(() => {
+          expect(onValueChange).toHaveBeenLastCalledWith('', 'popup-close');
+        });
+      },
+    );
   });
 
-  describe('inside a plain parent menu', () => {
+  describe.skipIf(isJSDOM)('inside a plain parent menu', () => {
     it('closes with Escape and returns focus to the highlighted trigger', async () => {
       const user = userEvent.setup();
       render(() => <PlainParentMenu />);
@@ -760,7 +752,12 @@ describe('closing a filtered submenu from the keyboard', () => {
       });
 
       await user.keyboard('[ArrowDown]');
-      await screen.findByTestId('submenu');
+      const submenu = await screen.findByTestId('submenu');
+      // Solid: the submenu takes focus an animation frame after it renders, and the close key must
+      // reach it; upstream's next key lands after that frame.
+      await waitFor(() => {
+        expect(submenu).toContainElement(document.activeElement as HTMLElement);
+      });
       await user.keyboard('[ArrowLeft]');
 
       await waitFor(() => {
@@ -805,7 +802,12 @@ describe('closing a filtered submenu from the keyboard', () => {
       });
 
       await user.keyboard('[ArrowDown]');
-      await screen.findByTestId('submenu');
+      const submenu = await screen.findByTestId('submenu');
+      // Solid: the submenu takes focus an animation frame after it renders, and the close key must
+      // reach it; upstream's next key lands after that frame.
+      await waitFor(() => {
+        expect(submenu).toContainElement(document.activeElement as HTMLElement);
+      });
       await user.keyboard('[ArrowLeft]');
 
       await waitFor(() => {
@@ -861,6 +863,11 @@ describe('closing a filtered submenu from the keyboard', () => {
       await user.keyboard('[ArrowDown]');
       await waitFor(() => {
         expect(shadowRoot.querySelector('[data-testid="submenu"]')).not.toBe(null);
+      });
+      // Solid: the submenu takes focus an animation frame after it renders, and the close key must
+      // reach it; upstream's next key lands after that frame.
+      await waitFor(() => {
+        expect(shadowRoot.activeElement).not.toBe(null);
       });
       await user.keyboard('[ArrowLeft]');
 

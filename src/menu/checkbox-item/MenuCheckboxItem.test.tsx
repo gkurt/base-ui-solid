@@ -1,13 +1,17 @@
 // Port of packages/react/src/menu/checkbox-item/MenuCheckboxItem.test.tsx
 //
 // Solid: rewritten against `test-utils`; `act(...)` becomes `flush()`, and the fake clock
-// (`shouldAdvanceTime`) becomes real timers with `waitFor`. Upstream's browser-only cases for Enter
-// and for Space during typeahead run here in JSDOM too. Dropped: the React-only render-count case.
+// (`shouldAdvanceTime`) becomes real timers with `waitFor`. Cases gated on `isJSDOM` upstream keep
+// the gate and run in a real browser (`VITEST_ENV=chromium`).
+//
+// Dropped (React-only):
+// - perf: does not rerender menu items unnecessarily (React render counts)
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 
 function TestMenu(props: {
@@ -142,42 +146,49 @@ describe('<Menu.CheckboxItem />', () => {
       expect(item).toHaveAttribute('aria-checked', 'true');
     });
 
-    it('does not toggle when Space is pressed during an active typeahead session', async () => {
-      const onCheckedChange = vi.fn();
-      const user = userEvent.setup();
-      render(() => (
-        <Menu.Root open>
-          <Menu.Portal>
-            <Menu.Positioner>
-              <Menu.Popup>
-                <Menu.CheckboxItem onCheckedChange={onCheckedChange}>Item One</Menu.CheckboxItem>
-                <Menu.CheckboxItem onCheckedChange={onCheckedChange}>Item Two</Menu.CheckboxItem>
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
-      ));
+    it.skipIf(isJSDOM)(
+      'does not toggle when Space is pressed during an active typeahead session',
+      async () => {
+        const onCheckedChange = vi.fn();
+        const user = userEvent.setup();
+        render(() => (
+          <Menu.Root open>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <Menu.CheckboxItem onCheckedChange={onCheckedChange}>Item One</Menu.CheckboxItem>
+                  <Menu.CheckboxItem onCheckedChange={onCheckedChange}>Item Two</Menu.CheckboxItem>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        ));
 
-      const [itemOne, itemTwo] = screen.getAllByRole('menuitemcheckbox');
+        const [itemOne, itemTwo] = screen.getAllByRole('menuitemcheckbox');
 
-      itemOne.focus();
-      flush();
+        itemOne.focus();
+        flush();
 
-      await user.keyboard('Item T');
+        await user.keyboard('Item T');
 
-      await waitFor(() => {
-        expect(itemTwo).toHaveFocus();
-      });
+        await waitFor(() => {
+          expect(itemTwo).toHaveFocus();
+        });
 
-      await user.keyboard('[Space]');
-      await user.keyboard('[Space]');
-      flush();
+        await user.keyboard('[Space]');
+        await user.keyboard('[Space]');
+        flush();
 
-      expect(onCheckedChange.mock.calls.length > 0).toBe(false);
-      expect(itemTwo).toHaveAttribute('aria-checked', 'false');
-    });
+        expect(onCheckedChange.mock.calls.length > 0).toBe(false);
+        expect(itemTwo).toHaveAttribute('aria-checked', 'false');
+      },
+    );
 
-    it('toggles the checked state when Enter is pressed', async () => {
+    it('toggles the checked state when Enter is pressed', async ({ skip }) => {
+      if (isJSDOM) {
+        skip();
+      }
+
       const user = userEvent.setup();
       render(() => (
         <TestMenu>

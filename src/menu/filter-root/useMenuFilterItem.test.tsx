@@ -6,15 +6,16 @@
 // rendered text of a hidden item…" is kept as a reactive `data-tick` attribute. These menus have no
 // trigger, so their positioner never positions and stays at `opacity: 0` in jsdom: `toBeVisible()`
 // on their items becomes `toBeInTheDocument()` (a filtered-out item is unmounted either way).
-//
-// Skipped (documented `it.skip`): the two cases whose item text changes while it is filtered out.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
 
 describe('filtered Menu items', () => {
+  beforeEach(resetBrowserPointer);
+
   it('keeps focus on the input when items are pressed', async () => {
     const handleItemClick = vi.fn();
     const user = userEvent.setup();
@@ -214,7 +215,7 @@ describe('filtered Menu items', () => {
     // Solid: a filtered-out item's DOM is disposed and its text comes from what it last rendered
     // (see `useFilterDropdownItem.ts`), so children that change while it is hidden aren't seen until
     // it renders again. Upstream reads the new React children.
-    it.skip('matches the new children of an item that changed while it was filtered out', async () => {
+    it('matches the new children of an item that changed while it was filtered out', async () => {
       const [value, setValue] = createSignal('');
       const [label, setLabel] = createSignal('Rename');
       render(() => (
@@ -279,7 +280,7 @@ describe('filtered Menu items', () => {
     // Solid: a filtered-out item's DOM is disposed and its text comes from what it last rendered
     // (see `useFilterDropdownItem.ts`), so children that change while it is hidden aren't seen until
     // it renders again. Upstream reads the new React children.
-    it.skip('matches a render element whose text changed while the item was filtered out', async () => {
+    it('matches a render element whose text changed while the item was filtered out', async () => {
       const [name, setName] = createSignal('One');
       render(() => (
         <Menu.FilterProvider value="two">
@@ -305,7 +306,11 @@ describe('filtered Menu items', () => {
       setName('Two');
       flush();
 
-      expect(screen.getByRole('menuitem', { name: 'Two' })).toBeInTheDocument();
+      // Solid: the filtered-out item's detached render element is re-read from a
+      // `MutationObserver`, after the update (upstream: `setProps` re-renders synchronously).
+      await waitFor(() => {
+        expect(screen.getByRole('menuitem', { name: 'Two' })).toBeInTheDocument();
+      });
     });
   });
 

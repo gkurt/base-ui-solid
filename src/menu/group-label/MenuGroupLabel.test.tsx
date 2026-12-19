@@ -1,11 +1,15 @@
 // Port of packages/react/src/menu/group-label/MenuGroupLabel.test.tsx
 //
 // Solid: rewritten against `test-utils`. `rerender` becomes signals; React `key` remounts become
-// `<Show>` toggles. `render={<Menu.RadioGroup />}` becomes a `render` callback. Dropped: the
-// `prop: render` cases that read the `id` of a render element ('labels the group with the id of
-// the render element', 'does not reference a missing id when the render element removes it'): a
-// Solid `render` is a tag name or an opaque callback, never an element whose `id` prop could be
-// read (see internals/resolveRenderedId.ts).
+// `<Show>` toggles. `render={<Menu.RadioGroup />}` becomes a `render` callback.
+// 'labels the group with the id of the render element' passes the id on the part and renders it
+// through a `render` function (as PopoverTitle/DialogTitle do).
+//
+// Dropped:
+// - prop: render > does not reference a missing id when the render element removes it: it removes
+//   the id through a React element `render` prop (`render={<div id={undefined} />}`); a Solid
+//   `render` is a tag name or an opaque callback, never an element whose `id` prop could be read
+//   (see internals/resolveRenderedId.ts).
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -174,6 +178,29 @@ describe('<Menu.GroupLabel />', () => {
       setLabels('new');
       flush();
       expect(group).toHaveAttribute('aria-labelledby', 'new-label');
+    });
+  });
+
+  describe('prop: render', () => {
+    it('labels the group with the id of the render element', () => {
+      render(() => (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.Group>
+                  <Menu.GroupLabel id="custom" render={(props) => <div {...props} />}>
+                    Test group
+                  </Menu.GroupLabel>
+                </Menu.Group>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+
+      expect(screen.getByText('Test group')).toHaveAttribute('id', 'custom');
+      expect(screen.getByRole('group')).toHaveAttribute('aria-labelledby', 'custom');
     });
   });
 });

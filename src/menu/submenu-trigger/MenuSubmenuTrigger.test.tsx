@@ -1,12 +1,11 @@
 // Port of packages/react/src/menu/submenu-trigger/MenuSubmenuTrigger.test.tsx
-// Dropped:
-// - Browser-only cases (`skipIf(isJSDOM)`): "keeps a hover-opened submenu open when pressing
-//   Enter/Space", "closes a touch-opened submenu on a second tap", "closes a submenu when its focus
-//   guard is in a shadow-root portal".
-// - "warns without an owner stack when React cannot provide one" (React owner stacks) and "does not
-//   inspect rendered disabled elements in production" (`process.env.NODE_ENV` is replaced at build
-//   time here, so it can't be switched in a test).
-// The `MenuSubmenuTrigger.voiceOver` and `.screenReaderPress` files are not ported.
+// Solid: `render(() => ...)` from `test-utils`; `act(...)` becomes `flush()`; `render={<button />}`
+// becomes a render function. Cases gated on `isJSDOM` upstream keep the gate (`skipIf(isJSDOM)`
+// cases run in a real browser with `VITEST_ENV=chromium`).
+//
+// Dropped (React-only):
+// - prop: disabled > warns without an owner stack when React cannot provide one
+//   (`SafeReact.captureOwnerStack`, React owner stacks)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Errored } from 'solid-js';
@@ -16,6 +15,7 @@ import { DirectionProvider } from '../../direction-provider';
 import { useMenuRootContext } from '../root/MenuRootContext';
 import type { MenuStore } from '../store/MenuStore';
 import { Menu } from '..';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
 
 type TextDirection = 'ltr' | 'rtl';
@@ -48,29 +48,89 @@ function renderError(element: () => any) {
 }
 
 describe('<Menu.SubmenuTrigger />', () => {
-  describeConformance((props) => <Menu.SubmenuTrigger {...props} />, () => ({
-    refInstanceof: window.HTMLDivElement,
-    button: true,
-    render(node) {
-      return render(() => (
-        <Menu.Root open>
-          <Menu.Portal>
-            <Menu.Positioner>
-              <Menu.Popup>
-                <Menu.SubmenuRoot>{node()}</Menu.SubmenuRoot>
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
-      ));
-    },
-  }));
-
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
 
   afterEach(waitForAnimationFrame);
+
+  it.skipIf(isJSDOM).each(['Enter', 'Space'])(
+    'keeps a hover-opened submenu open when pressing %s',
+    async (key) => {
+      const user = userEvent.setup();
+      render(() => (
+        <Menu.Root>
+          <Menu.Trigger>Actions</Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup data-testid="parent-menu">
+                <Menu.SubmenuRoot>
+                  <Menu.SubmenuTrigger>More</Menu.SubmenuTrigger>
+                  <Menu.Portal>
+                    <Menu.Positioner>
+                      <Menu.Popup data-testid="submenu">
+                        <Menu.Item>Alpha</Menu.Item>
+                      </Menu.Popup>
+                    </Menu.Positioner>
+                  </Menu.Portal>
+                </Menu.SubmenuRoot>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+
+      await user.click(screen.getByRole('button', { name: 'Actions' }));
+      const trigger = await screen.findByRole('menuitem', { name: 'More' });
+      await user.hover(trigger);
+      await screen.findByTestId('submenu');
+      await waitFor(() => {
+        expect(trigger).toHaveFocus();
+      });
+
+      await user.keyboard(`[${key}]`);
+      await waitForAnimationFrame();
+
+      expect(screen.getByTestId('submenu')).not.toBe(null);
+      expect(screen.getByTestId('parent-menu')).not.toBe(null);
+    },
+  );
+
+  it.skipIf(isJSDOM)('closes a touch-opened submenu on a second tap', async () => {
+    const user = userEvent.setup();
+    render(() => (
+      <Menu.Root defaultOpen>
+        <Menu.Portal>
+          <Menu.Positioner>
+            <Menu.Popup data-testid="parent-menu">
+              <Menu.SubmenuRoot>
+                <Menu.SubmenuTrigger>More</Menu.SubmenuTrigger>
+                <Menu.Portal>
+                  <Menu.Positioner>
+                    <Menu.Popup data-testid="submenu">
+                      <Menu.Item>Alpha</Menu.Item>
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.SubmenuRoot>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ));
+
+    const trigger = screen.getByRole('menuitem', { name: 'More' });
+    await user.pointer({ target: trigger, keys: '[TouchA]' });
+    await screen.findByTestId('submenu');
+    await waitForAnimationFrame();
+
+    await user.pointer({ target: trigger, keys: '[TouchA]' });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('submenu')).toBe(null);
+    });
+    expect(screen.getByTestId('parent-menu')).not.toBe(null);
+  });
 
   it('keeps a submenu open on direct trigger focus but closes it on guard return', async () => {
     const user = userEvent.setup();
@@ -138,27 +198,99 @@ describe('<Menu.SubmenuTrigger />', () => {
     });
   });
 
-  it('renders a div and forwards its ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => (
-      <Menu.Root open>
-        <Menu.Portal>
-          <Menu.Positioner>
-            <Menu.Popup>
-              <Menu.SubmenuRoot>
-                <Menu.SubmenuTrigger ref={(node: HTMLDivElement) => (element = node)}>
-                  More
-                </Menu.SubmenuTrigger>
-              </Menu.SubmenuRoot>
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-    ));
+  it.skipIf(isJSDOM)(
+    'closes a submenu when its focus guard is in a shadow-root portal',
+    async () => {
+      const host = document.createElement('div');
+      document.body.append(host);
+      const shadowRoot = host.attachShadow({ mode: 'open' });
 
-    expect(element).toBeInstanceOf(HTMLDivElement);
-    expect(element).toBe(screen.getByRole('menuitem', { name: 'More' }));
-  });
+      try {
+        const user = userEvent.setup();
+        render(() => (
+          <Menu.Root>
+            <Menu.Trigger>Actions</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup data-testid="parent-menu">
+                  <Menu.SubmenuRoot>
+                    <Menu.SubmenuTrigger>More</Menu.SubmenuTrigger>
+                    <Menu.Portal container={shadowRoot}>
+                      <Menu.Positioner>
+                        <Menu.Popup data-testid="submenu">
+                          <Menu.Item>Alpha</Menu.Item>
+                        </Menu.Popup>
+                      </Menu.Positioner>
+                    </Menu.Portal>
+                  </Menu.SubmenuRoot>
+                  <Menu.Item>Play Next</Menu.Item>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        ));
+
+        await user.keyboard('[Tab][Enter]');
+        const trigger = await screen.findByRole('menuitem', { name: 'More' });
+        await waitFor(() => {
+          expect(trigger).toHaveFocus();
+        });
+        await user.keyboard('[ArrowRight]');
+        await waitFor(() => {
+          expect(shadowRoot.activeElement?.textContent).toBe('Alpha');
+        });
+
+        const submenu = shadowRoot.querySelector<HTMLElement>('[data-testid="submenu"]');
+        const guard = submenu?.parentElement?.querySelector<HTMLElement>(
+          '[data-base-ui-focus-guard][data-type="inside"]',
+        );
+        expect(guard).toBeTruthy();
+
+        const item = shadowRoot.querySelector<HTMLElement>('[role="menuitem"]');
+        trigger.focus();
+        flush();
+        await settle();
+        expect(shadowRoot.querySelector('[data-testid="submenu"]')).not.toBe(null);
+
+        item?.focus();
+        flush();
+        guard?.focus();
+        flush();
+        await waitFor(() => {
+          expect(trigger).toHaveFocus();
+        });
+        await waitFor(() => {
+          expect(shadowRoot.querySelector('[data-testid="submenu"]')).toBe(null);
+        });
+        expect(screen.getByTestId('parent-menu')).not.toBe(null);
+
+        await user.keyboard('[ArrowDown]');
+        await waitFor(() => {
+          expect(screen.getByRole('menuitem', { name: 'Play Next' })).toHaveFocus();
+        });
+      } finally {
+        host.remove();
+      }
+    },
+  );
+
+  describeConformance((props) => <Menu.SubmenuTrigger {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    button: true,
+    render(node) {
+      return render(() => (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.SubmenuRoot>{node()}</Menu.SubmenuRoot>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+    },
+  }));
 
   it('follows a submenu trigger id change', () => {
     const storeRef: { current: MenuStore<unknown> | null } = { current: null };
@@ -490,6 +622,38 @@ describe('<Menu.SubmenuTrigger />', () => {
         );
         expect(baseUiWarnings[0][0]).not.toContain('undefined');
       } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it.skipIf(!isJSDOM)('does not inspect rendered disabled elements in production', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const originalNodeEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+
+      try {
+        render(() => (
+          <Menu.Root open>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <Menu.SubmenuRoot>
+                    <Menu.SubmenuTrigger
+                      nativeButton
+                      render={(props) => <button {...props} type="button" disabled />}
+                    >
+                      Open submenu
+                    </Menu.SubmenuTrigger>
+                  </Menu.SubmenuRoot>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        ));
+
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        process.env.NODE_ENV = originalNodeEnv;
         warnSpy.mockRestore();
       }
     });

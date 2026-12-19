@@ -1,12 +1,14 @@
 // Port of packages/react/src/menu/positioner/MenuPositioner.test.tsx
 // `positionerConformanceTests` runs from `test/positionerConformanceTests.tsx` in jsdom against
 // stubbed layout (see its header; its 'passes the same state object' case is dropped there).
-// Dropped:
-// - `prop: anchor`, `prop: keepMounted` and `Menubar parent` are browser-only upstream
-//   (`skipIf(isJSDOM)`).
+// Cases gated `skipIf(isJSDOM)` upstream (`prop: anchor`, `prop: keepMounted`, `Menubar parent`)
+// keep the gate and run in a real browser (`VITEST_ENV=chromium`). `prop: keepMounted` renders
+// with `test-utils` instead of `vitest-browser-react` and clicks with `vitest/browser`;
+// `toBeInaccessible()` (MUI matcher) becomes `isInaccessible` from @testing-library/dom.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createEffect, Errored } from 'solid-js';
+import { isInaccessible } from '@testing-library/dom';
+import { createEffect, createSignal, Errored } from 'solid-js';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { REASONS } from '../../internals/reasons';
@@ -19,7 +21,11 @@ import type { MenuNodeOpenChangeDetails } from '../utils/menuTreeEvents';
 import { Menu } from '..';
 import { ContextMenu } from '../../context-menu';
 import { Menubar } from '../../menubar';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { flushMicrotasks } from '../../../test/popupConformanceTests';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
+import { wait } from '../../../test/wait';
 import { positionerConformanceTests } from '../../../test/positionerConformanceTests';
 
 function Trigger(props: Menu.Trigger.Props) {
@@ -43,38 +49,10 @@ vi.mock('../../internals/useAnchorPositioning', async () => {
 });
 
 describe('<Menu.Positioner />', () => {
-  describeConformance((props) => <Menu.Positioner {...props} />, () => ({
-    render: (node) => {
-      return render(() => (
-        <Menu.Root open>
-          <Menu.Portal>{node()}</Menu.Portal>
-        </Menu.Root>
-      ));
-    },
-    refInstanceof: window.HTMLDivElement,
-  }));
+  beforeEach(resetBrowserPointer);
 
   beforeEach(() => {
     useAnchorPositioningSpy.mockClear();
-  });
-
-  it('renders a div and forwards its ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => (
-      <Menu.Root open>
-        <Menu.Portal>
-          <Menu.Positioner
-            data-testid="positioner"
-            ref={(node: HTMLDivElement) => (element = node)}
-          >
-            <Menu.Popup />
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-    ));
-
-    expect(element).toBeInstanceOf(HTMLDivElement);
-    expect(element).toBe(screen.getByTestId('positioner'));
   });
 
   it('throws when rendered outside Menu.Portal', () => {
@@ -96,6 +74,27 @@ describe('<Menu.Positioner />', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('enables lazy flipping for a filter menu', () => {
+    render(() => (
+      <Menu.FilterProvider>
+        <Menu.Root open>
+          <Menu.Trigger>Actions</Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.Input aria-label="Filter" />
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      </Menu.FilterProvider>
+    ));
+
+    // `'placement'` and not `true`: the filter menu locks the alignment as well as the side, so a
+    // popup that flipped once does not jitter back while typing resizes it.
+    expect(useAnchorPositioningSpy.mock.lastCall?.[0].lazyFlip).toBe('placement');
   });
 
   describe('collision avoidance', () => {
@@ -202,60 +201,16 @@ describe('<Menu.Positioner />', () => {
     expect(useAnchorPositioningSpy.mock.lastCall?.[0].lazyFlip).toBe(false);
   });
 
-  it('enables lazy flipping for a filter menu', () => {
-    render(() => (
-      <Menu.FilterProvider>
+  describeConformance((props) => <Menu.Positioner {...props} />, () => ({
+    render: (node) => {
+      return render(() => (
         <Menu.Root open>
-          <Menu.Trigger>Actions</Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Positioner>
-              <Menu.Popup>
-                <Menu.Input aria-label="Filter" />
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
+          <Menu.Portal>{node()}</Menu.Portal>
         </Menu.Root>
-      </Menu.FilterProvider>
-    ));
-
-    // `'placement'` and not `true`: the filter menu locks the alignment as well as the side, so a
-    // popup that flipped once does not jitter back while typing resizes it.
-    expect(useAnchorPositioningSpy.mock.lastCall?.[0].lazyFlip).toBe('placement');
-  });
-
-  it('closes an open submenu with a sibling reason when its controlled parent closes', async () => {
-    const onSubmenuOpenChange = vi.fn();
-    const [open, setOpen] = signal(true);
-
-    render(() => (
-      <Menu.Root open={open()}>
-        <Menu.Trigger>Open</Menu.Trigger>
-        <Menu.Portal keepMounted>
-          <Menu.Positioner>
-            <Menu.Popup>
-              <Menu.SubmenuRoot defaultOpen onOpenChange={onSubmenuOpenChange}>
-                <Menu.SubmenuTrigger>More</Menu.SubmenuTrigger>
-                <Menu.Portal>
-                  <Menu.Positioner>
-                    <Menu.Popup data-testid="submenu-popup" />
-                  </Menu.Positioner>
-                </Menu.Portal>
-              </Menu.SubmenuRoot>
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-    ));
-    expect(screen.queryByTestId('submenu-popup')).not.toBe(null);
-
-    setOpen(false);
-    flush();
-
-    await waitFor(() => {
-      expect(onSubmenuOpenChange.mock.lastCall?.[0]).toBe(false);
-    });
-    expect(onSubmenuOpenChange.mock.lastCall?.[1].reason).toBe('sibling-open');
-  });
+      ));
+    },
+    refInstanceof: window.HTMLDivElement,
+  }));
 
   describe('layout viewport', () => {
     it('uses the layout viewport for a root context menu', () => {
@@ -327,6 +282,481 @@ describe('<Menu.Positioner />', () => {
       expect(useAnchorPositioningSpy).toHaveBeenCalled();
       expect(useAnchorPositioningSpy.mock.lastCall?.[0].shift).toBe(undefined);
     });
+  });
+
+  it('closes an open submenu with a sibling reason when its controlled parent closes', async () => {
+    const onSubmenuOpenChange = vi.fn();
+    const [open, setOpen] = signal(true);
+
+    render(() => (
+      <Menu.Root open={open()}>
+        <Menu.Trigger>Open</Menu.Trigger>
+        <Menu.Portal keepMounted>
+          <Menu.Positioner>
+            <Menu.Popup>
+              <Menu.SubmenuRoot defaultOpen onOpenChange={onSubmenuOpenChange}>
+                <Menu.SubmenuTrigger>More</Menu.SubmenuTrigger>
+                <Menu.Portal>
+                  <Menu.Positioner>
+                    <Menu.Popup data-testid="submenu-popup" />
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.SubmenuRoot>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ));
+    expect(screen.queryByTestId('submenu-popup')).not.toBe(null);
+
+    setOpen(false);
+    flush();
+
+    await waitFor(() => {
+      expect(onSubmenuOpenChange.mock.lastCall?.[0]).toBe(false);
+    });
+    expect(onSubmenuOpenChange.mock.lastCall?.[1].reason).toBe('sibling-open');
+  });
+
+  describe.skipIf(isJSDOM)('prop: anchor', () => {
+    // Solid: upstream's `await render(...)` and `flushMicrotasks()` run inside React's async `act`,
+    // which drains pending work across a task. floating-ui's `computePosition` resolves over more
+    // microtasks than `flushMicrotasks` drains here, so this waits one task and flushes.
+    async function flushPosition() {
+      await wait(0);
+    }
+
+    it('should be placed near the specified element when a ref is passed', async () => {
+      function TestComponent() {
+        const anchor: { current: HTMLDivElement | null } = { current: null };
+
+        return (
+          <div style={{ margin: '50px' }}>
+            <Menu.Root open>
+              <Menu.Portal>
+                <Menu.Positioner
+                  side="bottom"
+                  align="start"
+                  anchor={anchor}
+                  arrowPadding={0}
+                  data-testid="positioner"
+                >
+                  <Menu.Popup>
+                    <Menu.Item>1</Menu.Item>
+                    <Menu.Item>2</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+            <div
+              data-testid="anchor"
+              style={{ 'margin-top': '100px' }}
+              ref={(element) => {
+                anchor.current = element;
+              }}
+            />
+          </div>
+        );
+      }
+
+      render(() => <TestComponent />);
+
+      const positioner = screen.getByTestId('positioner');
+      const anchor = screen.getByTestId('anchor');
+
+      const anchorPosition = anchor.getBoundingClientRect();
+
+      await flushPosition();
+
+      expect(positioner.style.getPropertyValue('transform')).toBe(
+        `translate(${anchorPosition.left}px, ${anchorPosition.bottom}px)`,
+      );
+    });
+
+    it('should be placed near the specified element when an element is passed', async () => {
+      function TestComponent() {
+        const [anchor, setAnchor] = createSignal<HTMLDivElement | null>(null);
+        const handleRef = (element: HTMLDivElement | null) => {
+          setAnchor(element);
+        };
+
+        return (
+          <div style={{ margin: '50px' }}>
+            <Menu.Root open>
+              <Menu.Portal>
+                <Menu.Positioner
+                  side="bottom"
+                  align="start"
+                  anchor={anchor()}
+                  arrowPadding={0}
+                  data-testid="positioner"
+                >
+                  <Menu.Popup>
+                    <Menu.Item>1</Menu.Item>
+                    <Menu.Item>2</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+            <div data-testid="anchor" style={{ 'margin-top': '100px' }} ref={handleRef} />
+          </div>
+        );
+      }
+
+      render(() => <TestComponent />);
+
+      const positioner = screen.getByTestId('positioner');
+      const anchor = screen.getByTestId('anchor');
+
+      const anchorPosition = anchor.getBoundingClientRect();
+
+      await flushPosition();
+
+      expect(positioner.style.getPropertyValue('transform')).toBe(
+        `translate(${anchorPosition.left}px, ${anchorPosition.bottom}px)`,
+      );
+    });
+
+    it('should be placed near the specified element when a function returning an element is passed', async () => {
+      function TestComponent() {
+        const [anchor, setAnchor] = createSignal<HTMLDivElement | null>(null);
+        const handleRef = (element: HTMLDivElement | null) => {
+          setAnchor(element);
+        };
+
+        const getAnchor = () => anchor();
+
+        return (
+          <div style={{ margin: '50px' }}>
+            <Menu.Root open>
+              <Menu.Portal>
+                <Menu.Positioner
+                  side="bottom"
+                  align="start"
+                  anchor={getAnchor}
+                  arrowPadding={0}
+                  data-testid="positioner"
+                >
+                  <Menu.Popup>
+                    <Menu.Item>1</Menu.Item>
+                    <Menu.Item>2</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+            <div data-testid="anchor" style={{ 'margin-top': '100px' }} ref={handleRef} />
+          </div>
+        );
+      }
+
+      render(() => <TestComponent />);
+
+      const positioner = screen.getByTestId('positioner');
+      const anchor = screen.getByTestId('anchor');
+
+      const anchorPosition = anchor.getBoundingClientRect();
+
+      await flushPosition();
+
+      expect(positioner.style.getPropertyValue('transform')).toBe(
+        `translate(${anchorPosition.left}px, ${anchorPosition.bottom}px)`,
+      );
+    });
+
+    it('should be placed at the specified position', async () => {
+      const boundingRect = {
+        x: 200,
+        y: 100,
+        top: 100,
+        left: 200,
+        bottom: 100,
+        right: 200,
+        height: 0,
+        width: 0,
+        toJSON: () => {},
+      };
+
+      const virtualElement = { getBoundingClientRect: () => boundingRect };
+
+      render(() => (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner
+              side="bottom"
+              align="start"
+              anchor={virtualElement}
+              arrowPadding={0}
+              data-testid="positioner"
+            >
+              <Menu.Popup>
+                <Menu.Item>1</Menu.Item>
+                <Menu.Item>2</Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+
+      // Solid: stands for upstream's `await render(...)` (see `flushPosition`).
+      await flushPosition();
+
+      const positioner = screen.getByTestId('positioner');
+      expect(positioner.style.getPropertyValue('transform')).toBe(`translate(200px, 100px)`);
+    });
+
+    it('should accept a non-memoized function as an anchor', async () => {
+      function TestComponent() {
+        return (
+          <div style={{ margin: '50px' }}>
+            <Menu.Root open>
+              <Menu.Portal>
+                <Menu.Positioner
+                  side="bottom"
+                  align="start"
+                  anchor={() => null}
+                  arrowPadding={0}
+                  data-testid="positioner"
+                >
+                  <Menu.Popup>
+                    <Menu.Item>1</Menu.Item>
+                    <Menu.Item>2</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </div>
+        );
+      }
+
+      render(() => <TestComponent />);
+
+      expect(screen.getByTestId('positioner')).toBeInTheDocument();
+      expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+    });
+
+    it('should react to the anchor changing from a ref to undefined and back', async () => {
+      function TestComponent() {
+        const anchorRef: { current: HTMLDivElement | null } = { current: null };
+        const [currentAnchor, setCurrentAnchor] = createSignal<
+          { current: HTMLDivElement | null } | undefined
+        >(anchorRef);
+
+        return (
+          <div style={{ margin: '50px' }}>
+            <button type="button" onClick={() => setCurrentAnchor(undefined)}>
+              undefined
+            </button>
+            <button type="button" onClick={() => setCurrentAnchor(anchorRef)}>
+              ref
+            </button>
+            <Menu.Root open>
+              <Menu.Trigger>trigger</Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner
+                  side="bottom"
+                  align="start"
+                  anchor={currentAnchor()}
+                  arrowPadding={0}
+                  data-testid="positioner"
+                >
+                  <Menu.Popup>
+                    <Menu.Item>1</Menu.Item>
+                    <Menu.Item>2</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+            <div
+              data-testid="anchor"
+              style={{ 'margin-top': '100px', width: '10px', height: '10px' }}
+              ref={(element) => {
+                anchorRef.current = element;
+              }}
+            />
+          </div>
+        );
+      }
+
+      render(() => <TestComponent />);
+
+      const positioner = screen.getByTestId('positioner');
+      const anchorElement = screen.getByTestId('anchor');
+
+      const setUndefinedButton = screen.getByRole('button', { name: 'undefined' });
+      const setRefButton = screen.getByRole('button', { name: 'ref' });
+      const trigger = screen.getByRole('button', { name: 'trigger' });
+
+      let anchorRect = anchorElement.getBoundingClientRect();
+      await flushPosition();
+      expect(positioner.style.getPropertyValue('transform')).toBe(
+        `translate(${anchorRect.left}px, ${anchorRect.bottom}px)`,
+      );
+
+      await userEvent.click(setUndefinedButton);
+      await flushPosition();
+
+      const triggerRect = trigger.getBoundingClientRect();
+      expect(positioner.style.getPropertyValue('transform')).toBe(
+        `translate(${Math.floor(triggerRect.left)}px, ${triggerRect.bottom}px)`,
+      );
+
+      await userEvent.click(setRefButton);
+      await flushPosition();
+
+      anchorRect = anchorElement.getBoundingClientRect();
+      expect(positioner.style.getPropertyValue('transform')).toBe(
+        `translate(${anchorRect.left}px, ${anchorRect.bottom}px)`,
+      );
+    });
+  });
+
+  // Solid: upstream renders these with `vitest-browser-react` (and cleans it up in `afterEach`);
+  // here `test-utils`' `render` (cleaned up by test/setup.ts) with clicks from `vitest/browser`.
+  describe.skipIf(isJSDOM)('prop: keepMounted', () => {
+    it('when keepMounted=true, should keep the content mounted when closed', async () => {
+      const { userEvent: user } = await import('vitest/browser');
+
+      render(() => (
+        <Menu.Root modal={false}>
+          <Menu.Trigger>Toggle</Menu.Trigger>
+          <Menu.Portal keepMounted>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.Item>1</Menu.Item>
+                <Menu.Item>2</Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+
+      const trigger = screen.getByRole('button', { name: 'Toggle' });
+
+      expect(screen.queryByRole('menu', { hidden: true })).not.toBe(null);
+      expect(isInaccessible(screen.queryByRole('menu', { hidden: true })!)).toBe(true);
+
+      await user.click(trigger, { delay: 20 });
+      await waitFor(() => {
+        expect(screen.queryByRole('menu', { hidden: false })).not.toBe(null);
+      });
+      expect(isInaccessible(screen.queryByRole('menu', { hidden: false })!)).toBe(false);
+
+      await user.click(trigger, { delay: 20 });
+      await waitFor(() => {
+        expect(screen.queryByRole('menu', { hidden: true })).not.toBe(null);
+      });
+      await waitFor(() => {
+        expect(isInaccessible(screen.queryByRole('menu', { hidden: true })!)).toBe(true);
+      });
+    });
+
+    it('when keepMounted=false, should unmount the content when closed', async () => {
+      const { userEvent: user } = await import('vitest/browser');
+
+      render(() => (
+        <Menu.Root modal={false}>
+          <Menu.Trigger>Toggle</Menu.Trigger>
+          <Menu.Portal keepMounted={false}>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <Menu.Item>1</Menu.Item>
+                <Menu.Item>2</Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ));
+
+      const trigger = screen.getByRole('button', { name: 'Toggle' });
+
+      expect(screen.queryByRole('menu', { hidden: true })).toBe(null);
+
+      await user.click(trigger, { delay: 20 });
+      await flushMicrotasks();
+      await waitFor(() => {
+        expect(screen.queryByRole('menu', { hidden: false })).not.toBe(null);
+      });
+      expect(isInaccessible(screen.queryByRole('menu', { hidden: false })!)).toBe(false);
+
+      await user.click(trigger, { delay: 20 });
+      await waitFor(() => {
+        expect(screen.queryByRole('menu', { hidden: true })).toBe(null);
+      });
+    });
+  });
+
+  const triggerStyle = { width: '72px', height: '36px' };
+  const popupStyle = { width: '52px', height: '24px' };
+
+  describe.skipIf(isJSDOM)('Menubar parent', () => {
+    it('uses bottom as the default side when the menubar is horizontal', async () => {
+      let side = 'none';
+
+      render(() => (
+        <Menubar>
+          <Menu.Root open>
+            <Trigger style={triggerStyle}>File</Trigger>
+            <Menu.Portal>
+              <Menu.Positioner
+                sideOffset={(data) => {
+                  side = data.side;
+                  return 0;
+                }}
+              >
+                <Menu.Popup style={popupStyle}>Open</Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </Menubar>
+      ));
+
+      await waitFor(() => {
+        expect(side).toBe('bottom');
+      });
+    });
+
+    it('uses inline-end as the default side when the menubar is vertical', async () => {
+      let side = 'none';
+
+      render(() => (
+        <Menubar orientation="vertical">
+          <Menu.Root open>
+            <Trigger style={triggerStyle}>File</Trigger>
+            <Menu.Portal>
+              <Menu.Positioner
+                sideOffset={(data) => {
+                  side = data.side;
+                  return 0;
+                }}
+              >
+                <Menu.Popup style={popupStyle}>Open</Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </Menubar>
+      ));
+
+      await waitFor(() => {
+        expect(side).toBe('inline-end');
+      });
+    });
+  });
+
+  positionerConformanceTests({
+    render,
+    viewport: true,
+    createComponent: (props) => (
+      <Menu.Root {...props.root}>
+        <Trigger {...props.trigger}>Trigger</Trigger>
+        <Menu.Portal>
+          <Menu.Positioner {...props.positioner}>
+            <Menu.Popup {...props.popup}>
+              {props.viewport ? <Menu.Viewport>Popup</Menu.Viewport> : 'Popup'}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ),
   });
 
   describe('nodeOpenChange across popup families', () => {
@@ -499,22 +929,5 @@ describe('<Menu.Positioner />', () => {
     expect(onSubmenuOpenChange).toHaveBeenCalledTimes(1);
     expect(onSubmenuOpenChange.mock.calls[0][0]).toBe(false);
     expect(onSubmenuOpenChange.mock.calls[0][1].reason).toBe(REASONS.imperativeAction);
-  });
-
-  positionerConformanceTests({
-    render,
-    viewport: true,
-    createComponent: (props) => (
-      <Menu.Root {...props.root}>
-        <Trigger {...props.trigger}>Trigger</Trigger>
-        <Menu.Portal>
-          <Menu.Positioner {...props.positioner}>
-            <Menu.Popup {...props.popup}>
-              {props.viewport ? <Menu.Viewport>Popup</Menu.Viewport> : 'Popup'}
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-    ),
   });
 });

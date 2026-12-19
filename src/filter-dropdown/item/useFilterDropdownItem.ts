@@ -4,20 +4,50 @@
 // - The parameters are getters; `context` is read once (the owning dropdown is fixed for a mounted
 //   item). `visible` is an accessor.
 // - Upstream reads the item's text from its React `children` (or its `render` element) while the
-//   item is filtered out, and re-registers when they change. Reading a Solid `children` getter
-//   creates its DOM (and runs any components in it), so the text comes from the rendered element
-//   only: a mounted item's text changes are observed on the element with a `MutationObserver`
-//   (upstream: an effect on `children`/`render`), and a filtered-out item keeps the text it last
-//   rendered. A filtered-out item whose children change matches against its old text until it
-//   renders again.
+//   item is filtered out (`childrenText`), and re-registers when they change. Reading a Solid
+//   `children` getter creates its DOM (and runs any components in it), so a mounted item's text
+//   changes are observed on the element with a `MutationObserver` (upstream: an effect on
+//   `children`/`render`), and the children (or the element a `render` function returns) are only
+//   evaluated, detached, while the item renders nothing, and only when the element last rendered
+//   plain text: upstream's `childrenText` reads no further than host elements' children, so
+//   component children (which Solid would have to run again) count as no text there either.
 // - Solid never calls refs with `null`, so a filtered-out item's element is recognized by
 //   `isConnected` (see PORTING.md).
-import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
 import { signal } from '../../base-utils/signal';
 import { useFilterDropdownItemContext } from '../root/FilterDropdownRootContext';
 import type { FilterDropdownItemContext } from '../root/FilterDropdownRootContext';
 import { useFilterDropdownGroupContext } from '../group/FilterDropdownGroupContext';
 import { DETACHED_OWNER, selectors } from '../store';
+
+/**
+ * Text of the rendered children, for when the element is filtered out and has no DOM node.
+ * Solid: children resolve to strings, DOM nodes, arrays or accessors rather than React elements.
+ */
+function childrenText(children: unknown): string {
+  if (typeof children === 'string' || typeof children === 'number') {
+    return String(children);
+  }
+  if (Array.isArray(children)) {
+    return children.map(childrenText).join('');
+  }
+  if (typeof Node !== 'undefined' && children instanceof Node) {
+    return children.textContent ?? '';
+  }
+  if (typeof children === 'function') {
+    return childrenText((children as () => unknown)());
+  }
+  return '';
+}
+
+// Solid: the DOM nodes among evaluated children, observed while the item is filtered out.
+function collectNodes(children: unknown, nodes: Node[]) {
+  if (Array.isArray(children)) {
+    children.forEach((child) => collectNodes(child, nodes));
+  } else if (typeof Node !== 'undefined' && children instanceof Node) {
+    nodes.push(children);
+  }
+}
 
 export interface UseFilterDropdownItemParameters {
   /**
@@ -29,11 +59,12 @@ export interface UseFilterDropdownItemParameters {
    */
   retainGroup?: boolean | undefined;
   /**
-   * The item's children. Solid: unused, the rendered text is observed instead (see above).
+   * The item's children, read while the item is filtered out so a changed label re-registers
+   * against the active query.
    */
   children?: unknown;
   /**
-   * The item's `render` prop. Solid: unused, like `children`.
+   * The item's `render` prop, read like `children` since its element can carry the text.
    */
   render?: unknown;
   /**
@@ -147,6 +178,82 @@ export function useFilterDropdownItem(
       void register();
     }
   }
+
+  // Solid: the children (or, without children, the element a `render` function returns) while
+  // the item renders nothing; `undefined` while it is rendered. Evaluated detached, and only then,
+  // since reading them creates their DOM.
+  const filteredOutChildren = createMemo(() => {
+    if (!registered() || matched() || params.label != null) {
+      return undefined;
+    }
+    // The element it last rendered (detached now) tells whether its content was plain text.
+    const lastElement = elementRef.current;
+    if (
+      lastElement === null ||
+      !Array.from(lastElement.childNodes).every((node) => node.nodeType === Node.TEXT_NODE)
+    ) {
+      return undefined;
+    }
+    const children = params.children;
+    if (children != null) {
+      return { children };
+    }
+    const render = params.render;
+    return {
+      children:
+        typeof render === 'function'
+          ? (render as (props: object, state: object) => unknown)({}, {})
+          : undefined,
+    };
+  });
+
+  // Detached DOM updates itself without re-running `filteredOutChildren`, so its mutations are
+  // counted to read its text again.
+  const [childrenMutations, setChildrenMutations] = signal(0);
+  createEffect(filteredOutChildren, (evaluated) => {
+    const nodes: Node[] = [];
+    collectNodes(evaluated?.children, nodes);
+    if (nodes.length === 0 || typeof MutationObserver === 'undefined') {
+      return undefined;
+    }
+    const childrenObserver = new MutationObserver(() => {
+      setChildrenMutations((count) => count + 1);
+    });
+    nodes.forEach((node) => {
+      childrenObserver.observe(node, { characterData: true, childList: true, subtree: true });
+    });
+    return () => childrenObserver.disconnect();
+  });
+
+  const filteredOutChildrenText = createMemo(() => {
+    const evaluated = filteredOutChildren();
+    if (evaluated === undefined) {
+      return undefined;
+    }
+    childrenMutations();
+    return childrenText(evaluated.children);
+  });
+
+  // What the children last read as, to tell whether they changed while the item rendered no text.
+  let childrenTextRef: string | undefined;
+
+  createEffect(filteredOutChildrenText, (fromChildren) => {
+    const previousChildrenText = childrenTextRef;
+    childrenTextRef = fromChildren;
+    if (fromChildren === undefined || mountedElement() !== null) {
+      return;
+    }
+    // Its children are only a stand-in for the text it renders, which can differ (a `render`
+    // function reading its state, for example), so the cached text wins unless the children
+    // changed while the item was filtered out.
+    if (previousChildrenText === undefined || fromChildren === previousChildrenText) {
+      return;
+    }
+    if (fromChildren !== registeredTextRef.current) {
+      registeredTextRef.current = fromChildren;
+      void register();
+    }
+  });
 
   let observer: MutationObserver | null = null;
   onCleanup(() => {

@@ -1,9 +1,8 @@
 // Port of packages/react/src/menu/popup/MenuPopup.test.tsx
 // `popupFocusConformanceTests` (shared suite in `test/`) runs at the end of the top-level describe.
-// The direct ref check stays alongside `describeConformance`.
-// Dropped:
-// - "uses aria-labelledby from a render element": `render` takes no React element in Solid; the
-//   label comes from the `aria-labelledby` prop instead (kept in that form).
+// "uses aria-labelledby from a render element" passes the label on the part and renders the
+// element through a `render` function (Solid's `render` is never an element whose props could be
+// read).
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Errored, Show } from 'solid-js';
@@ -34,22 +33,6 @@ describe('<Menu.Popup />', () => {
     },
     refInstanceof: window.HTMLDivElement,
   }));
-
-  it('renders a div and forwards its ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => (
-      <Menu.Root open>
-        <Menu.Portal>
-          <Menu.Positioner>
-            <Menu.Popup ref={(node: HTMLDivElement) => (element = node)} />
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-    ));
-
-    expect(element).toBeInstanceOf(HTMLDivElement);
-    expect(element).toBe(screen.getByRole('menu'));
-  });
 
   it('throws when rendered outside Menu.Positioner', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -90,14 +73,18 @@ describe('<Menu.Popup />', () => {
     expect(popup).not.toHaveAttribute('aria-labelledby');
   });
 
-  it('uses an aria-labelledby prop instead of the trigger label', () => {
+  // Solid: `render` takes no element whose props could be read; the label is passed on the part
+  // and the element is rendered through a `render` function (see internals/resolveRenderedId.ts).
+  it('uses aria-labelledby from a render element', () => {
     render(() => (
       <Menu.Root open>
         <span id="commands-label">Commands</span>
-        <Menu.Trigger>Actions</Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner>
-            <Menu.Popup render="section" aria-labelledby="commands-label" />
+            <Menu.Popup
+              aria-labelledby="commands-label"
+              render={(props) => <section {...props} />}
+            />
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>

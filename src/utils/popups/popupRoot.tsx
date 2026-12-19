@@ -618,7 +618,11 @@ function useOpenStateTransitions<State extends PopupStoreState<unknown>>(
   // the prop, so `true` on unmount means a request made since the prop last closed the popup. Parts
   // read `open` through the store, where the prop is synced in a layout effect, so none of them
   // sees the new open state before this runs.
+  // Solid-only: the prop value last applied, so `onUnmount` below applies a prop only when this
+  // effect hasn't yet (see there).
+  let appliedOpenProp: { value: boolean | undefined } | undefined;
   createEffect(openProp, (value) => {
+    appliedOpenProp = { value };
     store.applyOpenProp(value);
   });
 
@@ -640,8 +644,14 @@ function useOpenStateTransitions<State extends PopupStoreState<unknown>>(
     onUnmount() {
       // Solid: effects run in creation order, so an effect created before this one (such as a
       // parent's reacting to the same `open` change) can unmount the popup before the effect above
-      // applies the prop. React runs the Root's layout effect first. `applyOpenProp` is idempotent.
-      store.applyOpenProp(untrack(openProp));
+      // applies the prop. React runs the Root's layout effect first. Only a prop that effect hasn't
+      // applied yet is applied here: re-applying an already applied `false` would drop a request
+      // made since (a trigger press during the exit), which `resetOnUnmount` must keep.
+      const currentOpenProp = untrack(openProp);
+      if (appliedOpenProp === undefined || appliedOpenProp.value !== currentOpenProp) {
+        appliedOpenProp = { value: currentOpenProp };
+        store.applyOpenProp(currentOpenProp);
+      }
       store.resetOnUnmount();
       store.context.onOpenChangeComplete?.(false);
     },

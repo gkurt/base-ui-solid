@@ -1,7 +1,6 @@
 // Port of packages/react/src/navigation-menu/list/NavigationMenuList.test.tsx
 //
-// Solid: rewritten against `test-utils`. The direct 'conformance' checks (element, ref, class,
-// style, render function) stay alongside `describeConformance`.
+// Solid: rewritten against `test-utils`.
 // `setProps` becomes a signal. Composite roots move focus in a microtask, so keyboard steps await
 // one before checking focus.
 import { describe, expect, it, vi } from 'vitest';
@@ -23,38 +22,6 @@ describe('<NavigationMenu.List />', () => {
       return render(() => <NavigationMenu.Root>{node()}</NavigationMenu.Root>);
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a ul and forwards the ref', () => {
-      const ref = vi.fn();
-      render(() => (
-        <NavigationMenu.Root>
-          <NavigationMenu.List data-testid="list" ref={ref} class="list" style={{ color: 'red' }} />
-        </NavigationMenu.Root>
-      ));
-      const list = screen.getByTestId('list');
-      expect(list).toBeInstanceOf(window.HTMLUListElement);
-      expect(list).toHaveClass('list');
-      expect(list.style.color).toBe('red');
-      expect(ref).toHaveBeenCalledWith(list);
-    });
-
-    it('applies the state forms of `class` and renders the `render` function', () => {
-      render(() => (
-        <NavigationMenu.Root value="item">
-          <NavigationMenu.List
-            data-testid="list"
-            class={(state) => (state.open ? 'is-open' : 'is-closed')}
-            render={(props, state) => <ol {...(props as any)} data-state-open={String(state.open)} />}
-          />
-        </NavigationMenu.Root>
-      ));
-      const list = screen.getByTestId('list');
-      expect(list.tagName).toBe('OL');
-      expect(list).toHaveClass('is-open');
-      expect(list).toHaveAttribute('data-state-open', 'true');
-    });
-  });
 
   it('throws a descriptive error when rendered outside <NavigationMenu.Root>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

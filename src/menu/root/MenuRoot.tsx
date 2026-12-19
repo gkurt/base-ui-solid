@@ -356,12 +356,19 @@ export function MenuRootInternal<Payload>(props: MenuRootInternalProps<Payload>)
 
   // Open changes are run only while this Root is mounted. A request made before it mounts, such as
   // `handle.open()` from a child's first layout effect, or after it unmounts, is dropped.
-  onSettled(() => {
-    store.context.getCommittedOpenState = getCommittedOpenState;
-    return () => {
-      store.context.getCommittedOpenState = undefined;
-    };
-  });
+  // Solid: an effect, not `onSettled`, so it runs in the same phase as `PopupHandleAttachment`'s
+  // `attachStore` effect. Solid settles shallower owners first, so with `onSettled` a later
+  // sibling's `onSettled` would run before this nested Root registers (upstream: the sibling's
+  // layout effect runs after the Root's).
+  createEffect(
+    () => store,
+    (currentStore) => {
+      currentStore.context.getCommittedOpenState = getCommittedOpenState;
+      return () => {
+        currentStore.context.getCommittedOpenState = undefined;
+      };
+    },
+  );
 
   const ctx = () => {
     const currentParent = parent();
