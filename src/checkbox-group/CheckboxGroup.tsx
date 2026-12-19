@@ -2,7 +2,7 @@
 // Solid: props are read lazily (getters); the component's `ref` stays in the element props. The
 // context value is a static object with getters. The element is rendered as the provider's child
 // so its children resolve the context (PORTING.md).
-import { createEffect, merge, omit, untrack } from 'solid-js';
+import { createEffect, merge, omit, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../base-utils/useControlled';
 import { EMPTY_ARRAY } from '../base-utils/empty';
@@ -44,7 +44,7 @@ export function CheckboxGroup(componentProps: CheckboxGroup.Props): JSX.Element 
   );
 
   const fieldRootContext = useFieldRootContext();
-  const { validation, setFilled, setDirty } = fieldRootContext;
+  const { validation, setDirty } = fieldRootContext;
   const labelableContext = useLabelableContext();
   const { registerControlId, getDescriptionProps } = labelableContext;
   const { clearErrors, elementRef } = useFormContext();
@@ -123,9 +123,8 @@ export function CheckboxGroup(componentProps: CheckboxGroup.Props): JSX.Element 
     () => fieldRootContext.name,
   );
 
-  createEffect(value, (currentValue) => {
-    setFilled(currentValue.length > 0);
-  });
+  // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
+  onCleanup(fieldRootContext.registerFilledSource(() => value().length > 0));
 
   useValueChanged(value, () => {
     // Solid: runs in an effect callback, so the latest values are read untracked.

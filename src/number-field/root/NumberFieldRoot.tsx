@@ -8,7 +8,7 @@
 // - `useForcedRerendering` becomes a version signal that the input-value sync effect tracks.
 // - The iOS `inputMode` is derived instead of relayed through an effect.
 // - The hidden input's React `onChange` becomes `onInput` (Solid binds native events).
-import { createEffect, createMemo, merge, omit, untrack } from 'solid-js';
+import { createEffect, createMemo, merge, omit, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { addEventListener } from '../../base-utils/addEventListener';
 import { useControlled } from '../../base-utils/useControlled';
@@ -91,7 +91,7 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
   const allowOutOfRange = () => componentProps.allowOutOfRange ?? false;
 
   const fieldRootContext = useFieldRootContext();
-  const { setDirty, setFilled, validation } = fieldRootContext;
+  const { setDirty, validation } = fieldRootContext;
   const { clearErrors } = useFormContext();
 
   const disabled = () => (fieldRootContext.disabled ?? false) || disabledProp();
@@ -131,12 +131,8 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
     valueRef.current = nextValue;
   });
 
-  createEffect(
-    () => value() !== null,
-    (filled) => {
-      setFilled(filled);
-    },
-  );
+  // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
+  onCleanup(fieldRootContext.registerFilledSource(() => value() !== null));
 
   // Solid: `useForcedRerendering` -> a version signal the input-value sync effect tracks.
   const [renderVersion, setRenderVersion] = signal(0);

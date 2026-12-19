@@ -19,7 +19,7 @@
 //   autofill dispatches (React's `onChange` also listens to `input`). React puts a controlled
 //   input's value back after its change event; Solid doesn't, so the handler restores it.
 // - `formAutoComplete` is written to the hidden input's `autocomplete` attribute.
-import { createEffect, createMemo, For, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, For, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../../base-utils/useControlled';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
@@ -161,7 +161,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
 
   const { clearErrors } = useFormContext();
   const fieldRootContext = useFieldRootContext();
-  const { setDirty, setFilled, setTouched, setFocused, validation, setValidityData } =
+  const { setDirty, setTouched, setFocused, validation, setValidityData } =
     fieldRootContext;
 
   const direction = useDirection();
@@ -1423,8 +1423,9 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     () => untrack(syncHighlight),
   );
 
-  createEffect(
-    () => {
+  // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
+  onCleanup(
+    fieldRootContext.registerFilledSource(() => {
       if (selectionMode() === 'none') {
         return String(inputValue()) !== '';
       }
@@ -1432,10 +1433,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
       return multiple()
         ? Array.isArray(currentSelectedValue) && currentSelectedValue.length > 0
         : currentSelectedValue != null;
-    },
-    (filled) => {
-      setFilled(filled);
-    },
+    }),
   );
 
   // Ensures that the active index is not set to 0 when the list is empty.

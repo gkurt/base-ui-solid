@@ -10,7 +10,7 @@
 //   autofill dispatches (React's `onChange` also listens to `input`).
 // - `autoComplete` keeps upstream's prop name; it is written to the input's `autocomplete`
 //   attribute.
-import { createEffect, createMemo, For, Show, untrack, useContext } from 'solid-js';
+import { createEffect, createMemo, For, onCleanup, Show, untrack, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '../../base-utils/visuallyHidden';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
@@ -102,7 +102,7 @@ export function SelectRootInternal<Value, Multiple extends boolean | undefined =
 
   const { clearErrors } = useFormContext();
   const fieldRootContext = useFieldRootContext();
-  const { setDirty, setTouched, setFocused, setFilled, validation, setValidityData } =
+  const { setDirty, setTouched, setFocused, validation, setValidityData } =
     fieldRootContext;
 
   const generatedId = useLabelableId({
@@ -297,9 +297,8 @@ export function SelectRootInternal<Value, Multiple extends boolean | undefined =
       : currentValue != null && serializedValue() !== '';
   };
 
-  createEffect(hasSelectedValue, (filled) => {
-    setFilled(filled);
-  });
+  // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
+  onCleanup(fieldRootContext.registerFilledSource(hasSelectedValue));
 
   useValueChanged(value, () => {
     // Solid: runs in an effect's apply phase, so the latest values are read untracked.

@@ -26,6 +26,13 @@ export interface FieldRootContext {
   setTouched: Dispatch<SetStateAction<boolean>>;
   setDirty: Dispatch<SetStateAction<boolean>>;
   setFilled: Dispatch<SetStateAction<boolean>>;
+  /**
+   * Solid-only: lets a control whose filled state derives from its value provide it as a source,
+   * instead of pushing it with `setFilled` from an effect (which lands one flush late,
+   * `EFFECT_RELAY_TEAR`). Upstream sets the state from a layout effect, before paint. Returns the
+   * unregister function.
+   */
+  registerFilledSource: (source: () => boolean) => () => void;
   setFocused: Dispatch<SetStateAction<boolean>>;
   /**
    * Identifies the control the focused state belongs to, so that disabling or unmounting a
@@ -57,6 +64,7 @@ export const DEFAULT_FIELD_ROOT_CONTEXT: FieldRootContext = {
   setTouched: NOOP,
   setDirty: NOOP,
   setFilled: NOOP,
+  registerFilledSource: () => NOOP,
   setFocused: NOOP,
   focusOwnerRef: { current: undefined },
   validationMode: 'onSubmit',

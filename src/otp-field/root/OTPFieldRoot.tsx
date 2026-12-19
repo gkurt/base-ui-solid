@@ -7,7 +7,7 @@
 // - The hidden input's React `onChange` becomes `onInput` (Solid binds native events) and
 //   `event.nativeEvent` is the event itself. The hidden input renders inside `<Show>`.
 // - React-only: `SafeReact.captureOwnerStack` (no owner stacks in Solid).
-import { createEffect, createMemo, merge, omit, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, merge, omit, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { clamp } from '../../base-utils/clamp';
 import { useControlled } from '../../base-utils/useControlled';
@@ -92,7 +92,6 @@ export function OTPFieldRoot(componentProps: OTPFieldRoot.Props): JSX.Element {
   const fieldRootContext = useFieldRootContext();
   const {
     setDirty,
-    setFilled,
     validation,
     setFocused: setFieldFocused,
     setTouched,
@@ -176,9 +175,8 @@ export function OTPFieldRoot(componentProps: OTPFieldRoot.Props): JSX.Element {
       ? Math.min(focusedIndex(), Math.max(length() - 1, 0))
       : Math.min(value().length, length() - 1);
 
-  createEffect(filled, (nextFilled) => {
-    setFilled(nextFilled);
-  });
+  // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
+  onCleanup(fieldRootContext.registerFilledSource(filled));
 
   /* istanbul ignore else -- `process.env.NODE_ENV` is a build-time constant under test */
   if (process.env.NODE_ENV !== 'production') {

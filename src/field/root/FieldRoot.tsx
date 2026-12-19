@@ -60,7 +60,22 @@ function FieldRootInner(componentProps: FieldRoot.Props) {
 
   const [touchedState, setTouchedUnwrapped] = signal(false);
   const [dirtyState, setDirtyUnwrapped] = signal(false);
-  const [filled, setFilled] = signal(false);
+  const [filledState, setFilled] = signal(false);
+  // Solid: a control may provide its filled state as a source (see `registerFilledSource` in
+  // `FieldRootContext`); it wins over the pushed state while registered.
+  const [filledSource, setFilledSource] = signal<(() => boolean) | undefined>(undefined);
+  const filled = () => {
+    const source = filledSource();
+    return source ? source() : filledState();
+  };
+  const registerFilledSource = (source: () => boolean) => {
+    setFilledSource(() => source);
+    return () => {
+      if (untrack(filledSource) === source) {
+        setFilledSource(undefined);
+      }
+    };
+  };
   const [focused, setFocused] = signal(false);
   const focusOwnerRef = { current: undefined as unknown };
 
@@ -213,6 +228,7 @@ function FieldRootInner(componentProps: FieldRoot.Props) {
     setTouched,
     setDirty,
     setFilled,
+    registerFilledSource,
     setFocused,
     focusOwnerRef,
     get validationMode() {

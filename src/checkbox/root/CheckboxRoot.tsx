@@ -100,7 +100,7 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
 
   const { clearErrors } = useFormContext();
   const fieldRootContext = useFieldRootContext();
-  const { setDirty, setFilled, setTouched, validation: localValidation } = fieldRootContext;
+  const { setDirty, setTouched, validation: localValidation } = fieldRootContext;
   const fieldItemContext = useFieldItemContext();
   const labelableContext = useLabelableContext();
   const { registerControlId, getDescriptionProps } = labelableContext;
@@ -246,17 +246,19 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
 
   createEffect(
     () => [checked(), computedIndeterminate()] as const,
-    ([currentChecked, currentIndeterminate]) => {
+    ([, currentIndeterminate]) => {
       if (inputRef.current) {
         // Re-assert on `checked` changes too: clicking the input natively resets `indeterminate`.
         inputRef.current.indeterminate = currentIndeterminate;
       }
-      // Inside a group, the group derives the filled state from its value.
-      if (!groupContext) {
-        setFilled(currentChecked);
-      }
     },
   );
+
+  // Inside a group, the group derives the filled state from its value.
+  // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
+  if (!groupContext) {
+    onCleanup(fieldRootContext.registerFilledSource(checked));
+  }
 
   useValueChanged(checked, () => {
     if (groupContext) {

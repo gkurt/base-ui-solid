@@ -78,7 +78,7 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
 
   const { clearErrors } = useFormContext();
   const fieldRootContext = useFieldRootContext();
-  const { setTouched, setDirty, setFilled, validation } = fieldRootContext;
+  const { setTouched, setDirty, validation } = fieldRootContext;
   const labelableContext = useLabelableContext();
 
   const disabled = () => fieldRootContext.disabled || (componentProps.disabled ?? false);
@@ -119,9 +119,8 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
     () => componentProps.name,
   );
 
-  createEffect(checked, (value) => {
-    setFilled(value);
-  });
+  // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
+  onCleanup(fieldRootContext.registerFilledSource(checked));
 
   useValueChanged(checked, () => {
     // Solid: runs in an effect callback, so the latest values are read untracked.
