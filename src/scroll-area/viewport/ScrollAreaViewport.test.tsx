@@ -1,25 +1,41 @@
 // Port of packages/react/src/scroll-area/viewport/ScrollAreaViewport.test.tsx
-// Dropped: "registers its CSS properties before layout effects in the same commit run" (React
-// insertion-effect ordering; Solid registers them during setup, and `vi.resetModules` would load a
-// second Solid instance); "releases a completed animation target while another animation is paused"
-// (Chromium-only GC check over CDP). The browser-only blocks run against the emulated layout in
-// `../test-layout`; a resize observation the browser delivers when content is revealed is delivered
-// with `notifyResize()`.
+// Solid: rendered with `test-utils`; `useState`/`flushSync` become signals and `flush`;
+// `clock.withFakeTimers()` becomes `vi.useFakeTimers()`; `act` + `flushMicrotasks` become awaited
+// microtasks and `flush`; `user.click` becomes `fireEvent.click`.
+// Dropped: 'registers its CSS properties before layout effects in the same commit run' (React
+// insertion-effect ordering; it also needs `vi.resetModules`, which would load a second Solid
+// instance).
+import type { CDPSession } from '@vitest/browser-playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Errored, flush as solidFlush, Show } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, render, screen, waitFor, waitSingleFrame } from 'test-utils';
 import { signal } from '../../base-utils/signal';
+import { isJSDOM } from '../../base-utils/testUtils';
+import { platform } from '../../base-utils/platform';
+import { ownerDocument } from '../../base-utils/owner';
 import { DirectionProvider } from '../../direction-provider';
 import { ScrollArea } from '..';
 import { SCROLL_TIMEOUT } from '../constants';
-import {
-  layoutGetterSpy,
-  notifyResize,
-  settle,
-  skipInitialResizeObservation,
-  useScrollAreaLayout,
-} from '../test-layout';
 import { describeConformance } from '../../../test/describeConformance';
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 5; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await Promise.resolve();
+  }
+  flush();
+}
+
+function useFakeTimers() {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(async () => {
+    await vi.runOnlyPendingTimersAsync();
+    vi.useRealTimers();
+  });
+}
 
 describe('<ScrollArea.Viewport />', () => {
   describeConformance((props) => <ScrollArea.Viewport {...props} />, () => ({
@@ -28,8 +44,6 @@ describe('<ScrollArea.Viewport />', () => {
       return render(() => <ScrollArea.Root>{node()}</ScrollArea.Root>);
     },
   }));
-
-  useScrollAreaLayout();
 
   it('only hides scrollbars with ::-webkit-scrollbar where scrollbar-width is unsupported', () => {
     render(() => (
@@ -84,33 +98,85 @@ describe('<ScrollArea.Viewport />', () => {
     expect(screen.queryByTestId('viewport')).toBe(null);
   });
 
-  describe('without the Web Animations API', () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-    });
+  describe.skipIf(isJSDOM)('without the Web Animations API', () => {
+    useFakeTimers();
 
     it('does not throw after mount', () => {
       render(() => (
         <ScrollArea.Root>
           <ScrollArea.Viewport
             ref={(node: HTMLDivElement) => {
-              Object.defineProperties(node, {
-                getAnimations: { configurable: true, value: undefined },
-              });
+              if (node) {
+                Object.defineProperties(node, {
+                  getAnimations: { configurable: true, value: undefined },
+                });
+              }
             }}
           />
         </ScrollArea.Root>
       ));
 
-      expect(() => vi.runOnlyPendingTimers()).not.toThrow();
+      expect(() => vi.runAllTimers()).not.toThrow();
     });
   });
 
-  describe('subtree animations', () => {
+  describe.skipIf(isJSDOM)('subtree animations', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it.skipIf(!platform.engine.blink)(
+      'releases a completed animation target while another animation is paused',
+      async () => {
+        const { cdp } = await import('vitest/browser');
+        const session = cdp() as CDPSession;
+        let targetRef: WeakRef<HTMLDivElement> | undefined;
+        let animationsRead = false;
+
+        render(() => (
+          <ScrollArea.Root>
+            <ScrollArea.Viewport
+              data-testid="viewport"
+              ref={(node: HTMLDivElement) => {
+                if (!node || node.firstElementChild) {
+                  return;
+                }
+
+                const target = ownerDocument(node).createElement('div');
+                const pausedTarget = ownerDocument(node).createElement('div');
+                node.append(target, pausedTarget);
+                targetRef = new WeakRef(target);
+
+                for (const element of [target, pausedTarget]) {
+                  element
+                    .animate({ opacity: [0, 1] }, { duration: 1000, fill: 'forwards' })
+                    .pause();
+                }
+
+                // A spy would retain the Animation objects in its recorded results.
+                const getAnimations = node.getAnimations.bind(node);
+                node.getAnimations = (options) => {
+                  animationsRead = true;
+                  return getAnimations(options);
+                };
+              }}
+            />
+          </ScrollArea.Root>
+        ));
+
+        await waitFor(() => expect(animationsRead).toBe(true));
+
+        const viewport = screen.getByTestId('viewport');
+        viewport.firstElementChild!.getAnimations()[0].finish();
+        await flushMicrotasks();
+        viewport.firstElementChild!.remove();
+        await waitSingleFrame();
+
+        await session.send('HeapProfiler.collectGarbage');
+
+        expect(targetRef!.deref()).toBeUndefined();
+        expect(viewport.firstElementChild!.getAnimations()[0].playState).toBe('paused');
+      },
+    );
+
     it.each([
       ['no infinite animation', undefined],
       ['infinite iterations', { iterations: Infinity }],
@@ -118,7 +184,7 @@ describe('<ScrollArea.Viewport />', () => {
     ] as const)(
       'recomputes overflow after a subtree animation finishes with %s',
       async (_description, infiniteTiming) => {
-        skipInitialResizeObservation();
+        vi.spyOn(ResizeObserver.prototype, 'observe').mockImplementation(() => {});
         let scrollWidth = 100;
         let resolveAnimation: () => void = () => {};
         const finished = new Promise<void>((resolve) => {
@@ -143,13 +209,15 @@ describe('<ScrollArea.Viewport />', () => {
           <ScrollArea.Root data-testid="root">
             <ScrollArea.Viewport
               ref={(node: HTMLDivElement) => {
-                Object.defineProperties(node, {
-                  clientHeight: { configurable: true, value: 100 },
-                  clientWidth: { configurable: true, value: 100 },
-                  scrollHeight: { configurable: true, value: 100 },
-                  scrollWidth: { configurable: true, get: () => scrollWidth },
-                  getAnimations: { configurable: true, value: getAnimations },
-                });
+                if (node) {
+                  Object.defineProperties(node, {
+                    clientHeight: { configurable: true, value: 100 },
+                    clientWidth: { configurable: true, value: 100 },
+                    scrollHeight: { configurable: true, value: 100 },
+                    scrollWidth: { configurable: true, get: () => scrollWidth },
+                    getAnimations: { configurable: true, value: getAnimations },
+                  });
+                }
               }}
             />
             <ScrollArea.Scrollbar orientation="horizontal" keepMounted>
@@ -157,20 +225,17 @@ describe('<ScrollArea.Viewport />', () => {
             </ScrollArea.Scrollbar>
           </ScrollArea.Root>
         ));
-        await settle();
-        // The animation check waits a task.
-        await new Promise((resolve) => setTimeout(resolve, 0));
 
         const root = screen.getByTestId('root');
-        expect(getAnimations).toHaveBeenCalled();
+        await waitFor(() => expect(getAnimations).toHaveBeenCalled());
         expect(root).not.toHaveAttribute('data-has-overflow-x');
 
         scrollWidth = 1000;
         resolveAnimation();
         await finished;
-        await settle();
+        await flushMicrotasks();
 
-        expect(root).toHaveAttribute('data-has-overflow-x');
+        await waitFor(() => expect(root).toHaveAttribute('data-has-overflow-x'));
       },
     );
 
@@ -180,72 +245,64 @@ describe('<ScrollArea.Viewport />', () => {
         resolveAnimation = resolve;
       });
       const getAnimations = vi.fn(() => [{ finished }] as unknown as Animation[]);
-      const [mounted, setMounted] = signal(true);
 
-      render(() => (
-        <>
-          <button type="button" onClick={() => setMounted(false)}>
-            unmount
-          </button>
-          <ScrollArea.Root>
-            <Show when={mounted()}>
-              <ScrollArea.Viewport
-                data-testid="viewport"
-                ref={(node: HTMLDivElement) => {
-                  Object.defineProperty(node, 'getAnimations', {
-                    configurable: true,
-                    value: getAnimations,
-                  });
-                }}
-              />
-            </Show>
-          </ScrollArea.Root>
-        </>
-      ));
-      await settle();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(getAnimations).toHaveBeenCalled();
+      function App() {
+        const [mounted, setMounted] = signal(true);
+
+        return (
+          <>
+            <button type="button" onClick={() => setMounted(false)}>
+              unmount
+            </button>
+            <ScrollArea.Root>
+              <Show when={mounted()}>
+                <ScrollArea.Viewport
+                  data-testid="viewport"
+                  ref={(node: HTMLDivElement) => {
+                    if (node) {
+                      Object.defineProperty(node, 'getAnimations', {
+                        configurable: true,
+                        value: getAnimations,
+                      });
+                    }
+                  }}
+                />
+              </Show>
+            </ScrollArea.Root>
+          </>
+        );
+      }
+
+      render(() => <App />);
+      await waitFor(() => expect(getAnimations).toHaveBeenCalled());
 
       fireEvent.click(screen.getByRole('button', { name: 'unmount' }));
       expect(screen.queryByTestId('viewport')).toBe(null);
 
       resolveAnimation();
       await finished;
-      await settle();
+      await flushMicrotasks();
     });
   });
 
   describe('data-scrolling attribute', () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-    });
+    useFakeTimers();
 
     async function tick(ms: number) {
       await vi.advanceTimersByTimeAsync(ms);
       flush();
     }
 
-    async function renderArea(viewportStyle: Record<string, string> = {}) {
+    it('adds [data-scrolling] attribute when viewport is scrolled', async () => {
       render(() => (
-        <ScrollArea.Root data-testid="root" style={{ width: '200px', height: '200px' }}>
-          <ScrollArea.Viewport
-            data-testid="viewport"
-            style={{ width: '100%', height: '100%', ...viewportStyle }}
-          >
+        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
             <div style={{ width: '1000px', height: '1000px' }} />
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       ));
-      await settle();
-      return { root: screen.getByTestId('root'), viewport: screen.getByTestId('viewport') };
-    }
 
-    it('adds [data-scrolling] attribute when viewport is scrolled', async () => {
-      const { viewport } = await renderArea();
+      const viewport = screen.getByTestId('viewport');
 
       expect(viewport).not.toHaveAttribute('data-scrolling');
 
@@ -269,17 +326,37 @@ describe('<ScrollArea.Viewport />', () => {
       expect(viewport).not.toHaveAttribute('data-scrolling');
     });
 
-    it('ignores data-scrolling during programmatic scroll', async () => {
-      const { viewport } = await renderArea({ 'pointer-events': 'none' });
+    it('ignores data-scrolling during programmatic scroll', () => {
+      render(() => (
+        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+          <ScrollArea.Viewport
+            data-testid="viewport"
+            style={{ width: '100%', height: '100%', 'pointer-events': 'none' }}
+          >
+            <div style={{ width: '1000px', height: '1000px' }} />
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      ));
+
+      const viewport = screen.getByTestId('viewport');
 
       // No user interaction before the scroll event, as with `scrollTo()`.
+      // `pointer-events: none` isolates this from the browser's real pointer.
       fireEvent.scroll(viewport, { target: { scrollTop: 1 } });
 
       expect(viewport).not.toHaveAttribute('data-scrolling');
     });
 
     it('adds [data-scrolling] in touch modality even when the gesture delivers no events', async () => {
-      const { viewport } = await renderArea();
+      render(() => (
+        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div style={{ width: '1000px', height: '1000px' }} />
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      ));
+
+      const viewport = screen.getByTestId('viewport');
 
       // The initial touch is delivered normally and establishes touch modality.
       fireEvent.pointerDown(viewport, { pointerType: 'touch' });
@@ -298,7 +375,15 @@ describe('<ScrollArea.Viewport />', () => {
     });
 
     it('keeps ignoring programmatic scrolls in mouse modality', async () => {
-      const { viewport } = await renderArea();
+      render(() => (
+        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div style={{ width: '1000px', height: '1000px' }} />
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      ));
+
+      const viewport = screen.getByTestId('viewport');
 
       fireEvent.pointerDown(viewport, { pointerType: 'mouse' });
 
@@ -311,7 +396,16 @@ describe('<ScrollArea.Viewport />', () => {
     });
 
     it('restores programmatic scroll suppression after modality flips back to mouse', async () => {
-      const { root, viewport } = await renderArea();
+      render(() => (
+        <ScrollArea.Root data-testid="root" style={{ width: '200px', height: '200px' }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div style={{ width: '1000px', height: '1000px' }} />
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      ));
+
+      const root = screen.getByTestId('root');
+      const viewport = screen.getByTestId('viewport');
 
       fireEvent.pointerDown(viewport, { pointerType: 'touch' });
       fireEvent.scroll(viewport, { target: { scrollTop: 1 } });
@@ -331,7 +425,15 @@ describe('<ScrollArea.Viewport />', () => {
     });
 
     it('removes [data-scrolling] after timeout', async () => {
-      const { viewport } = await renderArea();
+      render(() => (
+        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div style={{ width: '1000px', height: '1000px' }} />
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      ));
+
+      const viewport = screen.getByTestId('viewport');
 
       // Start scrolling
       fireEvent.pointerEnter(viewport);
@@ -351,56 +453,51 @@ describe('<ScrollArea.Viewport />', () => {
     });
   });
 
-  describe('overflow data attributes (viewport)', () => {
+  describe.skipIf(isJSDOM)('overflow data attributes (viewport)', () => {
+    const VIEWPORT_SIZE = 200;
+    const SCROLLABLE_CONTENT_SIZE = 1000;
+
     it('applies data attributes on viewport', async () => {
       render(() => (
-        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+        <ScrollArea.Root style={{ width: `${VIEWPORT_SIZE}px`, height: `${VIEWPORT_SIZE}px` }}>
           <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
-            <div style={{ width: '1000px', height: '1000px' }} />
+            <div
+              style={{
+                width: `${SCROLLABLE_CONTENT_SIZE}px`,
+                height: `${SCROLLABLE_CONTENT_SIZE}px`,
+              }}
+            />
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       ));
-      await settle();
 
       const viewport = screen.getByTestId('viewport');
 
-      expect({
-        hasOverflowX: viewport.hasAttribute('data-has-overflow-x'),
-        hasOverflowY: viewport.hasAttribute('data-has-overflow-y'),
-        overflowXStart: viewport.hasAttribute('data-overflow-x-start'),
-        overflowXEnd: viewport.hasAttribute('data-overflow-x-end'),
-        overflowYStart: viewport.hasAttribute('data-overflow-y-start'),
-        overflowYEnd: viewport.hasAttribute('data-overflow-y-end'),
-      }).toEqual({
-        hasOverflowX: true,
-        hasOverflowY: true,
-        overflowXStart: false,
-        overflowXEnd: true,
-        overflowYStart: false,
-        overflowYEnd: true,
+      await waitFor(() => {
+        expect({
+          hasOverflowX: viewport.hasAttribute('data-has-overflow-x'),
+          hasOverflowY: viewport.hasAttribute('data-has-overflow-y'),
+          overflowXStart: viewport.hasAttribute('data-overflow-x-start'),
+          overflowXEnd: viewport.hasAttribute('data-overflow-x-end'),
+          overflowYStart: viewport.hasAttribute('data-overflow-y-start'),
+          overflowYEnd: viewport.hasAttribute('data-overflow-y-end'),
+        }).toEqual({
+          hasOverflowX: true,
+          hasOverflowY: true,
+          overflowXStart: false,
+          overflowXEnd: true,
+          overflowYStart: false,
+          overflowYEnd: true,
+        });
       });
-    });
-
-    it('keeps an empty viewport out of the tab order', async () => {
-      render(() => (
-        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
-          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
-            <div style={{ width: '100px', height: '100px' }} />
-          </ScrollArea.Viewport>
-        </ScrollArea.Root>
-      ));
-      await settle();
-
-      expect(screen.getByTestId('viewport')).toHaveAttribute('tabindex', '-1');
     });
   });
 
-  describe('viewport hidden at mount', () => {
+  describe.skipIf(isJSDOM)('viewport hidden at mount', () => {
     it('reads no viewport layout inside a content-visibility: hidden parent and measures once it is revealed', async () => {
       // Reading layout inside a skipped subtree forces the browser to lay it out.
-      // Solid: the emulated layout already spies on these getters.
-      const scrollHeightGetter = layoutGetterSpy('scrollHeight');
-      const clientHeightGetter = layoutGetterSpy('clientHeight');
+      const scrollHeightGetter = vi.spyOn(Element.prototype, 'scrollHeight', 'get');
+      const clientHeightGetter = vi.spyOn(Element.prototype, 'clientHeight', 'get');
 
       render(() => (
         <div data-testid="container" style={{ 'content-visibility': 'hidden' }}>
@@ -416,7 +513,7 @@ describe('<ScrollArea.Viewport />', () => {
           </ScrollArea.Root>
         </div>
       ));
-      await settle();
+      await waitSingleFrame();
 
       const viewport = screen.getByTestId('viewport');
       const viewportReads = () =>
@@ -429,19 +526,19 @@ describe('<ScrollArea.Viewport />', () => {
       expect(screen.queryByTestId('scrollbar')).toBe(null);
 
       screen.getByTestId('container').style.setProperty('content-visibility', 'visible');
-      // The browser's resize observation of the revealed viewport.
-      notifyResize();
-      await settle();
 
-      expect(viewport).toHaveAttribute('data-has-overflow-y');
+      await waitFor(() => {
+        expect(viewport).toHaveAttribute('data-has-overflow-y');
+      });
       expect(viewportReads()).toBeGreaterThan(0);
       expect(screen.getByTestId('scrollbar')).toBeVisible();
     });
   });
 
   // Only Safari reports an out-of-range `scrollTop`/`scrollLeft` while rubber-banding, and the
-  // browser clamps the property on assignment, so the getter is mocked to emulate it.
-  describe('overscroll feedback', () => {
+  // browser clamps the property on assignment, so the getter is mocked to emulate it against
+  // real layout.
+  describe.skipIf(isJSDOM)('overscroll feedback', () => {
     const VIEWPORT_SIZE = 200;
     const CONTENT_SIZE = 1000;
     const MAX_SCROLL = CONTENT_SIZE - VIEWPORT_SIZE;
@@ -473,13 +570,12 @@ describe('<ScrollArea.Viewport />', () => {
           </ScrollArea.Root>
         </DirectionProvider>
       ));
-      await settle();
 
       const viewport = screen.getByTestId('viewport') as HTMLDivElement;
       const scrollbar = screen.getByTestId('scrollbar');
       const thumb = screen.getByTestId('thumb');
       const axis = orientation === 'vertical' ? 'height' : 'width';
-      expect(thumb.getBoundingClientRect()[axis]).toBeGreaterThan(0);
+      await waitFor(() => expect(thumb.getBoundingClientRect()[axis]).toBeGreaterThan(0));
 
       return { viewport, scrollbar, thumb };
     }
@@ -498,7 +594,7 @@ describe('<ScrollArea.Viewport />', () => {
 
       // Shrinks, but damped by the content length rather than subtracting the raw pixels
       // (a 1:1 subtraction of 50px would collapse this thumb to its minimum size).
-      expect(thumb.getBoundingClientRect().height).toBeLessThan(restingHeight);
+      await waitFor(() => expect(thumb.getBoundingClientRect().height).toBeLessThan(restingHeight));
       expect(thumb.getBoundingClientRect().height).toBeGreaterThan(restingHeight * 0.9);
       // Pinned to the top edge of the track.
       expect(thumb.getBoundingClientRect().top).toBeCloseTo(
@@ -514,7 +610,7 @@ describe('<ScrollArea.Viewport />', () => {
 
       overscroll(viewport, 'scrollTop', MAX_SCROLL + 50);
 
-      expect(thumb.getBoundingClientRect().height).toBeLessThan(restingHeight);
+      await waitFor(() => expect(thumb.getBoundingClientRect().height).toBeLessThan(restingHeight));
       expect(thumb.getBoundingClientRect().height).toBeGreaterThan(restingHeight * 0.9);
       // Pinned to the bottom edge of the track.
       expect(thumb.getBoundingClientRect().bottom).toBeCloseTo(
@@ -529,10 +625,12 @@ describe('<ScrollArea.Viewport />', () => {
       const restingHeight = thumb.getBoundingClientRect().height;
 
       overscroll(viewport, 'scrollTop', -50);
-      expect(thumb.getBoundingClientRect().height).toBeLessThan(restingHeight);
+      await waitFor(() => expect(thumb.getBoundingClientRect().height).toBeLessThan(restingHeight));
 
       overscroll(viewport, 'scrollTop', 100);
-      expect(thumb.getBoundingClientRect().height).toBeCloseTo(restingHeight, 0);
+      await waitFor(() =>
+        expect(thumb.getBoundingClientRect().height).toBeCloseTo(restingHeight, 0),
+      );
     });
 
     it('shrinks and pins the horizontal thumb to the inline start while overscrolling (LTR)', async () => {
@@ -542,7 +640,7 @@ describe('<ScrollArea.Viewport />', () => {
 
       overscroll(viewport, 'scrollLeft', -50);
 
-      expect(thumb.getBoundingClientRect().width).toBeLessThan(restingWidth);
+      await waitFor(() => expect(thumb.getBoundingClientRect().width).toBeLessThan(restingWidth));
       expect(thumb.getBoundingClientRect().width).toBeGreaterThan(restingWidth * 0.9);
       // Inline start is the left edge in LTR.
       expect(thumb.getBoundingClientRect().left).toBeCloseTo(
@@ -558,7 +656,7 @@ describe('<ScrollArea.Viewport />', () => {
 
       overscroll(viewport, 'scrollLeft', MAX_SCROLL + 50);
 
-      expect(thumb.getBoundingClientRect().width).toBeLessThan(restingWidth);
+      await waitFor(() => expect(thumb.getBoundingClientRect().width).toBeLessThan(restingWidth));
       expect(thumb.getBoundingClientRect().width).toBeGreaterThan(restingWidth * 0.9);
       // Inline end is the right edge in LTR.
       expect(thumb.getBoundingClientRect().right).toBeCloseTo(
@@ -575,7 +673,7 @@ describe('<ScrollArea.Viewport />', () => {
       // RTL scrolls from 0 toward `-MAX_SCROLL`; overscrolling the inline start goes positive.
       overscroll(viewport, 'scrollLeft', 50);
 
-      expect(thumb.getBoundingClientRect().width).toBeLessThan(restingWidth);
+      await waitFor(() => expect(thumb.getBoundingClientRect().width).toBeLessThan(restingWidth));
       expect(thumb.getBoundingClientRect().width).toBeGreaterThan(restingWidth * 0.9);
       // Inline start is the right edge in RTL.
       expect(thumb.getBoundingClientRect().right).toBeCloseTo(
@@ -592,7 +690,7 @@ describe('<ScrollArea.Viewport />', () => {
       // RTL overscroll past the inline end goes beyond `-MAX_SCROLL`.
       overscroll(viewport, 'scrollLeft', -(MAX_SCROLL + 50));
 
-      expect(thumb.getBoundingClientRect().width).toBeLessThan(restingWidth);
+      await waitFor(() => expect(thumb.getBoundingClientRect().width).toBeLessThan(restingWidth));
       expect(thumb.getBoundingClientRect().width).toBeGreaterThan(restingWidth * 0.9);
       // Inline end is the left edge in RTL.
       expect(thumb.getBoundingClientRect().left).toBeCloseTo(

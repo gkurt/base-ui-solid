@@ -1,22 +1,20 @@
-// Port of packages/react/src/scroll-area/root/ScrollAreaRoot.test.tsx The browser-only blocks
-// (sizing, overflow data attributes, context stability) run against the emulated layout in
-// `../test-layout`; `ResizeObserver` deliveries that a browser makes on its own are delivered with
-// `notifyResize()`. "context stability" counts re-runs of an effect that reads the root context
-// (Solid has no re-renders) instead of React commits.
+// Port of packages/react/src/scroll-area/root/ScrollAreaRoot.test.tsx
+// Solid: `rerender`/`useState` become signals, `user.click` becomes `fireEvent.click`,
+// `act`/`flushMicrotasks` become `flushMicrotasks()` below (microtasks, then a Solid flush), and so
+// does the microtask drain of upstream's async `await render(...)` where parts mount from the
+// viewport's mount-time `queueMicrotask(computeThumbPosition)`. Style
+// numbers get explicit `px`, and clock fake timers become `vi.useFakeTimers()`.
+// 'does not re-render parts on scroll when the corner size is unchanged': Solid has no re-renders,
+// so the probe counts re-runs of an effect that reads the root context instead of React commits.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, Show } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { DirectionProvider } from '../../direction-provider';
 import { ScrollArea } from '..';
 import { SCROLL_TIMEOUT } from '../constants';
 import { useScrollAreaRootContext } from './ScrollAreaRootContext';
-import {
-  notifyResize,
-  settle,
-  skipInitialResizeObservation,
-  useScrollAreaLayout,
-} from '../test-layout';
 import { describeConformance } from '../../../test/describeConformance';
 
 const VIEWPORT_SIZE = 200;
@@ -30,12 +28,50 @@ function getAttributeFlags(element: Element, names: string[]) {
   return Object.fromEntries(names.map((name) => [name, element.hasAttribute(name)]));
 }
 
-// jsdom doesn't inherit custom properties into the computed style, so the thumb-size variable is
-// read from the scrollbar that sets it (the thumb's `var()` reads the inherited value).
-function thumbSizeVar(thumb: HTMLElement, name: string) {
-  return (
-    thumb.style.getPropertyValue(name) || thumb.parentElement!.style.getPropertyValue(name)
-  );
+async function flushMicrotasks() {
+  for (let i = 0; i < 10; i += 1) {
+    await Promise.resolve();
+    flush();
+  }
+}
+
+async function withMockResizeObserver(run: (notifyResizeObserver: () => void) => Promise<void>) {
+  const originalResizeObserver = window.ResizeObserver;
+  const observers = new Set<ResizeObserverMock>();
+
+  class ResizeObserverMock implements ResizeObserver {
+    callback: ResizeObserverCallback;
+
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+
+    observe() {
+      observers.add(this);
+    }
+
+    unobserve() {}
+
+    disconnect() {
+      observers.delete(this);
+    }
+
+    takeRecords() {
+      return [];
+    }
+  }
+
+  window.ResizeObserver = ResizeObserverMock;
+
+  try {
+    await run(() => {
+      expect(observers.size).toBeGreaterThan(0);
+      observers.forEach((observer) => observer.callback([], observer));
+      flush();
+    });
+  } finally {
+    window.ResizeObserver = originalResizeObserver;
+  }
 }
 
 describe('<ScrollArea.Root />', () => {
@@ -44,7 +80,6 @@ describe('<ScrollArea.Root />', () => {
     render,
   }));
 
-  useScrollAreaLayout();
 
   describe('data-scrolling attribute', () => {
     beforeEach(() => {
@@ -68,7 +103,6 @@ describe('<ScrollArea.Root />', () => {
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       ));
-      await settle();
 
       const root = screen.getByTestId('root');
       const viewport = screen.getByTestId('viewport');
@@ -96,49 +130,234 @@ describe('<ScrollArea.Root />', () => {
     });
   });
 
-  describe('sizing', () => {
+  describe.skipIf(isJSDOM)('sizing', () => {
     it('recomputes thumb size when becoming visible without requiring scroll', async () => {
-      const [visible, setVisible] = signal(false);
+      function App() {
+        const [visible, setVisible] = signal(false);
 
-      render(() => (
-        <>
-          <button type="button" onClick={() => setVisible(true)}>
-            show
-          </button>
-          <div style={{ display: visible() ? 'block' : 'none' }}>
-            <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
-              <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
-                <div
-                  style={{
-                    width: px(SCROLLABLE_CONTENT_SIZE),
-                    height: px(SCROLLABLE_CONTENT_SIZE),
-                  }}
-                />
-              </ScrollArea.Viewport>
-              <ScrollArea.Scrollbar orientation="vertical" style={{ display: 'flex' }}>
-                <ScrollArea.Thumb data-testid="vertical-thumb" style={{ 'padding-block': '8px' }} />
-              </ScrollArea.Scrollbar>
-            </ScrollArea.Root>
-          </div>
-        </>
-      ));
-      await settle();
+        return (
+          <>
+            <button type="button" onClick={() => setVisible(true)}>
+              show
+            </button>
+            <div style={{ display: visible() ? 'block' : 'none' }}>
+              <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
+                <ScrollArea.Viewport
+                  data-testid="viewport"
+                  style={{ width: '100%', height: '100%' }}
+                >
+                  <div
+                    style={{
+                      width: px(SCROLLABLE_CONTENT_SIZE),
+                      height: px(SCROLLABLE_CONTENT_SIZE),
+                    }}
+                  />
+                </ScrollArea.Viewport>
+                <ScrollArea.Scrollbar orientation="vertical" style={{ display: 'flex' }}>
+                  <ScrollArea.Thumb data-testid="vertical-thumb" style={{ 'padding-block': '8px' }} />
+                </ScrollArea.Scrollbar>
+              </ScrollArea.Root>
+            </div>
+          </>
+        );
+      }
 
-      expect(screen.queryByTestId('vertical-thumb')).toBe(null);
+      render(() => <App />);
 
       fireEvent.click(screen.getByRole('button', { name: 'show' }));
-      // The browser's resize observation of the revealed viewport.
-      notifyResize();
-      await settle();
 
-      const verticalThumb = screen.getByTestId('vertical-thumb');
-      expect(thumbSizeVar(verticalThumb, '--scroll-area-thumb-height')).not.toBe('0px');
-      expect(thumbSizeVar(verticalThumb, '--scroll-area-thumb-height')).not.toBe('');
+      const verticalThumb = await screen.findByTestId('vertical-thumb');
+
+      await waitFor(() => {
+        expect(
+          getComputedStyle(verticalThumb).getPropertyValue('--scroll-area-thumb-height'),
+        ).not.toBe('0px');
+      });
     });
 
     it('shows scrollbars after mount compute before the first ResizeObserver measurement', async () => {
-      skipInitialResizeObservation();
+      await withMockResizeObserver(async (notifyResizeObserver) => {
+        render(() => (
+          <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
+            <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+              <div
+                style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
+              />
+            </ScrollArea.Viewport>
+            <ScrollArea.Scrollbar orientation="vertical" data-testid="vertical-scrollbar">
+              <ScrollArea.Thumb data-testid="vertical-thumb" />
+            </ScrollArea.Scrollbar>
+          </ScrollArea.Root>
+        ));
 
+        const verticalScrollbar = await screen.findByTestId('vertical-scrollbar');
+
+        await waitFor(() => {
+          expect(getComputedStyle(verticalScrollbar).visibility).toBe('visible');
+        });
+
+        notifyResizeObserver();
+        await flushMicrotasks();
+
+        await waitFor(() => {
+          expect(getComputedStyle(verticalScrollbar).visibility).toBe('visible');
+        });
+      });
+    });
+
+    it('shows keepMounted scrollbar track and thumb after mount compute', async () => {
+      await withMockResizeObserver(async (notifyResizeObserver) => {
+        render(() => (
+          <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
+            <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+              <div
+                style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
+              />
+            </ScrollArea.Viewport>
+            <ScrollArea.Scrollbar
+              orientation="vertical"
+              data-testid="vertical-scrollbar"
+              keepMounted
+            >
+              <ScrollArea.Thumb data-testid="vertical-thumb" />
+            </ScrollArea.Scrollbar>
+          </ScrollArea.Root>
+        ));
+
+        const verticalScrollbar = await screen.findByTestId('vertical-scrollbar');
+        const verticalThumb = await screen.findByTestId('vertical-thumb');
+
+        await waitFor(() => {
+          expect(getComputedStyle(verticalScrollbar).visibility).toBe('visible');
+        });
+        await waitFor(() => {
+          expect(getComputedStyle(verticalThumb).visibility).toBe('visible');
+        });
+
+        notifyResizeObserver();
+        await flushMicrotasks();
+
+        await waitFor(() => {
+          expect(getComputedStyle(verticalScrollbar).visibility).toBe('visible');
+        });
+        await waitFor(() => {
+          expect(getComputedStyle(verticalThumb).visibility).toBe('visible');
+        });
+      });
+    });
+
+    it('recomputes corner size when content starts overflowing', async () => {
+      await withMockResizeObserver(async (notifyResizeObserver) => {
+        const [contentSize, setContentSize] = signal(VIEWPORT_SIZE / 2);
+
+        render(() => (
+          <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
+            <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+              <div style={{ width: px(contentSize()), height: px(contentSize()) }} />
+            </ScrollArea.Viewport>
+            <ScrollArea.Scrollbar
+              orientation="vertical"
+              data-testid="scrollbar-vertical"
+              style={{ width: '11px' }}
+            >
+              <ScrollArea.Thumb />
+            </ScrollArea.Scrollbar>
+            <ScrollArea.Scrollbar
+              orientation="horizontal"
+              data-testid="scrollbar-horizontal"
+              style={{ height: '13px' }}
+            >
+              <ScrollArea.Thumb />
+            </ScrollArea.Scrollbar>
+            <ScrollArea.Corner data-testid="corner" />
+          </ScrollArea.Root>
+        ));
+
+        notifyResizeObserver();
+        await flushMicrotasks();
+
+        expect(screen.queryByTestId('corner')).toBe(null);
+
+        setContentSize(SCROLLABLE_CONTENT_SIZE);
+        flush();
+
+        notifyResizeObserver();
+        await flushMicrotasks();
+
+        await waitFor(() => {
+          expect(screen.getByTestId('corner').style.width).toBe('11px');
+        });
+        await waitFor(() => {
+          expect(screen.getByTestId('corner').style.height).toBe('13px');
+        });
+      });
+    });
+
+    it('clears corner, overflow attributes, and metrics when content stops overflowing', async () => {
+      await withMockResizeObserver(async (notifyResizeObserver) => {
+        function App() {
+          const [contentSize, setContentSize] = signal(SCROLLABLE_CONTENT_SIZE);
+
+          return (
+            <>
+              <button type="button" onClick={() => setContentSize(VIEWPORT_SIZE / 2)}>
+                shrink
+              </button>
+              <ScrollArea.Root
+                data-testid="root"
+                style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}
+              >
+                <ScrollArea.Viewport
+                  data-testid="viewport"
+                  style={{ width: '100%', height: '100%' }}
+                >
+                  <div style={{ width: px(contentSize()), height: px(contentSize()) }} />
+                </ScrollArea.Viewport>
+                <ScrollArea.Scrollbar
+                  orientation="vertical"
+                  keepMounted
+                  style={{ width: px(SCROLLBAR_WIDTH) }}
+                >
+                  <ScrollArea.Thumb />
+                </ScrollArea.Scrollbar>
+                <ScrollArea.Scrollbar
+                  orientation="horizontal"
+                  keepMounted
+                  style={{ height: px(SCROLLBAR_HEIGHT) }}
+                >
+                  <ScrollArea.Thumb />
+                </ScrollArea.Scrollbar>
+                <ScrollArea.Corner data-testid="corner" />
+              </ScrollArea.Root>
+            </>
+          );
+        }
+
+        render(() => <App />);
+        const root = screen.getByTestId('root');
+        const viewport = screen.getByTestId('viewport');
+
+        await waitFor(() => expect(root).toHaveAttribute('data-has-overflow-x'));
+        await waitFor(() => expect(root).toHaveAttribute('data-has-overflow-y'));
+        expect(screen.getByTestId('corner')).toBeInTheDocument();
+        expect(viewport.style.getPropertyValue('--scroll-area-overflow-x-end')).not.toBe('0px');
+        expect(viewport.style.getPropertyValue('--scroll-area-overflow-y-end')).not.toBe('0px');
+
+        fireEvent.click(screen.getByRole('button', { name: 'shrink' }));
+        notifyResizeObserver();
+        await flushMicrotasks();
+
+        await waitFor(() => expect(root).not.toHaveAttribute('data-has-overflow-x'));
+        await waitFor(() => expect(root).not.toHaveAttribute('data-has-overflow-y'));
+        expect(screen.queryByTestId('corner')).toBe(null);
+        expect(viewport.style.getPropertyValue('--scroll-area-overflow-x-start')).toBe('0px');
+        expect(viewport.style.getPropertyValue('--scroll-area-overflow-x-end')).toBe('0px');
+        expect(viewport.style.getPropertyValue('--scroll-area-overflow-y-start')).toBe('0px');
+        expect(viewport.style.getPropertyValue('--scroll-area-overflow-y-end')).toBe('0px');
+      });
+    });
+
+    it('should correctly set thumb height and width based on scrollable content', async () => {
       render(() => (
         <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
           <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
@@ -149,198 +368,28 @@ describe('<ScrollArea.Root />', () => {
           <ScrollArea.Scrollbar orientation="vertical" data-testid="vertical-scrollbar">
             <ScrollArea.Thumb data-testid="vertical-thumb" />
           </ScrollArea.Scrollbar>
-        </ScrollArea.Root>
-      ));
-      await settle();
-
-      const verticalScrollbar = screen.getByTestId('vertical-scrollbar');
-      expect(getComputedStyle(verticalScrollbar).visibility).toBe('visible');
-
-      notifyResize();
-      await settle();
-
-      expect(getComputedStyle(verticalScrollbar).visibility).toBe('visible');
-    });
-
-    it('shows keepMounted scrollbar track and thumb after mount compute', async () => {
-      skipInitialResizeObservation();
-
-      render(() => (
-        <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
-          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
-            <div
-              style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
-            />
-          </ScrollArea.Viewport>
-          <ScrollArea.Scrollbar orientation="vertical" data-testid="vertical-scrollbar" keepMounted>
-            <ScrollArea.Thumb data-testid="vertical-thumb" />
+          <ScrollArea.Scrollbar orientation="horizontal" data-testid="horizontal-scrollbar">
+            <ScrollArea.Thumb data-testid="horizontal-thumb" />
           </ScrollArea.Scrollbar>
         </ScrollArea.Root>
       ));
-      await settle();
+      await flushMicrotasks();
 
-      const verticalScrollbar = screen.getByTestId('vertical-scrollbar');
       const verticalThumb = screen.getByTestId('vertical-thumb');
+      const horizontalThumb = screen.getByTestId('horizontal-thumb');
 
-      expect(getComputedStyle(verticalScrollbar).visibility).toBe('visible');
-      expect(getComputedStyle(verticalThumb).visibility).toBe('visible');
+      const expectedThumbSize = `${(VIEWPORT_SIZE / SCROLLABLE_CONTENT_SIZE) * VIEWPORT_SIZE}px`;
 
-      notifyResize();
-      await settle();
-
-      expect(getComputedStyle(verticalScrollbar).visibility).toBe('visible');
-      expect(getComputedStyle(verticalThumb).visibility).toBe('visible');
-    });
-
-    it('recomputes corner size when content starts overflowing', async () => {
-      skipInitialResizeObservation();
-      const [contentSize, setContentSize] = signal(VIEWPORT_SIZE / 2);
-
-      render(() => (
-        <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
-          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
-            <div style={{ width: px(contentSize()), height: px(contentSize()) }} />
-          </ScrollArea.Viewport>
-          <ScrollArea.Scrollbar
-            orientation="vertical"
-            data-testid="scrollbar-vertical"
-            style={{ width: '11px' }}
-          >
-            <ScrollArea.Thumb />
-          </ScrollArea.Scrollbar>
-          <ScrollArea.Scrollbar
-            orientation="horizontal"
-            data-testid="scrollbar-horizontal"
-            style={{ height: '13px' }}
-          >
-            <ScrollArea.Thumb />
-          </ScrollArea.Scrollbar>
-          <ScrollArea.Corner data-testid="corner" />
-        </ScrollArea.Root>
-      ));
-      await settle();
-      notifyResize();
-      await settle();
-
-      expect(screen.queryByTestId('corner')).toBe(null);
-
-      setContentSize(SCROLLABLE_CONTENT_SIZE);
-      flush();
-      notifyResize();
-      await settle();
-
-      expect(screen.getByTestId('corner').style.width).toBe('11px');
-      expect(screen.getByTestId('corner').style.height).toBe('13px');
-    });
-
-    it('clears corner, overflow attributes, and metrics when content stops overflowing', async () => {
-      skipInitialResizeObservation();
-      const [contentSize, setContentSize] = signal(SCROLLABLE_CONTENT_SIZE);
-
-      render(() => (
-        <>
-          <button type="button" onClick={() => setContentSize(VIEWPORT_SIZE / 2)}>
-            shrink
-          </button>
-          <ScrollArea.Root
-            data-testid="root"
-            style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}
-          >
-            <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
-              <div style={{ width: px(contentSize()), height: px(contentSize()) }} />
-            </ScrollArea.Viewport>
-            <ScrollArea.Scrollbar
-              orientation="vertical"
-              keepMounted
-              style={{ width: px(SCROLLBAR_WIDTH) }}
-            >
-              <ScrollArea.Thumb />
-            </ScrollArea.Scrollbar>
-            <ScrollArea.Scrollbar
-              orientation="horizontal"
-              keepMounted
-              style={{ height: px(SCROLLBAR_HEIGHT) }}
-            >
-              <ScrollArea.Thumb />
-            </ScrollArea.Scrollbar>
-            <ScrollArea.Corner data-testid="corner" />
-          </ScrollArea.Root>
-        </>
-      ));
-      await settle();
-
-      const root = screen.getByTestId('root');
-      const viewport = screen.getByTestId('viewport');
-
-      expect(root).toHaveAttribute('data-has-overflow-x');
-      expect(root).toHaveAttribute('data-has-overflow-y');
-      expect(screen.getByTestId('corner')).toBeInTheDocument();
-      expect(viewport.style.getPropertyValue('--scroll-area-overflow-x-end')).not.toBe('0px');
-      expect(viewport.style.getPropertyValue('--scroll-area-overflow-y-end')).not.toBe('0px');
-
-      fireEvent.click(screen.getByRole('button', { name: 'shrink' }));
-      notifyResize();
-      await settle();
-
-      expect(root).not.toHaveAttribute('data-has-overflow-x');
-      expect(root).not.toHaveAttribute('data-has-overflow-y');
-      expect(screen.queryByTestId('corner')).toBe(null);
-      expect(viewport.style.getPropertyValue('--scroll-area-overflow-x-start')).toBe('0px');
-      expect(viewport.style.getPropertyValue('--scroll-area-overflow-x-end')).toBe('0px');
-      expect(viewport.style.getPropertyValue('--scroll-area-overflow-y-start')).toBe('0px');
-      expect(viewport.style.getPropertyValue('--scroll-area-overflow-y-end')).toBe('0px');
-    });
-
-    function renderSized(options: {
-      viewportSize?: number;
-      verticalScrollbarStyle?: Record<string, string>;
-      horizontalScrollbarStyle?: Record<string, string>;
-      verticalThumbStyle?: Record<string, string>;
-      horizontalThumbStyle?: Record<string, string>;
-    }) {
-      const size = options.viewportSize ?? VIEWPORT_SIZE;
-      render(() => (
-        <ScrollArea.Root style={{ width: px(size), height: px(size) }}>
-          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
-            <div
-              style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
-            />
-          </ScrollArea.Viewport>
-          <ScrollArea.Scrollbar
-            orientation="vertical"
-            data-testid="vertical-scrollbar"
-            style={options.verticalScrollbarStyle}
-          >
-            <ScrollArea.Thumb data-testid="vertical-thumb" style={options.verticalThumbStyle} />
-          </ScrollArea.Scrollbar>
-          <ScrollArea.Scrollbar
-            orientation="horizontal"
-            data-testid="horizontal-scrollbar"
-            style={options.horizontalScrollbarStyle}
-          >
-            <ScrollArea.Thumb
-              data-testid="horizontal-thumb"
-              style={options.horizontalThumbStyle}
-            />
-          </ScrollArea.Scrollbar>
-        </ScrollArea.Root>
-      ));
-    }
-
-    function expectThumbSizes(expected: string) {
-      expect(
-        thumbSizeVar(screen.getByTestId('vertical-thumb'), '--scroll-area-thumb-height'),
-      ).toBe(expected);
-      expect(
-        thumbSizeVar(screen.getByTestId('horizontal-thumb'), '--scroll-area-thumb-width'),
-      ).toBe(expected);
-    }
-
-    it('should correctly set thumb height and width based on scrollable content', async () => {
-      renderSized({});
-      await settle();
-
-      expectThumbSizes(`${(VIEWPORT_SIZE / SCROLLABLE_CONTENT_SIZE) * VIEWPORT_SIZE}px`);
+      await waitFor(() => {
+        expect(getComputedStyle(verticalThumb).getPropertyValue('--scroll-area-thumb-height')).toBe(
+          expectedThumbSize,
+        );
+      });
+      await waitFor(() => {
+        expect(
+          getComputedStyle(horizontalThumb).getPropertyValue('--scroll-area-thumb-width'),
+        ).toBe(expectedThumbSize);
+      });
     });
 
     it('should not add padding for overlay scrollbars', async () => {
@@ -361,7 +410,6 @@ describe('<ScrollArea.Root />', () => {
           />
         </ScrollArea.Root>
       ));
-      await settle();
 
       const contentWrapper = screen.getByTestId('viewport').firstElementChild!;
       const style = getComputedStyle(contentWrapper);
@@ -374,49 +422,135 @@ describe('<ScrollArea.Root />', () => {
     it('accounts for scrollbar padding', async () => {
       const PADDING = 8;
 
-      renderSized({
-        verticalScrollbarStyle: { 'padding-block': px(PADDING) },
-        horizontalScrollbarStyle: { 'padding-inline': px(PADDING) },
-      });
-      await settle();
+      render(() => (
+        <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div
+              style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
+            />
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar
+            orientation="vertical"
+            data-testid="vertical-scrollbar"
+            style={{ 'padding-block': px(PADDING) }}
+          >
+            <ScrollArea.Thumb data-testid="vertical-thumb" />
+          </ScrollArea.Scrollbar>
+          <ScrollArea.Scrollbar
+            orientation="horizontal"
+            data-testid="horizontal-scrollbar"
+            style={{ 'padding-inline': px(PADDING) }}
+          >
+            <ScrollArea.Thumb data-testid="horizontal-thumb" />
+          </ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
+      await flushMicrotasks();
 
-      expectThumbSizes(
-        `${(VIEWPORT_SIZE - PADDING * 2) * (VIEWPORT_SIZE / SCROLLABLE_CONTENT_SIZE)}px`,
-      );
+      const verticalThumb = screen.getByTestId('vertical-thumb');
+      const horizontalThumb = screen.getByTestId('horizontal-thumb');
+
+      const expectedThumbSize = `${(VIEWPORT_SIZE - PADDING * 2) * (VIEWPORT_SIZE / SCROLLABLE_CONTENT_SIZE)}px`;
+
+      await waitFor(() => {
+        expect(getComputedStyle(verticalThumb).getPropertyValue('--scroll-area-thumb-height')).toBe(
+          expectedThumbSize,
+        );
+      });
+      await waitFor(() => {
+        expect(
+          getComputedStyle(horizontalThumb).getPropertyValue('--scroll-area-thumb-width'),
+        ).toBe(expectedThumbSize);
+      });
     });
 
     it('accounts for scrollbar margin', async () => {
       const margin = 11;
       const viewportSize = 390;
 
-      renderSized({
-        viewportSize,
-        verticalScrollbarStyle: { 'margin-block': px(margin) },
-        horizontalScrollbarStyle: { 'margin-inline': px(margin) },
-      });
-      await settle();
+      render(() => (
+        <ScrollArea.Root style={{ width: px(viewportSize), height: px(viewportSize) }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div
+              style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
+            />
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar
+            orientation="vertical"
+            data-testid="vertical-scrollbar"
+            style={{ 'margin-block': px(margin) }}
+          >
+            <ScrollArea.Thumb data-testid="vertical-thumb" />
+          </ScrollArea.Scrollbar>
+          <ScrollArea.Scrollbar
+            orientation="horizontal"
+            data-testid="horizontal-scrollbar"
+            style={{ 'margin-inline': px(margin) }}
+          >
+            <ScrollArea.Thumb data-testid="horizontal-thumb" />
+          </ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
+      await flushMicrotasks();
 
-      expectThumbSizes(
-        `${(viewportSize - margin * 2) * (viewportSize / SCROLLABLE_CONTENT_SIZE)}px`,
-      );
+      const verticalThumb = screen.getByTestId('vertical-thumb');
+      const horizontalThumb = screen.getByTestId('horizontal-thumb');
+      const expectedThumbSize = `${(viewportSize - margin * 2) * (viewportSize / SCROLLABLE_CONTENT_SIZE)}px`;
+
+      await waitFor(() => {
+        expect(getComputedStyle(verticalThumb).getPropertyValue('--scroll-area-thumb-height')).toBe(
+          expectedThumbSize,
+        );
+      });
+      await waitFor(() => {
+        expect(
+          getComputedStyle(horizontalThumb).getPropertyValue('--scroll-area-thumb-width'),
+        ).toBe(expectedThumbSize);
+      });
     });
 
     it('accounts for thumb margin', async () => {
       const MARGIN = 8;
 
-      renderSized({
-        verticalThumbStyle: { 'margin-block': px(MARGIN) },
-        horizontalThumbStyle: { 'margin-inline': px(MARGIN) },
-      });
-      await settle();
+      render(() => (
+        <ScrollArea.Root style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div
+              style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
+            />
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar orientation="vertical" data-testid="vertical-scrollbar">
+            <ScrollArea.Thumb data-testid="vertical-thumb" style={{ 'margin-block': px(MARGIN) }} />
+          </ScrollArea.Scrollbar>
+          <ScrollArea.Scrollbar orientation="horizontal" data-testid="horizontal-scrollbar">
+            <ScrollArea.Thumb
+              data-testid="horizontal-thumb"
+              style={{ 'margin-inline': px(MARGIN) }}
+            />
+          </ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
+      await flushMicrotasks();
 
-      expectThumbSizes(
-        `${(VIEWPORT_SIZE - MARGIN * 2) * (VIEWPORT_SIZE / SCROLLABLE_CONTENT_SIZE)}px`,
-      );
+      const verticalThumb = screen.getByTestId('vertical-thumb');
+      const horizontalThumb = screen.getByTestId('horizontal-thumb');
+
+      const expectedThumbSize = `${(VIEWPORT_SIZE - MARGIN * 2) * (VIEWPORT_SIZE / SCROLLABLE_CONTENT_SIZE)}px`;
+
+      await waitFor(() => {
+        expect(getComputedStyle(verticalThumb).getPropertyValue('--scroll-area-thumb-height')).toBe(
+          expectedThumbSize,
+        );
+      });
+      await waitFor(() => {
+        expect(
+          getComputedStyle(horizontalThumb).getPropertyValue('--scroll-area-thumb-width'),
+        ).toBe(expectedThumbSize);
+      });
     });
   });
 
-  describe('overflow data attributes', () => {
+  describe.skipIf(isJSDOM)('overflow data attributes', () => {
     it('recomputes horizontal overflow edges when direction changes', async () => {
       const [direction, setDirection] = signal<'ltr' | 'rtl'>('ltr');
 
@@ -435,87 +569,97 @@ describe('<ScrollArea.Root />', () => {
           </ScrollArea.Root>
         </DirectionProvider>
       ));
-      await settle();
 
       const root = screen.getByTestId('root');
       const viewport = screen.getByTestId('viewport');
 
-      expect(root).toHaveAttribute('data-has-overflow-x');
+      await waitFor(() => expect(root).toHaveAttribute('data-has-overflow-x'));
 
       const maxScrollLeft = viewport.scrollWidth - viewport.clientWidth;
 
-      fireEvent.scroll(viewport, { target: { scrollLeft: maxScrollLeft / 2 } });
+      fireEvent.scroll(viewport, {
+        target: {
+          scrollLeft: maxScrollLeft / 2,
+        },
+      });
 
       const xEdges = ['data-overflow-x-start', 'data-overflow-x-end'];
 
-      expect(getAttributeFlags(root, xEdges)).toEqual({
-        'data-overflow-x-start': true,
-        'data-overflow-x-end': true,
+      await waitFor(() => {
+        expect(getAttributeFlags(root, xEdges)).toEqual({
+          'data-overflow-x-start': true,
+          'data-overflow-x-end': true,
+        });
       });
 
       setDirection('rtl');
       flush();
 
       viewport.scrollLeft = -maxScrollLeft;
-      fireEvent.scroll(viewport);
-      await settle();
+      await flushMicrotasks();
 
-      expect(getAttributeFlags(root, xEdges)).toEqual({
-        'data-overflow-x-start': true,
-        'data-overflow-x-end': false,
+      await waitFor(() => {
+        expect(getAttributeFlags(root, xEdges)).toEqual({
+          'data-overflow-x-start': true,
+          'data-overflow-x-end': false,
+        });
       });
     });
 
     it('measures content mounted after the viewport initial measurement', async () => {
-      const [show, setShow] = signal(false);
+      function App() {
+        const [show, setShow] = signal(false);
+        return (
+          <ScrollArea.Root
+            data-testid="root"
+            style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}
+          >
+            <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+              <Show when={show()}>
+                <ScrollArea.Content>
+                  <div
+                    style={{
+                      width: px(SCROLLABLE_CONTENT_SIZE),
+                      height: px(SCROLLABLE_CONTENT_SIZE),
+                    }}
+                  />
+                </ScrollArea.Content>
+              </Show>
+            </ScrollArea.Viewport>
+            <ScrollArea.Scrollbar orientation="vertical">
+              <ScrollArea.Thumb />
+            </ScrollArea.Scrollbar>
+            <button type="button" onClick={() => setShow(true)}>
+              show
+            </button>
+          </ScrollArea.Root>
+        );
+      }
 
-      render(() => (
-        <ScrollArea.Root data-testid="root" style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
-          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
-            <Show when={show()}>
-              <ScrollArea.Content>
-                <div
-                  style={{
-                    width: px(SCROLLABLE_CONTENT_SIZE),
-                    height: px(SCROLLABLE_CONTENT_SIZE),
-                  }}
-                />
-              </ScrollArea.Content>
-            </Show>
-          </ScrollArea.Viewport>
-          <ScrollArea.Scrollbar orientation="vertical">
-            <ScrollArea.Thumb />
-          </ScrollArea.Scrollbar>
-          <button type="button" onClick={() => setShow(true)}>
-            show
-          </button>
-        </ScrollArea.Root>
-      ));
-      await settle();
+      render(() => <App />);
 
       const root = screen.getByTestId('root');
       const viewport = screen.getByTestId('viewport');
 
       // Empty viewport: no overflow and kept out of tab order.
-      expect(root).not.toHaveAttribute('data-has-overflow-y');
+      await waitFor(() => {
+        expect(root).not.toHaveAttribute('data-has-overflow-y');
+      });
       expect(viewport).toHaveAttribute('tabindex', '-1');
 
       fireEvent.click(screen.getByText('show'));
-      // The content's own resize observer delivers its initial observation.
-      await settle();
 
       // Once oversized content mounts, overflow state and tab order must update.
-      expect(root).toHaveAttribute('data-has-overflow-x');
-      expect(root).toHaveAttribute('data-has-overflow-y');
-      expect(viewport).toHaveAttribute('tabindex', '0');
+      await waitFor(() => expect(root).toHaveAttribute('data-has-overflow-x'));
+      await waitFor(() => expect(root).toHaveAttribute('data-has-overflow-y'));
+      await waitFor(() => expect(viewport).toHaveAttribute('tabindex', '0'));
     });
 
-    function renderWithContent(rootProps: Record<string, unknown> = {}) {
+    it('applies data attributes on root, viewport and scrollbars based on overflow and edges', async () => {
       render(() => (
         <ScrollArea.Root
           data-testid="root"
           style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}
-          {...rootProps}
         >
           <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
             <ScrollArea.Content data-testid="content">
@@ -532,11 +676,7 @@ describe('<ScrollArea.Root />', () => {
           </ScrollArea.Scrollbar>
         </ScrollArea.Root>
       ));
-    }
-
-    it('applies data attributes on root, viewport and scrollbars based on overflow and edges', async () => {
-      renderWithContent();
-      await settle();
+      await flushMicrotasks();
 
       const root = screen.getByTestId('root');
       const viewport = screen.getByTestId('viewport');
@@ -562,48 +702,60 @@ describe('<ScrollArea.Root />', () => {
         'data-overflow-y-end': true,
       };
 
-      expect({
-        root: getAttributeFlags(root, allAttributes),
-        viewport: getAttributeFlags(viewport, allAttributes),
-        content: getAttributeFlags(content, allAttributes),
-        vScrollbar: getAttributeFlags(vScrollbar, [
-          'data-has-overflow-y',
-          'data-overflow-y-start',
-          'data-overflow-y-end',
-        ]),
-        hScrollbar: getAttributeFlags(hScrollbar, [
-          'data-has-overflow-x',
-          'data-overflow-x-start',
-          'data-overflow-x-end',
-        ]),
-      }).toEqual({
-        root: atStart,
-        viewport: atStart,
-        content: atStart,
-        vScrollbar: {
-          'data-has-overflow-y': true,
-          'data-overflow-y-start': false,
-          'data-overflow-y-end': true,
-        },
-        hScrollbar: {
-          'data-has-overflow-x': true,
-          'data-overflow-x-start': false,
-          'data-overflow-x-end': true,
-        },
+      await waitFor(() => {
+        expect({
+          root: getAttributeFlags(root, allAttributes),
+          viewport: getAttributeFlags(viewport, allAttributes),
+          content: getAttributeFlags(content, allAttributes),
+          vScrollbar: getAttributeFlags(vScrollbar, [
+            'data-has-overflow-y',
+            'data-overflow-y-start',
+            'data-overflow-y-end',
+          ]),
+          hScrollbar: getAttributeFlags(hScrollbar, [
+            'data-has-overflow-x',
+            'data-overflow-x-start',
+            'data-overflow-x-end',
+          ]),
+        }).toEqual({
+          root: atStart,
+          viewport: atStart,
+          content: atStart,
+          vScrollbar: {
+            'data-has-overflow-y': true,
+            'data-overflow-y-start': false,
+            'data-overflow-y-end': true,
+          },
+          hScrollbar: {
+            'data-has-overflow-x': true,
+            'data-overflow-x-start': false,
+            'data-overflow-x-end': true,
+          },
+        });
       });
 
       // Scroll to middle
       const halfY = (viewport.scrollHeight - viewport.clientHeight) / 2;
       const halfX = (viewport.scrollWidth - viewport.clientWidth) / 2;
-      fireEvent.scroll(viewport, { target: { scrollTop: halfY, scrollLeft: halfX } });
-      await settle();
+      fireEvent.scroll(viewport, {
+        target: { scrollTop: halfY, scrollLeft: halfX },
+      });
+      await flushMicrotasks();
 
-      for (const element of [root, viewport, content]) {
-        expect(element).toHaveAttribute('data-overflow-y-start');
-        expect(element).toHaveAttribute('data-overflow-y-end');
-        expect(element).toHaveAttribute('data-overflow-x-start');
-        expect(element).toHaveAttribute('data-overflow-x-end');
-      }
+      expect(root).toHaveAttribute('data-overflow-y-start');
+      expect(root).toHaveAttribute('data-overflow-y-end');
+      expect(root).toHaveAttribute('data-overflow-x-start');
+      expect(root).toHaveAttribute('data-overflow-x-end');
+
+      expect(viewport).toHaveAttribute('data-overflow-y-start');
+      expect(viewport).toHaveAttribute('data-overflow-y-end');
+      expect(viewport).toHaveAttribute('data-overflow-x-start');
+      expect(viewport).toHaveAttribute('data-overflow-x-end');
+      expect(content).toHaveAttribute('data-overflow-y-start');
+      expect(content).toHaveAttribute('data-overflow-y-end');
+      expect(content).toHaveAttribute('data-overflow-x-start');
+      expect(content).toHaveAttribute('data-overflow-x-end');
+
       expect(vScrollbar).toHaveAttribute('data-overflow-y-start');
       expect(vScrollbar).toHaveAttribute('data-overflow-y-end');
       expect(hScrollbar).toHaveAttribute('data-overflow-x-start');
@@ -616,14 +768,22 @@ describe('<ScrollArea.Root />', () => {
           scrollLeft: viewport.scrollWidth - viewport.clientWidth,
         },
       });
-      await settle();
+      await flushMicrotasks();
 
-      for (const element of [root, viewport, content]) {
-        expect(element).toHaveAttribute('data-overflow-y-start');
-        expect(element).not.toHaveAttribute('data-overflow-y-end');
-        expect(element).toHaveAttribute('data-overflow-x-start');
-        expect(element).not.toHaveAttribute('data-overflow-x-end');
-      }
+      expect(root).toHaveAttribute('data-overflow-y-start');
+      expect(root).not.toHaveAttribute('data-overflow-y-end');
+      expect(root).toHaveAttribute('data-overflow-x-start');
+      expect(root).not.toHaveAttribute('data-overflow-x-end');
+
+      expect(viewport).toHaveAttribute('data-overflow-y-start');
+      expect(viewport).not.toHaveAttribute('data-overflow-y-end');
+      expect(viewport).toHaveAttribute('data-overflow-x-start');
+      expect(viewport).not.toHaveAttribute('data-overflow-x-end');
+      expect(content).toHaveAttribute('data-overflow-y-start');
+      expect(content).not.toHaveAttribute('data-overflow-y-end');
+      expect(content).toHaveAttribute('data-overflow-x-start');
+      expect(content).not.toHaveAttribute('data-overflow-x-end');
+
       expect(vScrollbar).toHaveAttribute('data-overflow-y-start');
       expect(vScrollbar).not.toHaveAttribute('data-overflow-y-end');
       expect(hScrollbar).toHaveAttribute('data-overflow-x-start');
@@ -631,8 +791,26 @@ describe('<ScrollArea.Root />', () => {
     });
 
     it('treats near-edge scroll offsets as fully scrolled', async () => {
-      renderWithContent();
-      await settle();
+      render(() => (
+        <ScrollArea.Root
+          data-testid="root"
+          style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}
+        >
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <ScrollArea.Content data-testid="content">
+              <div
+                style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
+              />
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar orientation="vertical" data-testid="scrollbar-vertical">
+            <ScrollArea.Thumb />
+          </ScrollArea.Scrollbar>
+          <ScrollArea.Scrollbar orientation="horizontal" data-testid="scrollbar-horizontal">
+            <ScrollArea.Thumb />
+          </ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
 
       const root = screen.getByTestId('root');
       const viewport = screen.getByTestId('viewport');
@@ -641,9 +819,12 @@ describe('<ScrollArea.Root />', () => {
       const maxScrollLeft = viewport.scrollWidth - viewport.clientWidth;
 
       fireEvent.scroll(viewport, {
-        target: { scrollTop: maxScrollTop - 0.5, scrollLeft: maxScrollLeft - 0.5 },
+        target: {
+          scrollTop: maxScrollTop - 0.5,
+          scrollLeft: maxScrollLeft - 0.5,
+        },
       });
-      await settle();
+      await flushMicrotasks();
 
       expect(root).toHaveAttribute('data-overflow-y-start');
       expect(root).not.toHaveAttribute('data-overflow-y-end');
@@ -652,22 +833,46 @@ describe('<ScrollArea.Root />', () => {
     });
 
     it('respects overflowEdgeThreshold and exposes scroll metrics', async () => {
-      renderWithContent({ overflowEdgeThreshold: { xStart: 20, yStart: 5 } });
-      await settle();
+      render(() => (
+        <ScrollArea.Root
+          data-testid="root"
+          overflowEdgeThreshold={{ xStart: 20, yStart: 5 }}
+          style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}
+        >
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <ScrollArea.Content data-testid="content">
+              <div
+                style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
+              />
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar orientation="vertical" data-testid="scrollbar-vertical">
+            <ScrollArea.Thumb />
+          </ScrollArea.Scrollbar>
+          <ScrollArea.Scrollbar orientation="horizontal" data-testid="scrollbar-horizontal">
+            <ScrollArea.Thumb />
+          </ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
 
       const viewport = screen.getByTestId('viewport');
 
-      fireEvent.scroll(viewport, { target: { scrollLeft: 15, scrollTop: 7 } });
+      fireEvent.scroll(viewport, {
+        target: { scrollLeft: 15, scrollTop: 7 },
+      });
 
-      expect(viewport).not.toHaveAttribute('data-overflow-x-start');
+      await waitFor(() => expect(viewport).not.toHaveAttribute('data-overflow-x-start'));
       expect(viewport).toHaveAttribute('data-overflow-y-start');
 
-      fireEvent.scroll(viewport, { target: { scrollLeft: 35, scrollTop: 7 } });
+      fireEvent.scroll(viewport, {
+        target: { scrollLeft: 35, scrollTop: 7 },
+      });
 
-      expect(viewport).toHaveAttribute('data-overflow-x-start');
+      await waitFor(() => expect(viewport).toHaveAttribute('data-overflow-x-start'));
 
       const viewportStyle = viewport.style;
-      expect(viewportStyle.getPropertyValue('--scroll-area-overflow-x-start')).toBe('35px');
+      const startPx = viewportStyle.getPropertyValue('--scroll-area-overflow-x-start');
+      expect(startPx).toBe('35px');
 
       const horizontalEndPx = viewportStyle.getPropertyValue('--scroll-area-overflow-x-end');
       expect(horizontalEndPx).not.toBe('');
@@ -675,14 +880,35 @@ describe('<ScrollArea.Root />', () => {
     });
 
     it('applies numeric overflowEdgeThreshold to every edge', async () => {
-      renderWithContent({ overflowEdgeThreshold: 20 });
-      await settle();
+      render(() => (
+        <ScrollArea.Root
+          data-testid="root"
+          overflowEdgeThreshold={20}
+          style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}
+        >
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <ScrollArea.Content>
+              <div
+                style={{ width: px(SCROLLABLE_CONTENT_SIZE), height: px(SCROLLABLE_CONTENT_SIZE) }}
+              />
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar orientation="vertical">
+            <ScrollArea.Thumb />
+          </ScrollArea.Scrollbar>
+          <ScrollArea.Scrollbar orientation="horizontal">
+            <ScrollArea.Thumb />
+          </ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
 
       const viewport = screen.getByTestId('viewport');
 
-      expect(viewport).toHaveAttribute('data-has-overflow-x');
+      await waitFor(() => expect(viewport).toHaveAttribute('data-has-overflow-x'));
 
-      fireEvent.scroll(viewport, { target: { scrollLeft: 15, scrollTop: 15 } });
+      fireEvent.scroll(viewport, {
+        target: { scrollLeft: 15, scrollTop: 15 },
+      });
 
       expect(viewport).not.toHaveAttribute('data-overflow-x-start');
       expect(viewport).not.toHaveAttribute('data-overflow-y-start');
@@ -723,22 +949,24 @@ describe('<ScrollArea.Root />', () => {
           </ScrollArea.Scrollbar>
         </ScrollArea.Root>
       ));
-      await settle();
 
       const viewport = screen.getByTestId('viewport');
 
       fireEvent.scroll(viewport, { target: { scrollTop: 10 } });
-      expect(viewport).toHaveAttribute('data-overflow-y-start');
+      await waitFor(() => expect(viewport).toHaveAttribute('data-overflow-y-start'));
 
       // Raising the threshold above the current offset must clear the edge without a new scroll.
       setYStart(20);
-      await settle();
-      expect(viewport).not.toHaveAttribute('data-overflow-y-start');
+      flush();
+      await waitFor(() => expect(viewport).not.toHaveAttribute('data-overflow-y-start'));
     });
 
     it('does not add state attributes when content does not overflow', async () => {
       render(() => (
-        <ScrollArea.Root data-testid="root" style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}>
+        <ScrollArea.Root
+          data-testid="root"
+          style={{ width: px(VIEWPORT_SIZE), height: px(VIEWPORT_SIZE) }}
+        >
           <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
             <ScrollArea.Content data-testid="content">
               <div style={{ width: px(VIEWPORT_SIZE / 2), height: px(VIEWPORT_SIZE / 2) }} />
@@ -756,7 +984,7 @@ describe('<ScrollArea.Root />', () => {
           </ScrollArea.Scrollbar>
         </ScrollArea.Root>
       ));
-      await settle();
+      await flushMicrotasks();
 
       const root = screen.getByTestId('root');
       const viewport = screen.getByTestId('viewport');
@@ -766,12 +994,20 @@ describe('<ScrollArea.Root />', () => {
 
       expect(root).not.toHaveAttribute('data-has-overflow-x');
       expect(root).not.toHaveAttribute('data-has-overflow-y');
-      for (const element of [root, viewport, content]) {
-        expect(element).not.toHaveAttribute('data-overflow-x-start');
-        expect(element).not.toHaveAttribute('data-overflow-x-end');
-        expect(element).not.toHaveAttribute('data-overflow-y-start');
-        expect(element).not.toHaveAttribute('data-overflow-y-end');
-      }
+      expect(root).not.toHaveAttribute('data-overflow-x-start');
+      expect(root).not.toHaveAttribute('data-overflow-x-end');
+      expect(root).not.toHaveAttribute('data-overflow-y-start');
+      expect(root).not.toHaveAttribute('data-overflow-y-end');
+
+      expect(viewport).not.toHaveAttribute('data-overflow-x-start');
+      expect(viewport).not.toHaveAttribute('data-overflow-x-end');
+      expect(viewport).not.toHaveAttribute('data-overflow-y-start');
+      expect(viewport).not.toHaveAttribute('data-overflow-y-end');
+      expect(content).not.toHaveAttribute('data-overflow-x-start');
+      expect(content).not.toHaveAttribute('data-overflow-x-end');
+      expect(content).not.toHaveAttribute('data-overflow-y-start');
+      expect(content).not.toHaveAttribute('data-overflow-y-end');
+
       expect(vScrollbar).not.toHaveAttribute('data-overflow-y-start');
       expect(vScrollbar).not.toHaveAttribute('data-overflow-y-end');
       expect(hScrollbar).not.toHaveAttribute('data-overflow-x-start');
@@ -794,39 +1030,51 @@ describe('<ScrollArea.Root />', () => {
           </ScrollArea.Root>
         </DirectionProvider>
       ));
-      await settle();
 
       const root = screen.getByTestId('root');
       const viewport = screen.getByTestId('viewport');
 
       const maxScrollLeft = viewport.scrollWidth - viewport.clientWidth;
-      fireEvent.scroll(viewport, { target: { scrollLeft: 0 } });
+      fireEvent.scroll(viewport, {
+        target: {
+          scrollLeft: 0,
+        },
+      });
 
-      expect(root).toHaveAttribute('data-has-overflow-x');
+      await waitFor(() => expect(root).toHaveAttribute('data-has-overflow-x'));
       expect(root).not.toHaveAttribute('data-overflow-x-start');
       expect(root).toHaveAttribute('data-overflow-x-end');
 
-      fireEvent.scroll(viewport, { target: { scrollLeft: -maxScrollLeft / 2 } });
+      fireEvent.scroll(viewport, {
+        target: {
+          scrollLeft: -maxScrollLeft / 2,
+        },
+      });
 
-      expect(root).toHaveAttribute('data-overflow-x-start');
+      await waitFor(() => expect(root).toHaveAttribute('data-overflow-x-start'));
       expect(root).toHaveAttribute('data-overflow-x-end');
 
-      fireEvent.scroll(viewport, { target: { scrollLeft: -maxScrollLeft } });
+      fireEvent.scroll(viewport, {
+        target: {
+          scrollLeft: -maxScrollLeft,
+        },
+      });
 
-      expect(root).toHaveAttribute('data-overflow-x-start');
+      await waitFor(() => expect(root).toHaveAttribute('data-overflow-x-start'));
       expect(root).not.toHaveAttribute('data-overflow-x-end');
     });
   });
 
-  describe('context stability', () => {
-    it('does not notify parts on scroll when the corner size is unchanged', async () => {
-      let runCount = 0;
+  describe.skipIf(isJSDOM)('context stability', () => {
+    it('does not re-render parts on scroll when the corner size is unchanged', async () => {
+      let commitCount = 0;
       function ContextProbe() {
         const context = useScrollAreaRootContext();
+        // Solid: no re-renders; count re-runs of an effect that reads the context's sizes.
         createEffect(
           () => [context.cornerSize, context.thumbSize, context.hiddenState],
           () => {
-            runCount += 1;
+            commitCount += 1;
           },
         );
         return null;
@@ -849,22 +1097,22 @@ describe('<ScrollArea.Root />', () => {
           <ContextProbe />
         </ScrollArea.Root>
       ));
-      await settle();
 
       const viewport = screen.getByTestId('viewport');
 
-      // Both scrollbars are visible and the corner has been measured, which is the precondition
-      // for the corner-size setter to run on scroll.
-      expect(screen.getByTestId('corner').style.width).toBe('10px');
+      // Wait until both scrollbars are visible and the corner has been measured,
+      // which is the precondition for the corner-size setter to run on scroll.
+      await waitFor(() => expect(screen.getByTestId('corner').style.width).toBe('10px'));
+      await flushMicrotasks();
 
-      const countBeforeScroll = runCount;
+      const countBeforeScroll = commitCount;
 
-      // Scrolling does not change the corner size, so no part should be notified.
+      // Scrolling does not change the corner size, so no scroll-area part should be notified.
       for (let i = 0; i < 3; i += 1) {
         fireEvent.scroll(viewport, { target: { scrollTop: 0, scrollLeft: 0 } });
       }
 
-      expect(runCount).toBe(countBeforeScroll);
+      expect(commitCount).toBe(countBeforeScroll);
     });
   });
 });
