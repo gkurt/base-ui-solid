@@ -331,13 +331,8 @@ export function useFieldValidation(
     const invalidProps = createMemo(() =>
       params.state.valid === false && !params.state.disabled && !isDisabled(),
     );
-    // Solid: `externalProps` is usually a merged props proxy. Flattening it into one live object
-    // keeps the props merged on top of it from recomputing every nested key set on each read
-    // (`mergeProps` proxies call `keys()` from their `has` and `getOwnPropertyDescriptor` traps,
-    // so reads cost grows with the power of the nesting depth).
-    const flatExternalProps = createLiveProps(() => ({ ...externalProps }));
     return mergeProps<any>(
-      getDescriptionProps(flatExternalProps),
+      getDescriptionProps(externalProps),
       createLiveProps(() => (invalidProps() ? { 'aria-invalid': true } : EMPTY_OBJECT)),
     );
   };

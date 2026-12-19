@@ -122,6 +122,10 @@ Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupS
 - user-event's touch `click` has an empty `pointerType`; dispatch touch sequences by hand where the pointer type matters.
 - Use `<For keyed>` in tests where upstream relies on React `key` for stable identity.
 
+- React's synthetic `preventDefault` on focus/blur has no native equivalent (native focus events can't be cancelled); tests that rely on it are dropped.
+- Upstream `skipIf(isJSDOM)` layout tests usually run here with stubbed `getBoundingClientRect` (and a minimal `Touch` polyfill for touch tests).
+- In test components strip `ref` with `omit`, not destructuring (STRICT_READ_UNTRACKED). Pass `which` explicitly in key events that rely on it.
+
 ## useRenderElement
 
 `useRenderElement(element, componentProps, params)` keeps upstream's signature and returns `JSX.Element`.
