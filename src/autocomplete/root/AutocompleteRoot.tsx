@@ -4,6 +4,8 @@
 //   forwarded to `AriaCombobox` with `omit` and `merge` (getters), so they stay live.
 // - `pendingInlineInputValueRef` keeps upstream's role: the latest requested inline value, read by
 //   the reset effect before the signal write is visible.
+// - The inline reset effect also drops the completions emitted in the rest of its flush, which
+//   upstream's passive effect clears because it runs after the combobox's layout effects.
 // - The callbacks read props untracked, as they can run inside an effect's apply phase.
 import { createEffect, createMemo, merge, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -67,6 +69,9 @@ export function AutocompleteRoot<ItemValue>(props: AutocompleteRoot.Props<ItemVa
   // The latest requested inline value, including updates that haven't rendered yet.
   const pendingInlineInputValueRef = { current: untrack(inlineInputValue) };
 
+  // Solid-only: set while the reset effect's flush is in progress (see the effect).
+  const suppressInlineHighlightRef = { current: false };
+
   function setInlineInputValue(nextValue: string) {
     pendingInlineInputValueRef.current = nextValue;
     setInlineInputValueState(nextValue);
@@ -80,6 +85,16 @@ export function AutocompleteRoot<ItemValue>(props: AutocompleteRoot.Props<ItemVa
       if ((controlled || !inline) && pendingInlineInputValueRef.current !== '') {
         pendingInlineInputValueRef.current = '';
         setInlineInputValueState('');
+      }
+      // Solid: upstream's passive effect runs after the combobox's layout effects, so it also
+      // clears the completion that the highlight sync emits for this value change. Here that
+      // sync can run in a later round of the same flush, so completions are dropped until the
+      // flush is over.
+      if (controlled || !inline) {
+        suppressInlineHighlightRef.current = true;
+        queueMicrotask(() => {
+          suppressInlineHighlightRef.current = false;
+        });
       }
     },
   );
@@ -111,6 +126,9 @@ export function AutocompleteRoot<ItemValue>(props: AutocompleteRoot.Props<ItemVa
   }
 
   function handleInlineHighlight(highlightedValue: ItemValue | undefined) {
+    if (suppressInlineHighlightRef.current) {
+      return;
+    }
     setInlineInputValue(
       highlightedValue != null
         ? stringifyAsLabel(
