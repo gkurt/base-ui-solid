@@ -6,7 +6,7 @@
 // Dropped:
 // - 'server-side rendering' (`describe.skipIf(isJSDOM)`, 2 cases): React `renderToString`.
 import { expect, vi, describe, it, afterEach } from 'vitest';
-import { createSignal, omit, Show } from 'solid-js';
+import { createSignal, omit, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, isJSDOM, render, screen } from 'test-utils';
@@ -299,7 +299,8 @@ describe('useButton', () => {
       function TestButton() {
         const { getButtonProps } = useButton();
 
-        expect((getButtonProps() as { tabindex?: number }).tabindex).toBe(0);
+        // Solid: read untracked, as the component body is not a tracking scope.
+        expect(untrack(() => (getButtonProps() as { tabindex?: number }).tabindex)).toBe(0);
 
         return <button {...getButtonProps()} />;
       }
@@ -314,7 +315,8 @@ describe('useButton', () => {
         const { getButtonProps, buttonRef } = useButton({ native: false });
         useMergedRefs(ref, buttonRef as any);
 
-        expect((getButtonProps() as { tabindex?: number }).tabindex).toBe(0);
+        // Solid: read untracked, as the component body is not a tracking scope.
+        expect(untrack(() => (getButtonProps() as { tabindex?: number }).tabindex)).toBe(0);
 
         return <span {...getButtonProps()} />;
       }
