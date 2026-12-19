@@ -6,12 +6,10 @@
 // `mockClientRects` helper does), while jsdom measures the positioner as 0x0. Positions are read
 // from the positioner's `transform` / `top` / `left` styles, since jsdom has no layout to measure.
 // The 'conformance' block (element, ref, class, style, render function) stays alongside
-// `describeConformance`; `positionerConformanceTests` is ported as 'Positioner conformance' for the
-// cases that don't need a measured popup.
+// `describeConformance`; `positionerConformanceTests` (viewport: true, defaultCollisionAvoidance:
+// 'popup') runs from `test/positionerConformanceTests.tsx` (see its header for the layout stubs and
+// the dropped 'passes the same state object' case). The `Trigger` helper renders a `div`.
 // Dropped:
-// - `positionerConformanceTests`: collision padding, flip callback data (`side`/`align` after a
-//   flip), RTL, scroll-clipped anchor, stable state, Viewport top/left switching: they need the
-//   popup's real size or scrolling ancestors.
 // - 'multiline inline trigger': 'keeps the popup aligned after page scroll' (scrolling),
 //   'stays anchored to the opened line while already open' (resize observer on real layout),
 //   're-anchors to a newly entered line while reopening during close transition' (CSS animation),
@@ -24,6 +22,11 @@ import { createSignal, Errored } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { positionerConformanceTests } from '../../../test/positionerConformanceTests';
+
+function Trigger(props: PreviewCard.Trigger.Props) {
+  return <PreviewCard.Trigger {...props} render="div" />;
+}
 
 type RectLike = {
   left: number;
@@ -202,78 +205,25 @@ describe('<PreviewCard.Positioner />', () => {
     }
   });
 
-  // Ported from `positionerConformanceTests` (test/positionerConformanceTests.tsx). The anchor sits
-  // at the viewport origin; jsdom measures the popup as 0x0, so the positioner starts at
-  // x = anchorWidth / 2 and y = anchorHeight.
-  describe('Positioner conformance', () => {
+  // Solid-only: jsdom measures the popup as 0x0.
+  describe('side and align', () => {
     const anchorWidth = 72;
     const anchorHeight = 36;
-    const baselineX = anchorWidth / 2;
-    const baselineY = anchorHeight;
 
-    function renderOpen(positionerProps: PreviewCard.Positioner.Props = {}, viewport = false) {
-      const result = render(() => (
+    function renderOpen(positionerProps: PreviewCard.Positioner.Props = {}) {
+      return render(() => (
         <PreviewCard.Root open>
           <PreviewCard.Trigger href="#" data-testid="trigger">
             Trigger
           </PreviewCard.Trigger>
           <PreviewCard.Portal>
             <PreviewCard.Positioner data-testid="positioner" {...positionerProps}>
-              <PreviewCard.Popup>
-                {viewport ? <PreviewCard.Viewport>Popup</PreviewCard.Viewport> : 'Popup'}
-              </PreviewCard.Popup>
+              <PreviewCard.Popup>Popup</PreviewCard.Popup>
             </PreviewCard.Positioner>
           </PreviewCard.Portal>
         </PreviewCard.Root>
       ));
-      return result;
     }
-
-    // The trigger is rendered before it can be mocked, so the mock lands before the first
-    // positioning pass resolves (it is asynchronous).
-    function mockTrigger() {
-      mockClientRects(screen.getByTestId('trigger'), [lineRect(0, 0, anchorWidth, anchorHeight)]);
-    }
-
-    describe.each([
-      {
-        prop: 'sideOffset',
-        numberPosition: (offset: number) => ({ x: baselineX, y: baselineY + offset }),
-        offsetFunction: (data: { anchor: { width: number } }) => data.anchor.width,
-        functionPosition: { x: baselineX, y: baselineY + anchorWidth },
-      },
-      {
-        prop: 'alignOffset',
-        numberPosition: (offset: number) => ({ x: baselineX + offset, y: baselineY }),
-        offsetFunction: (data: { anchor: { height: number } }) => data.anchor.height,
-        functionPosition: { x: baselineX + anchorHeight, y: baselineY },
-      },
-    ] as const)('prop: $prop', ({ prop, numberPosition, offsetFunction, functionPosition }) => {
-      it('offsets the positioner when a number is specified', async () => {
-        const offset = 7;
-        renderOpen({ [prop]: offset });
-        mockTrigger();
-
-        await waitForPosition(screen.getByTestId('positioner'), numberPosition(offset));
-      });
-
-      it('offsets the positioner when a function is specified', async () => {
-        renderOpen({ [prop]: offsetFunction as never });
-        mockTrigger();
-
-        await waitForPosition(screen.getByTestId('positioner'), functionPosition);
-      });
-    });
-
-    it('places the popup on the default side when it fits', async () => {
-      renderOpen();
-      mockTrigger();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('positioner')).toHaveAttribute('data-side', 'bottom');
-      });
-      expect(screen.getByTestId('positioner')).toHaveAttribute('data-align', 'center');
-    });
 
     it('sets the side and align data attributes and the anchor size CSS variables', async () => {
       renderOpen({ side: 'top', align: 'start', sideOffset: 0 });
@@ -285,28 +235,6 @@ describe('<PreviewCard.Positioner />', () => {
       expect(positioner).toHaveAttribute('data-align', 'start');
       expect(positioner.style.getPropertyValue('--anchor-width')).toBe(`${anchorWidth}px`);
       expect(positioner.style.getPropertyValue('--anchor-height')).toBe(`${anchorHeight}px`);
-    });
-
-    it('uses transform positioning without Viewport', async () => {
-      renderOpen();
-      mockTrigger();
-
-      const positioner = screen.getByTestId('positioner');
-      await waitFor(() => {
-        expect(positioner.style.transform).toBe(`translate(${baselineX}px, ${baselineY}px)`);
-      });
-    });
-
-    it('uses top/left positioning with Viewport', async () => {
-      renderOpen({}, true);
-      mockTrigger();
-
-      const positioner = screen.getByTestId('positioner');
-      await waitFor(() => {
-        expect(positioner.style.left).toBe(`${baselineX}px`);
-      });
-      expect(positioner.style.top).toBe(`${baselineY}px`);
-      expect(positioner.style.transform).toBe('');
     });
   });
 
@@ -499,5 +427,23 @@ describe('<PreviewCard.Positioner />', () => {
       });
       await waitForPosition(positioner, { y: MULTILINE_RECTS[0].top - 5 });
     });
+  });
+
+  positionerConformanceTests({
+    render,
+    viewport: true,
+    defaultCollisionAvoidance: 'popup',
+    createComponent: (props) => (
+      <PreviewCard.Root {...props.root}>
+        <Trigger {...props.trigger}>Trigger</Trigger>
+        <PreviewCard.Portal>
+          <PreviewCard.Positioner {...props.positioner}>
+            <PreviewCard.Popup {...props.popup}>
+              {props.viewport ? <PreviewCard.Viewport>Popup</PreviewCard.Viewport> : 'Popup'}
+            </PreviewCard.Popup>
+          </PreviewCard.Positioner>
+        </PreviewCard.Portal>
+      </PreviewCard.Root>
+    ),
   });
 });

@@ -1,7 +1,7 @@
 // Port of packages/react/src/menu/positioner/MenuPositioner.test.tsx
+// `positionerConformanceTests` runs from `test/positionerConformanceTests.tsx` in jsdom against
+// stubbed layout (see its header; its 'passes the same state object' case is dropped there).
 // Dropped:
-// - `positionerConformanceTests` (React conformance suite). The direct ref check stays alongside
-//   `describeConformance`.
 // - `prop: anchor`, `prop: keepMounted` and `Menubar parent` are browser-only upstream
 //   (`skipIf(isJSDOM)`).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,11 @@ import { Menu } from '..';
 import { ContextMenu } from '../../context-menu';
 import { Menubar } from '../../menubar';
 import { describeConformance } from '../../../test/describeConformance';
+import { positionerConformanceTests } from '../../../test/positionerConformanceTests';
+
+function Trigger(props: Menu.Trigger.Props) {
+  return <Menu.Trigger {...props} render="div" nativeButton={false} />;
+}
 
 const useAnchorPositioningSpy = vi.hoisted(() => vi.fn());
 
@@ -494,5 +499,22 @@ describe('<Menu.Positioner />', () => {
     expect(onSubmenuOpenChange).toHaveBeenCalledTimes(1);
     expect(onSubmenuOpenChange.mock.calls[0][0]).toBe(false);
     expect(onSubmenuOpenChange.mock.calls[0][1].reason).toBe(REASONS.imperativeAction);
+  });
+
+  positionerConformanceTests({
+    render,
+    viewport: true,
+    createComponent: (props) => (
+      <Menu.Root {...props.root}>
+        <Trigger {...props.trigger}>Trigger</Trigger>
+        <Menu.Portal>
+          <Menu.Positioner {...props.positioner}>
+            <Menu.Popup {...props.popup}>
+              {props.viewport ? <Menu.Viewport>Popup</Menu.Viewport> : 'Popup'}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ),
   });
 });
