@@ -1,6 +1,5 @@
 // Port of packages/react/src/slider/root/SliderRoot.test.tsx
 // Dropped:
-// - describeConformance (no shared harness yet).
 // - React-only: the server-side rendering case (`renderToString`).
 // - Browser-only (`skipIf(isJSDOM)` upstream): 'shows :focus-visible after keyboard interaction
 //   following a pointer press' (jsdom matches `:focus-visible` on any focused element), 'commits a
@@ -32,6 +31,7 @@ import {
 import type { Orientation } from '../../internals/types';
 import type { SliderRoot } from './SliderRoot';
 import { createTouches, getHorizontalSliderRect } from '../utils/test-utils';
+import { describeConformance } from '../../../test/describeConformance';
 
 const globalWithTouch = globalThis as { Touch?: unknown };
 const hadTouch = typeof globalWithTouch.Touch !== 'undefined';
@@ -152,6 +152,11 @@ function TestMultiThumbSlider(props: SliderRoot.Props) {
 }
 
 describe('<Slider.Root />', () => {
+  describeConformance((props) => <Slider.Root defaultValue={50} {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   const pointerCaptureMethods = [
     'setPointerCapture',
     'hasPointerCapture',

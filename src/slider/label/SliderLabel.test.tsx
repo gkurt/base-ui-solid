@@ -1,7 +1,7 @@
 // Port of packages/react/src/slider/label/SliderLabel.test.tsx
-// Dropped: describeConformance (no shared harness yet) and the `prop: render` cases: they read the
-// id off a React element passed to `render`, which has no Solid counterpart (render functions are
-// opaque). `ReactDOM.createPortal` becomes `<Portal mount>`.
+// Dropped: the `prop: render` cases: they read the id off a React element passed to `render`,
+// which has no Solid counterpart (render functions are opaque).
+// `ReactDOM.createPortal` becomes `<Portal mount>`.
 import { describe, it, expect } from 'vitest';
 import type { JSX } from '@solidjs/web';
 import { Portal } from '@solidjs/web';
@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { flush, render, screen, within } from 'test-utils';
 import { Slider } from '..';
 import { Field } from '../../field';
+import { describeConformance } from '../../../test/describeConformance';
 
 function setup(ui: () => JSX.Element, options?: Parameters<typeof render>[1]) {
   const user = userEvent.setup();
@@ -25,6 +26,20 @@ function setup(ui: () => JSX.Element, options?: Parameters<typeof render>[1]) {
 }
 
 describe('<Slider.Label />', () => {
+  describeConformance((props) => <Slider.Label {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Slider.Root defaultValue={50}>
+          {node()}
+          <Slider.Control>
+            <Slider.Thumb />
+          </Slider.Control>
+        </Slider.Root>
+      ));
+    },
+  }));
+
   it('focuses the registered thumb when composed within a Field', async () => {
     const { user } = setup(() => (
       <Field.Root>

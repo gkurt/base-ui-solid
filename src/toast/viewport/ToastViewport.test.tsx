@@ -5,10 +5,9 @@
 // React `onFocus` is `onFocusIn` here. `ReactDOM.createPortal` becomes Solid's `<Portal>`.
 // Mouse enter/leave are native `mouseenter`/`mouseleave`, which don't bubble, so they are fired on
 // the viewport (upstream fires them on a toast root and relies on React's emulation through
-// `mouseover`/`mouseout`). `describeConformance` is ported as the 'conformance' block (element,
-// ref, class, style, render function).
+// `mouseover`/`mouseout`). The 'conformance' block (element, ref, class, style, render function)
+// stays alongside `describeConformance`.
 // Dropped:
-// - the React element `render` prop cases of `describeConformance`;
 // - 'sets the measured frontmost toast height CSS variable' (`skipIf(isJSDOM)`: real layout);
 // - 'closing with the pointer' (`skipIf(isJSDOM)`): needs `:focus-visible` to stay off after a
 //   genuine pointer press, which jsdom can't express (`matchesFocusVisible` is always true there);
@@ -25,6 +24,7 @@ import { fireEvent, flush, render, screen, waitFor, within } from 'test-utils';
 import { Toast } from '..';
 import { Button, List, clock } from '../utils/test-utils';
 import type { ToastViewport } from './ToastViewport';
+import { describeConformance } from '../../../test/describeConformance';
 
 type UserEvent = ReturnType<typeof userEvent.setup>;
 
@@ -48,6 +48,13 @@ function IdList() {
 }
 
 describe('<Toast.Viewport />', () => {
+  describeConformance((props) => <Toast.Viewport {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Toast.Provider>{node()}</Toast.Provider>);
+    },
+  }));
+
   describe('conformance', () => {
     function renderViewport(props: ToastViewport.Props) {
       return render(() => (

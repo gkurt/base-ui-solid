@@ -1,13 +1,27 @@
 // Port of packages/react/src/tooltip/popup/TooltipPopup.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); its React element `render` cases are dropped.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`.
 import { describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
 import { render, screen } from 'test-utils';
 import { Tooltip } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Tooltip.Popup />', () => {
+  describeConformance((props) => <Tooltip.Popup {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Tooltip.Root open>
+          <Tooltip.Portal>
+            <Tooltip.Positioner>{node()}</Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderPopup(props: Tooltip.Popup.Props) {
       return render(() => (

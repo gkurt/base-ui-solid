@@ -1,10 +1,10 @@
 // Port of packages/react/src/toast/root/ToastRoot.test.tsx
 //
 // Solid: rewritten against `test-utils`. Lists are keyed `<For>`s over the `toasts` accessor,
-// `ReactDOM.createPortal` becomes `<Portal mount={document.body}>`, and `describeConformance` is
-// ported as the 'conformance' block (element, ref, class, style, render function); its React
-// element `render` cases are dropped. The swipe and drag cases, which upstream skips in jsdom, run
-// here: they only fire pointer events and read inline styles and attributes.
+// and `ReactDOM.createPortal` becomes `<Portal mount={document.body}>`. The 'conformance' block
+// (element, ref, class, style, render function) stays alongside `describeConformance`. The swipe
+// and drag cases, which upstream skips in jsdom, run here: they only fire pointer events and read
+// inline styles and attributes.
 // Dropped:
 // - the browser-only cases (`skipIf(isJSDOM)`) that need real layout or running CSS transitions:
 //   'recalculates height when content mutates', 'clears the starting state and restores the height
@@ -24,6 +24,7 @@ import { Toast } from '..';
 import type { ToastManagerAddOptions } from '../useToastManager';
 import { List, Button } from '../utils/test-utils';
 import { toastRootStateAttributesMapping } from './ToastRoot';
+import { describeConformance } from '../../../test/describeConformance';
 
 const toast: Toast.Root.ToastObject = {
   id: 'test',
@@ -92,6 +93,17 @@ function simulateSwipe(
 }
 
 describe('<Toast.Root />', () => {
+  describeConformance((props) => <Toast.Root toast={toast} {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Toast.Provider>
+          <Toast.Viewport>{node()}</Toast.Viewport>
+        </Toast.Provider>
+      ));
+    },
+  }));
+
   describe('conformance', () => {
     function renderRoot(props: Partial<Toast.Root.Props>) {
       return render(() => (

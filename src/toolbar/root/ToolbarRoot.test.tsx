@@ -1,5 +1,5 @@
 // Port of packages/react/src/toolbar/root/ToolbarRoot.test.tsx
-// Dropped: describeConformance (no shared harness yet; a small ref/class/render check stands in).
+// A small ref/class/render check stays alongside `describeConformance`.
 // Upstream's `skipIf(isJSDOM)` keyboard cases run here. Each key press flushes, since composite
 // focus moves in a microtask and Solid writes become visible after a flush.
 import { expect, describe, it } from 'vitest';
@@ -10,8 +10,14 @@ import type { TextDirection } from '../../internals/direction-context/DirectionC
 import type { Orientation } from '../../internals/types';
 import { useToolbarRootContext } from './ToolbarRootContext';
 import { setupUser as setup } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Toolbar.Root />', () => {
+  describeConformance((props) => <Toolbar.Root {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render,
+  }));
+
   it('renders a div with the ref, class and render tag', () => {
     let ref: HTMLElement | undefined;
     render(() => <Toolbar.Root ref={(el) => (ref = el)} class="root" render="section" />);

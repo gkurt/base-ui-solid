@@ -1,5 +1,5 @@
 // Port of packages/react/src/utils/listbox-separator/ListboxSeparator.test.tsx (rewritten for
-// Solid rendering). `describeConformance` is replaced by the ref case; the wrapper rows render
+// Solid rendering). The ref case stays alongside `describeConformance`; the wrapper rows render
 // the separator from a function, as JSX elements can't be passed around before rendering.
 import { expect, describe, it } from 'vitest';
 import type { JSX } from '@solidjs/web';
@@ -8,8 +8,14 @@ import { Autocomplete } from '../../autocomplete';
 import { Combobox } from '../../combobox';
 import { Select } from '../../select';
 import { ListboxSeparator } from './ListboxSeparator';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<ListboxSeparator />', () => {
+  describeConformance((props) => <ListboxSeparator {...props} />, () => ({
+    render,
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('has role="presentation" and defaults to horizontal', () => {
     render(() => <ListboxSeparator data-testid="separator" />);
 

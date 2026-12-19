@@ -1,8 +1,7 @@
 // Port of packages/react/src/toast/positioner/ToastPositioner.test.tsx
 //
-// Solid: rewritten against `test-utils`; lists are keyed `<For>`. `describeConformance` is ported
-// as the 'conformance' block (element, ref, class, style, render function); its React-element
-// `render` cases are dropped.
+// Solid: rewritten against `test-utils`; lists are keyed `<For>`. The 'conformance' block
+// (element, ref, class, style, render function) stays alongside `describeConformance`.
 // Dropped: 'positions an anchored toast against its anchor element' (`skipIf(isJSDOM)`: real
 // layout).
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +11,7 @@ import { render, screen } from 'test-utils';
 import { Toast } from '..';
 import type { ToastManagerAddOptions } from '../useToastManager';
 import { clock } from '../utils/test-utils';
+import { describeConformance } from '../../../test/describeConformance';
 
 const toast: Toast.Root.ToastObject = {
   id: 'test',
@@ -19,6 +19,13 @@ const toast: Toast.Root.ToastObject = {
 };
 
 describe('<Toast.Positioner />', () => {
+  describeConformance((props) => <Toast.Positioner toast={toast} {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Toast.Provider>{node()}</Toast.Provider>);
+    },
+  }));
+
   function renderPositioner(props: Partial<Toast.Positioner.Props>) {
     return render(() => (
       <Toast.Provider>

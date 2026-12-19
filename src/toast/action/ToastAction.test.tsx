@@ -1,7 +1,7 @@
 // Port of packages/react/src/toast/action/ToastAction.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance'
-// block (element, ref, class, style, render function, button).
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function, button) stays alongside `describeConformance`.
 // Changed: the React-element `render` cases become render functions. A render function is opaque
 // here, so 'does not render a childless render prop when there is no action content' uses a tag
 // name `render` (see `shouldRenderPart`).
@@ -11,8 +11,24 @@ import type { JSX } from '@solidjs/web';
 import { render, screen } from 'test-utils';
 import { Toast } from '..';
 import { List, Button } from '../utils/test-utils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Toast.Action />', () => {
+  describeConformance((props) => <Toast.Action {...props}>action</Toast.Action>, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    testRenderPropWith: 'button',
+    button: true,
+    render(node) {
+      return render(() => (
+        <Toast.Provider>
+          <Toast.Viewport>
+            <Toast.Root toast={toast}>{node()}</Toast.Root>
+          </Toast.Viewport>
+        </Toast.Provider>
+      ));
+    },
+  }));
+
   const toast: Toast.Root.ToastObject = {
     id: 'test',
     title: 'title',

@@ -1,5 +1,5 @@
 // Port of packages/react/src/toolbar/input/ToolbarInput.test.tsx
-// Dropped: describeConformance (no shared harness yet); the NumberField cases (NumberField is not
+// Dropped: the NumberField cases (NumberField is not
 // ported to the new layout yet). Upstream's `skipIf(isJSDOM)` keyboard and disabled cases run here.
 import { expect, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
@@ -9,8 +9,39 @@ import { DirectionProvider } from '../../direction-provider';
 import type { Orientation } from '../../internals/types';
 import { ARROW_UP, ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT } from '../../internals/composite/composite';
 import { setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
+import { NOOP } from '../../internals/noop';
+import { ToolbarRootContext } from '../root/ToolbarRootContext';
+import { CompositeRootContext } from '../../internals/composite/root/CompositeRootContext';
+
+const testCompositeContext: CompositeRootContext = {
+  highlightedIndex: 0,
+  onHighlightedIndexChange: NOOP,
+  highlightItemOnHover: false,
+  relayKeyboardEvent: NOOP,
+  syncTabStop: NOOP,
+};
+
+const testToolbarContext: ToolbarRootContext = {
+  disabled: false,
+  orientation: 'horizontal',
+};
 
 describe('<Toolbar.Input />', () => {
+  describeConformance((props) => <Toolbar.Input {...props} />, () => ({
+    refInstanceof: window.HTMLInputElement,
+    testRenderPropWith: 'input',
+    render: (node) => {
+      return render(() => (
+        <ToolbarRootContext value={testToolbarContext}>
+          <CompositeRootContext value={testCompositeContext}>
+            {node()}
+          </CompositeRootContext>
+        </ToolbarRootContext>
+      ));
+    },
+  }));
+
   it('renders an input with the ref, class and render tag', () => {
     let ref: HTMLElement | undefined;
     render(() => (

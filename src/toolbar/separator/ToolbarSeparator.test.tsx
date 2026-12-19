@@ -1,10 +1,15 @@
 // Port of packages/react/src/toolbar/separator/ToolbarSeparator.test.tsx
-// Dropped: describeConformance (no shared harness yet).
 import { expect, vi, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Toolbar } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Toolbar.Separator />', () => {
+  describeConformance((props) => <Toolbar.Separator {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => render(() => <Toolbar.Root>{node()}</Toolbar.Root>),
+  }));
+
   it.each([
     ['horizontal', 'vertical'],
     ['vertical', 'horizontal'],

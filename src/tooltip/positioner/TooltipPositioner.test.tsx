@@ -1,14 +1,14 @@
 // Port of packages/react/src/tooltip/positioner/TooltipPositioner.test.tsx
 //
-// Solid: rewritten against `test-utils`. `describeConformance` is ported as the 'conformance' block
-// (element, ref, class, style, render function); `positionerConformanceTests` as 'Positioner
-// conformance' for the cases that run in jsdom against mocked layout: the viewport size and the
-// trigger's `getBoundingClientRect` / `getClientRects`, while jsdom measures the positioner as
-// 0x0. Positions are read from the positioner's `transform` / `top` / `left` styles. The anchor is
-// placed away from the viewport edges so the default `top` side fits without flipping.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class, style,
+// render function) stays alongside `describeConformance`; `positionerConformanceTests` is ported
+// as 'Positioner conformance' for the cases that run in jsdom against mocked layout: the viewport
+// size and the trigger's `getBoundingClientRect` / `getClientRects`, while jsdom measures the
+// positioner as 0x0. Positions are read from the positioner's `transform` / `top` / `left` styles.
+// The anchor is placed away from the viewport edges so the default `top` side fits without
+// flipping.
 // Added: a `trackCursorAxis` case (upstream covers it only in the browser).
 // Dropped:
-// - `describeConformance` cases for React element `render` props.
 // - `positionerConformanceTests`: collision padding, flip callback data (`side`/`align` after a
 //   flip), RTL, scroll-clipped anchor, stable state: they need the popup's real size or scrolling
 //   ancestors.
@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 type RectLike = {
   left: number;
@@ -71,6 +72,17 @@ function Trigger(props: Tooltip.Trigger.Props) {
 }
 
 describe('<Tooltip.Positioner />', () => {
+  describeConformance((props) => <Tooltip.Positioner {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => (
+        <Tooltip.Root open>
+          <Tooltip.Portal>{node()}</Tooltip.Portal>
+        </Tooltip.Root>
+      ));
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
     Object.defineProperty(document.documentElement, 'clientWidth', {

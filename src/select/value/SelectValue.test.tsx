@@ -1,5 +1,5 @@
 // Port of packages/react/src/select/value/SelectValue.test.tsx
-// Dropped: `describeConformance`. `React.useState` apps become `signal`s read through prop
+// `React.useState` apps become `signal`s read through prop
 // getters; "ReactNode" labels and placeholders are JSX elements.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { For } from 'solid-js';
@@ -7,8 +7,16 @@ import { fireEvent, render, screen } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { Select } from '..';
 import { flushMicrotasks, setupUser } from '../testUtils';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Select.Value />', () => {
+  describeConformance((props) => <Select.Value {...props} />, () => ({
+    refInstanceof: window.HTMLSpanElement,
+    render(node) {
+      return render(() => <Select.Root open>{node()}</Select.Root>);
+    },
+  }));
+
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });

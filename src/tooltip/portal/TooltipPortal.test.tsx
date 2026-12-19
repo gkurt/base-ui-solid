@@ -1,8 +1,8 @@
 // Port of packages/react/src/tooltip/portal/TooltipPortal.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes signals. `describeConformance` is ported
-// as the 'conformance' block (element, ref, class); `portalConformanceTests` as 'Portal conformance'
-// for its `container` cases.
+// Solid: rewritten against `test-utils`; `setProps` becomes signals. The 'conformance' block
+// (element, ref, class) stays alongside `describeConformance`; `portalConformanceTests` is ported
+// as 'Portal conformance' for its `container` cases.
 // Dropped: the `portalConformanceTests` event-propagation cases (React-tree propagation through
 // portals), container-resolution cases that count React commits / layout effects, `React.Activity`
 // cases, and the React element `render` prop cases.
@@ -11,8 +11,16 @@ import { createSignal, Show } from 'solid-js';
 import { flush, render, screen } from 'test-utils';
 import { isInaccessible } from '@testing-library/dom';
 import { Tooltip } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Tooltip.Portal />', () => {
+  describeConformance((props) => <Tooltip.Portal {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render(node) {
+      return render(() => <Tooltip.Root open>{node()}</Tooltip.Root>);
+    },
+  }));
+
   describe('conformance', () => {
     it('renders a div and forwards the ref', () => {
       const ref = vi.fn();

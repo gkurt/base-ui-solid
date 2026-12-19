@@ -1,14 +1,20 @@
 // Port of packages/react/src/tabs/panel/TabsPanel.test.tsx
-// Dropped: describeConformance (no shared harness yet); 'Suspense integration' (React.use /
-// Suspense); the browser-only CSS animation cases are replaced by JSDOM checks of the
+// Dropped: 'Suspense integration' (React.use / Suspense); the browser-only CSS animation cases
+// are replaced by JSDOM checks of the
 // transition-status attributes and of unmounting (no running animations in JSDOM).
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal, Errored, Show } from 'solid-js';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Tabs } from '..';
+import { describeConformance } from '../../../test/describeConformance';
 
 describe('<Tabs.Panel />', () => {
+  describeConformance((props) => <Tabs.Panel value="1" keepMounted {...props} />, () => ({
+    render: (node) => render(() => <Tabs.Root>{node()}</Tabs.Root>),
+    refInstanceof: window.HTMLDivElement,
+  }));
+
   it('renders a div with the ref and class', () => {
     let ref: HTMLElement | undefined;
     render(() => (
