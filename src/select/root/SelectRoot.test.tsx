@@ -23,9 +23,14 @@ import { signal } from '../../base-utils/signal';
 import { Select, SelectSeparatorDataAttributes } from '..';
 import { Field } from '../../field';
 import { Form } from '../../form';
+import { Popover } from '../../popover';
 import { REASONS } from '../../internals/reasons';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
 import { useSelectRootContext } from './SelectRootContext';
+import { isJSDOM } from '../../base-utils/testUtils';
+import { pressWithTouch } from '../../../test/pointer';
+import { wait } from '../../../test/wait';
+import { isScrollLocked } from '../../../test/scrollLock';
 import { popupConformanceTests } from '../../../test/popupConformanceTests';
 import type { PopupTestConfig } from '../../../test/popupConformanceTests';
 import { popupDismissConformanceTests } from '../../../test/popupDismissConformanceTests';
@@ -46,36 +51,6 @@ function useFakeTimers() {
 }
 
 describe('<Select.Root />', () => {
-  const popupConfig: PopupTestConfig = {
-    createComponent: (props) => (
-      <Select.Root {...props.root}>
-        <Select.Trigger {...props.trigger}>
-          <Select.Value />
-        </Select.Trigger>
-        <Select.Portal {...props.portal}>
-          <Select.Positioner>
-            <Select.Popup {...props.popup}>
-              <Select.Item>Item</Select.Item>
-            </Select.Popup>
-          </Select.Positioner>
-        </Select.Portal>
-      </Select.Root>
-    ),
-    render,
-    triggerMouseAction: 'click',
-    expectedPopupRole: 'listbox',
-    modal: true,
-    alwaysMounted: 'only-after-open',
-  };
-
-  popupConformanceTests(popupConfig);
-
-  popupDismissConformanceTests({
-    ...popupConfig,
-    outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
-    ignoresElementsAddedWhileOpen: true,
-  });
-
   beforeEach(() => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
   });
@@ -511,6 +486,72 @@ describe('<Select.Root />', () => {
       flush();
       expect(screen.queryByRole('listbox')).toBe(null);
       expect(onOpenChangeComplete.mock.calls.filter(([open]) => !open)).toHaveLength(1);
+    });
+  });
+
+  describe('conformance', () => {
+    const popupConfig: PopupTestConfig = {
+      createComponent: (props) => (
+        <Select.Root {...props.root}>
+          <Select.Trigger {...props.trigger}>
+            <Select.Value />
+          </Select.Trigger>
+          <Select.Portal {...props.portal}>
+            <Select.Positioner>
+              <Select.Popup {...props.popup}>
+                <Select.Item>Item</Select.Item>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      ),
+      render,
+      triggerMouseAction: 'click',
+      expectedPopupRole: 'listbox',
+      modal: true,
+      alwaysMounted: 'only-after-open',
+    };
+
+    popupConformanceTests(popupConfig);
+
+    popupDismissConformanceTests({
+      ...popupConfig,
+      outsidePressEvent: { mouse: 'sloppy', touch: 'sloppy' },
+      ignoresElementsAddedWhileOpen: true,
+    });
+
+    // The suite owns the scroller geometry, which item-aligned positioning would override.
+    popupListConformanceTests({
+      createComponent: (props) => (
+        <Select.Root {...props.root}>
+          <Select.Trigger data-testid="trigger">
+            <Select.Value />
+          </Select.Trigger>
+          <Select.Portal>
+            <Select.Positioner alignItemWithTrigger={false}>
+              <Select.Popup data-testid="popup">
+                <Select.List data-testid="scroller" style={props.scrollerStyle}>
+                  <For each={props.items}>
+                    {(item) => (
+                      <Select.Item
+                        value={item}
+                        disabled={props.disabledItems.includes(item)}
+                        style={props.itemStyle}
+                        onClick={props.onItemClick}
+                      >
+                        <Select.ItemText>{item}</Select.ItemText>
+                      </Select.Item>
+                    )}
+                  </For>
+                </Select.List>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      ),
+      itemRole: 'option',
+      selectable: true,
+      listEnd: 'stop',
     });
   });
 
@@ -2168,6 +2209,412 @@ describe('<Select.Root />', () => {
     });
   });
 
+  describe.skipIf(isJSDOM)('scroll locking', () => {
+    describe('interaction type tracking (openMethod)', () => {
+      it('keeps touch interaction type when reopening quickly after close', async ({
+        onTestFinished,
+      }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        let nextFrameId = 0;
+        const frameCallbacks = new Map<number, FrameRequestCallback>();
+
+        const requestAnimationFrameSpy = vi
+          .spyOn(window, 'requestAnimationFrame')
+          .mockImplementation((callback: FrameRequestCallback) => {
+            nextFrameId += 1;
+            frameCallbacks.set(nextFrameId, callback);
+            return nextFrameId;
+          });
+        const cancelAnimationFrameSpy = vi
+          .spyOn(window, 'cancelAnimationFrame')
+          .mockImplementation((id: number) => {
+            frameCallbacks.delete(id);
+          });
+
+        onTestFinished(() => {
+          requestAnimationFrameSpy.mockRestore();
+          cancelAnimationFrameSpy.mockRestore();
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes select-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-indicator[data-ending-style] {
+            animation: select-close-test 20ms linear;
+          }
+        `;
+
+        render(() => (
+          <div>
+            <style>{style}</style>
+            <Select.Root modal>
+              <Select.Trigger>Open</Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner>
+                  <Select.Popup class="animation-test-indicator">
+                    <Select.Item>Item</Select.Item>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </div>
+        ));
+
+        const trigger = screen.getByRole('combobox');
+
+        function flushAnimationFrames() {
+          let iterations = 0;
+          while (frameCallbacks.size > 0) {
+            if (iterations > 20) {
+              throw new Error('Exceeded maximum animation frame flush iterations.');
+            }
+
+            const pending = Array.from(frameCallbacks.values());
+            frameCallbacks.clear();
+            pending.forEach((callback) => {
+              callback(0);
+            });
+            iterations += 1;
+          }
+        }
+
+        pressWithTouch(trigger);
+        flushAnimationFrames();
+        await flushMicrotasks();
+
+        await waitFor(() => {
+          expect(screen.queryByRole('listbox')).not.toBe(null);
+        });
+
+        pressWithTouch(trigger);
+
+        flushAnimationFrames();
+        await flushMicrotasks();
+
+        await waitFor(() => {
+          expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        });
+
+        // Re-open while the previous close animation is still pending.
+        pressWithTouch(trigger);
+
+        flushAnimationFrames();
+        await flushMicrotasks();
+
+        await waitFor(() => {
+          expect(screen.queryByRole('listbox')).not.toBe(null);
+        });
+
+        await wait(30);
+
+        expect(isScrollLocked(trigger.ownerDocument)).toBe(false);
+      });
+
+      it('keeps touch positioning during the close transition', async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const style = `
+          @keyframes select-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-popup[data-ending-style] {
+            animation: select-close-test 100ms linear;
+          }
+        `;
+
+        render(() => (
+          <div style={{ 'padding-top': '80px' }}>
+            <style>{style}</style>
+            <Select.Root>
+              <Select.Trigger>Open</Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner>
+                  <Select.Popup class="animation-test-popup">
+                    <Select.Item>Item</Select.Item>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </div>
+        ));
+
+        const trigger = screen.getByRole('combobox');
+
+        pressWithTouch(trigger);
+
+        const popup = await screen.findByRole('listbox');
+        // Upstream's `findByRole` runs in React Testing Library's async `act` wrapper, which drains
+        // a macrotask before it resolves; the first positioning pass lands there.
+        await wait(0);
+        const positioner = popup.parentElement as HTMLElement;
+
+        expect(getComputedStyle(positioner).position).toBe('absolute');
+
+        pressWithTouch(trigger);
+
+        await waitFor(() => {
+          expect(popup).toHaveAttribute('data-ending-style');
+        });
+
+        expect(getComputedStyle(positioner).position).toBe('absolute');
+      });
+
+      it('keeps the selected item highlighted when reopening after a touch-driven mouseleave', async () => {
+        render(() => (
+          <Select.Root>
+            <Select.Trigger>
+              <Select.Value />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner>
+                <Select.Popup>
+                  <Select.Item value="a">a</Select.Item>
+                  <Select.Item value="b">b</Select.Item>
+                  <Select.Item value="c">c</Select.Item>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        ));
+
+        const trigger = screen.getByRole('combobox');
+
+        pressWithTouch(trigger);
+
+        await waitFor(() => {
+          expect(screen.getByRole('listbox')).toBeInTheDocument();
+        });
+
+        const optionB = screen.getByRole('option', { name: 'b' });
+        fireEvent.pointerDown(optionB, { pointerType: 'touch' });
+        fireEvent.click(optionB);
+        fireEvent.mouseLeave(optionB, { clientX: -1, clientY: -1 });
+
+        pressWithTouch(trigger);
+
+        await waitFor(() => {
+          expect(screen.getByRole('option', { name: 'b' })).toHaveAttribute('data-highlighted');
+        });
+      });
+
+      it('recomputes positioning before the popup becomes visible again after touch dismiss', async ({
+        onTestFinished,
+      }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        const onOpenChangeComplete = vi.fn();
+        const items = Array.from({ length: 80 }, (_, index) => `Item ${index + 1}`);
+        const style = `
+          @keyframes select-reopen-test {
+            to {
+              opacity: 0;
+              transform: scale(0.9);
+            }
+          }
+
+          .reopen-test-popup {
+            width: 120px;
+            transition:
+              transform 150ms,
+              opacity 150ms;
+          }
+
+          .reopen-test-popup[data-starting-style],
+          .reopen-test-popup[data-ending-style] {
+            animation: select-reopen-test 20ms linear;
+          }
+
+          .reopen-test-list {
+            max-height: var(--available-height);
+            overflow-y: auto;
+          }
+        `;
+
+        function Test() {
+          const [open, setOpen] = signal(false);
+          const [paddingTop, setPaddingTop] = signal(0);
+          let triggerRef: HTMLButtonElement | null = null;
+
+          // Upstream: a layout effect on `paddingTop` that moves the trigger until it sits 100px
+          // above the viewport bottom.
+          createEffect(paddingTop, () => {
+            const trigger = triggerRef;
+            if (!trigger) {
+              return;
+            }
+
+            const gap =
+              document.documentElement.clientHeight - trigger.getBoundingClientRect().bottom;
+            if (Math.abs(gap - 100) <= 1) {
+              return;
+            }
+
+            setPaddingTop((prev) => prev + gap - 100);
+          });
+
+          return (
+            <div style={{ 'padding-top': `${paddingTop()}px` }}>
+              <style>{style}</style>
+              <button data-testid="outside">Outside</button>
+              <Select.Root
+                open={open()}
+                onOpenChange={setOpen}
+                onOpenChangeComplete={onOpenChangeComplete}
+              >
+                <Select.Trigger
+                  ref={(element: HTMLButtonElement) => {
+                    triggerRef = element;
+                  }}
+                >
+                  Open
+                </Select.Trigger>
+                <Select.Portal>
+                  <Select.Positioner data-testid="positioner" sideOffset={8}>
+                    <Select.Popup class="reopen-test-popup">
+                      <Select.ScrollUpArrow />
+                      <Select.Arrow />
+                      <Select.List class="reopen-test-list">
+                        <div aria-hidden="true" style={{ height: '75px' }}>
+                          Start
+                        </div>
+                        <For each={items}>
+                          {(item) => <Select.Item value={item}>{item}</Select.Item>}
+                        </For>
+                        <div aria-hidden="true" style={{ height: '75px' }}>
+                          End
+                        </div>
+                      </Select.List>
+                      <Select.ScrollDownArrow />
+                    </Select.Popup>
+                  </Select.Positioner>
+                </Select.Portal>
+              </Select.Root>
+            </div>
+          );
+        }
+
+        render(() => <Test />);
+        const user = setupUser();
+
+        const trigger = screen.getByRole('combobox');
+        const outside = screen.getByTestId('outside');
+
+        await waitFor(() => {
+          const gap =
+            document.documentElement.clientHeight - trigger.getBoundingClientRect().bottom;
+          expect(Math.abs(gap - 100)).toBeLessThanOrEqual(1);
+        });
+
+        pressWithTouch(trigger);
+
+        await waitFor(() => {
+          expect(screen.queryByRole('listbox')).not.toBe(null);
+        });
+        // Upstream's `waitFor` drains a macrotask in its async `act` wrapper.
+        await wait(0);
+
+        const initialPositioner = screen.getByTestId('positioner');
+
+        expect(initialPositioner).toHaveAttribute('data-side', 'top');
+
+        pressWithTouch(outside);
+
+        await waitFor(() => {
+          expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        });
+        await waitFor(() => {
+          expect(onOpenChangeComplete.mock.calls.some(([value]) => value === false)).toBe(true);
+        });
+        await waitFor(() => {
+          expect(screen.getByTestId('positioner').style.opacity).toBe('0');
+        });
+
+        pressWithTouch(trigger);
+
+        await waitFor(() => {
+          expect(screen.getByTestId('positioner').style.opacity).not.toBe('0');
+        });
+
+        const reopenedPositioner = screen.getByTestId('positioner');
+        const reopenedList = screen.getByRole('listbox');
+        expect(reopenedPositioner).toHaveAttribute('data-side', 'top');
+        expect(reopenedList.getBoundingClientRect().height).toBeGreaterThan(200);
+
+        await user.click(outside);
+      });
+    });
+
+    describe('touch scroll lock', () => {
+      it('applies scroll lock when a touch-opened popup covers the viewport width', async () => {
+        render(() => (
+          <Select.Root modal>
+            <Select.Trigger data-testid="trigger">Open</Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner data-testid="positioner" style={{ width: 'calc(100vw - 10px)' }}>
+                <Select.Popup>
+                  <Select.Item>1</Select.Item>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+
+        pressWithTouch(trigger);
+
+        await screen.findByRole('listbox');
+
+        await waitFor(() => {
+          expect(isScrollLocked(trigger.ownerDocument)).toBe(true);
+        });
+      });
+
+      it('does not apply scroll lock when a touch-opened popup is narrower than the viewport', async () => {
+        render(() => (
+          <Select.Root modal>
+            <Select.Trigger data-testid="trigger">Open</Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner data-testid="positioner" style={{ width: '240px' }}>
+                <Select.Popup>
+                  <Select.Item>1</Select.Item>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+
+        pressWithTouch(trigger);
+
+        await screen.findByRole('listbox');
+
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve());
+        });
+        flush();
+
+        expect(isScrollLocked(trigger.ownerDocument)).toBe(false);
+      });
+    });
+  });
+
   describe('prop: actionsRef', () => {
     it('unmounts the select when the `unmount` method is called', async () => {
       const actionsRef = {
@@ -2218,7 +2665,8 @@ describe('<Select.Root />', () => {
       });
     });
 
-    it('clears scroll arrow visibility when manually unmounted', async () => {
+    // Solid: no StrictMode, so only the `strict: false` run is kept.
+    it.each([false])('clears scroll arrow visibility when manually unmounted (strict: %s)', async () => {
       const actionsRef = {
         current: {
           unmount: vi.fn(),
@@ -2341,39 +2789,6 @@ describe('<Select.Root />', () => {
     });
   });
 
-  // The suite owns the scroller geometry, which item-aligned positioning would override.
-  popupListConformanceTests({
-    createComponent: (props) => (
-      <Select.Root {...props.root}>
-        <Select.Trigger data-testid="trigger">
-          <Select.Value />
-        </Select.Trigger>
-        <Select.Portal>
-          <Select.Positioner alignItemWithTrigger={false}>
-            <Select.Popup data-testid="popup">
-              <Select.List data-testid="scroller" style={props.scrollerStyle}>
-                <For each={props.items}>
-                  {(item) => (
-                    <Select.Item
-                      value={item}
-                      disabled={props.disabledItems.includes(item)}
-                      style={props.itemStyle}
-                      onClick={props.onItemClick}
-                    >
-                      <Select.ItemText>{item}</Select.ItemText>
-                    </Select.Item>
-                  )}
-                </For>
-              </Select.List>
-            </Select.Popup>
-          </Select.Positioner>
-        </Select.Portal>
-      </Select.Root>
-    ),
-    itemRole: 'option',
-    selectable: true,
-    listEnd: 'stop',
-  });
 
   describe('scroll arrows', () => {
     it('normalizes overlapping fractional scroll ranges when toggling scroll arrow visibility', async () => {
@@ -2438,6 +2853,484 @@ describe('<Select.Root />', () => {
         expect(downArrow).toHaveAttribute('data-visible');
       });
       expect(upArrow).not.toHaveAttribute('data-visible');
+    });
+
+    it.skipIf(isJSDOM)(
+      'keeps a scroll arrow mounted while its exit animation runs',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        let scrollTop = 0;
+
+        const style = `
+          @keyframes select-scroll-arrow-close-test {
+            to {
+              opacity: 0;
+            }
+          }
+
+          .animation-test-scroll-arrow[data-ending-style] {
+            animation: select-scroll-arrow-close-test 100ms linear;
+          }
+        `;
+
+        render(() => (
+          <div>
+            <style>{style}</style>
+            <Select.Root open>
+              <Select.Trigger>Open</Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner alignItemWithTrigger={false}>
+                  <Select.Popup>
+                    <Select.List
+                      ref={(node: HTMLElement) => {
+                        if (!node) {
+                          return;
+                        }
+
+                        Object.defineProperty(node, 'scrollTop', {
+                          configurable: true,
+                          get: () => scrollTop,
+                          set: (value: number) => {
+                            scrollTop = value;
+                          },
+                        });
+                        Object.defineProperty(node, 'scrollHeight', {
+                          value: 100,
+                          configurable: true,
+                        });
+                        Object.defineProperty(node, 'clientHeight', {
+                          value: 60,
+                          configurable: true,
+                        });
+                      }}
+                    >
+                      <Select.Item value="one">One</Select.Item>
+                      <Select.Item value="two">Two</Select.Item>
+                      <Select.Item value="three">Three</Select.Item>
+                    </Select.List>
+                    <Select.ScrollDownArrow
+                      class="animation-test-scroll-arrow"
+                      data-testid="scroll-arrow"
+                    />
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </div>
+        ));
+
+        const list = screen.getByRole('listbox');
+
+        await waitFor(() => {
+          expect(screen.getByTestId('scroll-arrow')).toHaveAttribute('data-visible');
+        });
+
+        scrollTop = 40;
+        fireEvent.scroll(list);
+
+        await waitFor(() => {
+          expect(screen.getByTestId('scroll-arrow')).toHaveAttribute('data-ending-style');
+        });
+
+        await waitFor(() => {
+          expect(screen.queryByTestId('scroll-arrow')).toBe(null);
+        });
+      },
+    );
+  });
+
+  describe.skipIf(isJSDOM)('select inside popover', () => {
+    async function fireHeldPress(target: Element) {
+      fireEvent.pointerDown(target, {
+        button: 0,
+        buttons: 1,
+        pointerType: 'mouse',
+      });
+      fireEvent.mouseDown(target, {
+        button: 0,
+        buttons: 1,
+      });
+
+      await wait(50);
+
+      fireEvent.pointerUp(target, {
+        button: 0,
+        buttons: 0,
+        pointerType: 'mouse',
+      });
+      fireEvent.mouseUp(target, {
+        button: 0,
+        buttons: 0,
+      });
+      fireEvent.click(target, {
+        button: 0,
+      });
+    }
+
+    it('dismisses the popover with one outside press after reopening an aligned select', async () => {
+      render(() => (
+        <div>
+          <Popover.Root defaultOpen>
+            <Popover.Trigger>Open popover</Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner>
+                <Popover.Popup data-testid="popover-popup">
+                  <Select.Root defaultValue="gala">
+                    <Select.Trigger data-testid="select-trigger">
+                      <Select.Value placeholder="Pick one" />
+                    </Select.Trigger>
+                    <Select.Portal>
+                      <Select.Positioner alignItemWithTrigger>
+                        <Select.Popup>
+                          <Select.Item value="gala">Gala</Select.Item>
+                          <Select.Item value="fuji">Fuji</Select.Item>
+                        </Select.Popup>
+                      </Select.Positioner>
+                    </Select.Portal>
+                  </Select.Root>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
+        </div>
+      ));
+      const user = setupUser();
+
+      await user.pointer({ keys: '[MouseLeft>]', target: screen.getByTestId('select-trigger') });
+      await user.pointer({
+        keys: '[/MouseLeft]',
+        target: await screen.findByRole('option', { name: 'Gala' }),
+      });
+      await user.click(await screen.findByRole('option', { name: 'Fuji' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBe(null);
+      });
+
+      expect(screen.queryByTestId('popover-popup')).not.toBe(null);
+
+      await fireHeldPress(document.body);
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('popover-popup')).toBe(null);
+      });
+    });
+
+    it('dismisses the popover after reopening a selected aligned select', async () => {
+
+      render(() => (
+        <Popover.Root>
+          <Popover.Trigger>Open popover</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup data-testid="popover-popup" initialFocus={false}>
+                <Select.Root>
+                  <Select.Label>Apple</Select.Label>
+                  <Select.Trigger data-testid="select-trigger">
+                    <Select.Value placeholder="Select apple" />
+                  </Select.Trigger>
+                  <Select.Portal>
+                    <Select.Positioner sideOffset={8}>
+                      <Select.Popup>
+                        <Select.ScrollUpArrow />
+                        <Select.List>
+                          <Select.Item value="gala">Gala</Select.Item>
+                          <Select.Item value="fuji">Fuji</Select.Item>
+                          <Select.Item value="honeycrisp">Honeycrisp</Select.Item>
+                        </Select.List>
+                        <Select.ScrollDownArrow />
+                      </Select.Popup>
+                    </Select.Positioner>
+                  </Select.Portal>
+                </Select.Root>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+      const user = setupUser();
+
+      await user.click(screen.getByRole('button', { name: 'Open popover' }));
+      await screen.findByTestId('popover-popup');
+
+      await user.click(screen.getByTestId('select-trigger'));
+      await user.click(await screen.findByRole('option', { name: 'Gala' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBe(null);
+      });
+
+      await user.pointer({ keys: '[MouseLeft>]', target: screen.getByTestId('select-trigger') });
+      const selectedOption = await screen.findByRole('option', { name: 'Gala' });
+      await user.pointer({ keys: '[/MouseLeft]', target: selectedOption });
+
+      await user.click(await screen.findByRole('option', { name: 'Fuji' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBe(null);
+      });
+
+      await fireHeldPress(document.body);
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('popover-popup')).toBe(null);
+      });
+    });
+
+    it('keeps a modal popover open when choosing a non-modal aligned select item', async () => {
+      render(() => (
+        <Popover.Root defaultOpen modal>
+          <Popover.Trigger>Open popover</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup data-testid="popover-popup">
+                <Select.Root modal={false}>
+                  <Select.Trigger data-testid="select-trigger">
+                    <Select.Value placeholder="Pick one" />
+                  </Select.Trigger>
+                  <Select.Portal>
+                    <Select.Positioner alignItemWithTrigger>
+                      <Select.Popup>
+                        <Select.Item value="one">One</Select.Item>
+                        <Select.Item value="two">Two</Select.Item>
+                      </Select.Popup>
+                    </Select.Positioner>
+                  </Select.Portal>
+                </Select.Root>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+      const user = setupUser();
+
+      await user.click(screen.getByTestId('select-trigger'));
+      await screen.findByRole('listbox');
+
+      await user.click(screen.getByRole('option', { name: 'Two' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBe(null);
+      });
+      expect(screen.queryByTestId('popover-popup')).not.toBe(null);
+    });
+
+    it('does not bubble Escape from a non-modal select to the popover', async () => {
+      render(() => (
+        <Popover.Root defaultOpen>
+          <Popover.Trigger>Open popover</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup data-testid="popover-popup">
+                <Select.Root modal={false}>
+                  <Select.Trigger data-testid="select-trigger">
+                    <Select.Value placeholder="Pick one" />
+                  </Select.Trigger>
+                  <Select.Portal>
+                    <Select.Positioner>
+                      <Select.Popup>
+                        <Select.Item value="one">One</Select.Item>
+                        <Select.Item value="two">Two</Select.Item>
+                      </Select.Popup>
+                    </Select.Positioner>
+                  </Select.Portal>
+                </Select.Root>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+      const user = setupUser();
+
+      await user.click(screen.getByTestId('select-trigger'));
+      await screen.findByRole('listbox');
+
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBe(null);
+      });
+      expect(screen.queryByTestId('popover-popup')).not.toBe(null);
+    });
+
+    it('returns focus to the opener when a select is opened programmatically inside a popover', async () => {
+      function Test() {
+        const [selectOpen, setSelectOpen] = signal(false);
+
+        return (
+          <Popover.Root defaultOpen>
+            <Popover.Trigger>Open popover</Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner>
+                <Popover.Popup data-testid="popover-popup">
+                  <button type="button" onClick={() => setSelectOpen(true)}>
+                    Open select programmatically
+                  </button>
+                  <Select.Root open={selectOpen()} onOpenChange={setSelectOpen}>
+                    <Select.Trigger data-testid="select-trigger">
+                      <Select.Value placeholder="Pick one" />
+                    </Select.Trigger>
+                    <Select.Portal>
+                      <Select.Positioner>
+                        <Select.Popup>
+                          <Select.Item value="one">One</Select.Item>
+                          <Select.Item value="two">Two</Select.Item>
+                        </Select.Popup>
+                      </Select.Positioner>
+                    </Select.Portal>
+                  </Select.Root>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
+        );
+      }
+
+      render(() => <Test />);
+      const user = setupUser();
+
+      const selectOpener = screen.getByRole('button', {
+        name: 'Open select programmatically',
+      });
+      await user.click(selectOpener);
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).not.toBe(null);
+      });
+
+      await user.click(screen.getByRole('option', { name: 'Two' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBe(null);
+      });
+      expect(selectOpener).toHaveFocus();
+      expect(screen.queryByTestId('popover-popup')).not.toBe(null);
+    });
+
+    it('does not consume the next outside press after a native drag from a modal select trigger outside all popups', async () => {
+
+      render(() => (
+        <Popover.Root defaultOpen>
+          <Popover.Trigger>Open popover</Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup data-testid="popover-popup">
+                <Select.Root>
+                  <Select.Trigger data-testid="select-trigger">
+                    <Select.Value placeholder="Pick one" />
+                  </Select.Trigger>
+                  <Select.Portal>
+                    <Select.Positioner alignItemWithTrigger>
+                      <Select.Popup>
+                        <Select.Item value="one">One</Select.Item>
+                        <Select.Item value="two">Two</Select.Item>
+                      </Select.Popup>
+                    </Select.Positioner>
+                  </Select.Portal>
+                </Select.Root>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+
+      const selectTrigger = screen.getByTestId('select-trigger');
+      const rect = selectTrigger.getBoundingClientRect();
+      const startX = rect.left + rect.width / 2;
+      const startY = rect.top + rect.height / 2;
+
+      fireEvent.pointerDown(selectTrigger, {
+        button: 0,
+        buttons: 1,
+        clientX: startX,
+        clientY: startY,
+        pointerType: 'mouse',
+      });
+      fireEvent.mouseDown(selectTrigger, {
+        button: 0,
+        buttons: 1,
+        clientX: startX,
+        clientY: startY,
+      });
+
+      await screen.findByRole('listbox');
+
+      const endX = 400;
+      const endY = 20;
+      const endTarget = document.elementFromPoint(endX, endY) as Element;
+
+      fireEvent.pointerMove(endTarget, {
+        button: 0,
+        buttons: 1,
+        clientX: endX,
+        clientY: endY,
+        pointerType: 'mouse',
+      });
+      fireEvent.mouseMove(endTarget, {
+        button: 0,
+        buttons: 1,
+        clientX: endX,
+        clientY: endY,
+      });
+      fireEvent.pointerUp(endTarget, {
+        button: 0,
+        buttons: 0,
+        clientX: endX,
+        clientY: endY,
+        pointerType: 'mouse',
+      });
+      fireEvent.mouseUp(endTarget, {
+        button: 0,
+        buttons: 0,
+        clientX: endX,
+        clientY: endY,
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBe(null);
+      });
+      expect(screen.queryByTestId('popover-popup')).not.toBe(null);
+
+      fireEvent.pointerDown(document.body, {
+        button: 0,
+        buttons: 1,
+        clientX: endX,
+        clientY: endY,
+        pointerType: 'mouse',
+      });
+      fireEvent.mouseDown(document.body, {
+        button: 0,
+        buttons: 1,
+        clientX: endX,
+        clientY: endY,
+      });
+      fireEvent.pointerUp(document.body, {
+        button: 0,
+        buttons: 0,
+        clientX: endX,
+        clientY: endY,
+        pointerType: 'mouse',
+      });
+      fireEvent.mouseUp(document.body, {
+        button: 0,
+        buttons: 0,
+        clientX: endX,
+        clientY: endY,
+      });
+      fireEvent.click(document.body, {
+        button: 0,
+        clientX: endX,
+        clientY: endY,
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('popover-popup')).toBe(null);
+      });
     });
   });
 
@@ -2524,14 +3417,18 @@ describe('<Select.Root />', () => {
       });
     });
 
-    it('enables the trigger before a parent effect runs', async () => {
+    // Solid: both React effect kinds map to `createEffect` (PORTING.md).
+    it.each([
+      { name: 'useEffect', useEffectHook: createEffect },
+      { name: 'useIsoLayoutEffect', useEffectHook: createEffect },
+    ])('enables the trigger before a parent $name runs', async ({ useEffectHook }) => {
       const disabledInEffect: Array<{ disabled: boolean; tabIndex: number }> = [];
 
       function App() {
         const [disabled, setDisabled] = signal(true);
         let triggerRef: HTMLButtonElement | undefined;
 
-        createEffect(
+        useEffectHook(
           () => disabled(),
           (value) => {
             if (!value) {
