@@ -1,6 +1,4 @@
 // Port of packages/react/src/listbox/list/ListboxList.test.tsx
-// Dropped: 'passes focus to the tab stop without scrolling after a press' (`skipIf(isJSDOM)`: needs
-// real layout and scrolling).
 // `act` becomes `flushMicrotasks`; `setProps` re-renders through a props signal; React `key` lists
 // become `<For>`; `ReactDOM.createPortal` becomes `<Portal mount>`; a React element in `render`
 // becomes a render function that merges its handler with `mergeProps`. React's `onBlur` listens to
@@ -15,6 +13,7 @@ import { mergeProps } from '../../merge-props';
 import { ListboxPreview as Listbox } from '..';
 import { flushMicrotasks, render } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 /** Upstream `act(async () => element.focus())`. */
 async function focus(element: HTMLElement) {
@@ -181,6 +180,34 @@ describe('<Listbox.List />', () => {
         expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
       },
     );
+
+    it.skipIf(isJSDOM)('passes focus to the tab stop without scrolling after a press', async () => {
+      const names = Array.from({ length: 40 }, (_, index) => `item ${index}`);
+      render(() => (
+        <Listbox.Root defaultValue="item 0">
+          <Listbox.List style={{ height: '100px', overflow: 'auto' }}>
+            <For each={names}>
+              {(name) => (
+                <Listbox.Item value={name} style={{ height: '20px' }}>
+                  {name}
+                </Listbox.Item>
+              )}
+            </For>
+          </Listbox.List>
+        </Listbox.Root>
+      ));
+
+      const list = screen.getByRole('listbox');
+      list.scrollTop = 400;
+      expect(list.scrollTop).toBe(400);
+
+      // A press on a gap between items or on a group label focuses the list.
+      fireEvent.pointerDown(list);
+      await focus(list);
+
+      expect(screen.getByRole('option', { name: 'item 0' })).toHaveFocus();
+      expect(list.scrollTop).toBe(400);
+    });
 
     it.each([
       { name: 'the first item', rootProps: {}, expected: 'a' },

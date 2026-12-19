@@ -1,5 +1,4 @@
 // Port of packages/react/src/listbox/item/ListboxItem.test.tsx
-// Dropped: 'text selection' (`describe.skipIf(isJSDOM)`: real browser input via `vitest/browser`).
 // `setProps` re-renders through a props signal (`render(App, props)` from `../testUtils`); `act`
 // becomes `flush`/`flushMicrotasks`; `ReactDOM.createPortal` becomes `<Portal mount>`; a React
 // element in `render` becomes a render function; React `key={index}` rows become
@@ -8,12 +7,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { For } from 'solid-js';
 import { Portal } from '@solidjs/web';
-import { fireEvent, render as baseRender, screen } from 'test-utils';
+import { fireEvent, render as baseRender, screen, waitFor } from 'test-utils';
 import { reset as resetBuiltError } from '../../base-utils/error';
 import { signal } from '../../base-utils/signal';
 import { ListboxPreview as Listbox } from '..';
 import { flushMicrotasks, render } from '../testUtils';
 import { describeConformance } from '../../../test/describeConformance';
+import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 /** Upstream `act(async () => element.focus())`. */
 async function focus(element: HTMLElement) {
@@ -474,6 +475,37 @@ describe('<Listbox.Item />', () => {
       fireEvent.click(itemA, { detail: 1 });
 
       expect(handleValueChange.mock.calls.map((call) => call[0])).toEqual([['a'], []]);
+    });
+  });
+
+  describe.skipIf(isJSDOM)('text selection', () => {
+    it('selects a range of items without selecting their text on a Shift+press', async ({
+      onTestFinished,
+    }) => {
+      const { userEvent } = await import('vitest/browser');
+      onTestFinished(resetBrowserPointer);
+      const handleValueChange = vi.fn();
+      render(() => (
+        <Listbox.Root multiple onValueChange={handleValueChange}>
+          <Listbox.List>
+            <Listbox.Item value="a">Apple</Listbox.Item>
+            <Listbox.Item value="b">Banana</Listbox.Item>
+            <Listbox.Item value="c">Cherry</Listbox.Item>
+          </Listbox.List>
+        </Listbox.Root>
+      ));
+
+      await userEvent.click(screen.getByRole('option', { name: 'Apple' }));
+      await userEvent.click(screen.getByRole('option', { name: 'Cherry' }), {
+        modifiers: ['Shift'],
+      });
+      await flushMicrotasks();
+
+      await waitFor(() => {
+        expect(handleValueChange.mock.lastCall?.[0]).toEqual(['a', 'b', 'c']);
+      });
+      expect(screen.getByRole('option', { name: 'Cherry' })).toHaveFocus();
+      expect(window.getSelection()?.toString()).toBe('');
     });
   });
 });
