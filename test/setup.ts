@@ -3,6 +3,7 @@
 // Solid: `@mui/internal-test-utils/setupVitest` (React testing-library setup and console checks) is
 // replaced by `@solidjs/testing-library`'s `cleanup`. Upstream's second reset of the source module
 // copies (compiler tests with workspace aliases disabled) has no counterpart here.
+import './addVitestMatchers';
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@solidjs/testing-library';
 import { afterEach } from 'vitest';

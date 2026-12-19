@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => ({
   test: {
     root: '.',
     environment: 'jsdom',
+    // Upstream runs unit tests with `TZ=UTC` (root package.json `test:_unit`).
+    env: { TZ: 'UTC' },
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./test/setup.ts'],
     server: { deps: { inline: [/solid-js/, /@solidjs/] } },
