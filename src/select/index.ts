@@ -1,6 +1,4 @@
 // Port of packages/react/src/select/index.ts
-// Solid: the filtering parts and their types (`FilterProvider`, `Input`, `Clear`, `Empty`,
-// `SelectFilter`, `SelectFilterOptions`) are not ported yet: they build on `filter-dropdown/**`.
 export * as Select from './index.parts';
 
 export type * from './root/SelectRoot';
@@ -22,6 +20,14 @@ export type * from './scroll-up-arrow/SelectScrollUpArrow';
 export type * from './group/SelectGroup';
 export type * from './group-label/SelectGroupLabel';
 export type * from './separator/SelectSeparator';
+export type * from './filter-provider/SelectFilterProvider';
+export type * from './input/SelectInput';
+export type * from './clear/SelectClear';
+export type * from './empty/SelectEmpty';
+export type {
+  Filter as SelectFilter,
+  GetFilterParameters as SelectFilterOptions,
+} from '../internals/filter';
 
 export * as SelectTriggerDataAttributes from './trigger/SelectTriggerDataAttributes';
 export * as SelectValueDataAttributes from './value/SelectValueDataAttributes';
@@ -36,3 +42,5 @@ export * as SelectArrowDataAttributes from './arrow/SelectArrowDataAttributes';
 export * as SelectScrollDownArrowDataAttributes from './scroll-down-arrow/SelectScrollDownArrowDataAttributes';
 export * as SelectScrollUpArrowDataAttributes from './scroll-up-arrow/SelectScrollUpArrowDataAttributes';
 export * as SelectSeparatorDataAttributes from '../separator/SeparatorDataAttributes';
+export * as SelectInputDataAttributes from './input/SelectInputDataAttributes';
+export * as SelectClearDataAttributes from './clear/SelectClearDataAttributes';
