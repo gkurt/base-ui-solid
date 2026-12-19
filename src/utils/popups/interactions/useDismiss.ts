@@ -827,7 +827,8 @@ export function useDismiss(
           const target = getTarget(event) as Element | null;
           if (
             !contains(positionerElementValue, target) &&
-            tree()?.descendantContains(store.select('popupNodeId'), target, true)
+            (tree()?.descendantContains(store.select('popupNodeId'), target, true) ||
+              isWithinThroughPortals(positionerElementValue, target))
           ) {
             handler(event);
           }
@@ -889,4 +890,23 @@ export function useDismiss(
   } as ElementProps['floating'];
 
   return createLiveProps(() => (enabled() ? { reference, floating, trigger: reference } : {}));
+}
+
+/**
+ * Solid-only: whether `target` sits inside `root` in the component tree, following Solid
+ * `<Portal>` hosts. Nodes a `<Portal>` mounts elsewhere carry `_$host`, the DOM parent the portal
+ * was declared in; walking it stands in for React's event propagation through
+ * `ReactDOM.createPortal` to the floating element's capture handlers.
+ */
+function isWithinThroughPortals(root: Element, target: Element | null) {
+  let node = target as (Node & { _$host?: Node }) | null;
+  while (node) {
+    if (node === root) {
+      return true;
+    }
+    node = (node._$host ?? node.parentNode ?? (isShadowRoot(node) ? node.host : null)) as
+      | (Node & { _$host?: Node })
+      | null;
+  }
+  return false;
 }
