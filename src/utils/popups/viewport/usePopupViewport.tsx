@@ -13,7 +13,6 @@
 //   the viewport's parent (new `children`) doesn't recapture.
 // - Solid never calls refs with `null`, so the container refs are cleared when their element is
 //   disposed.
-// - `usePopupContentKey`'s layout effect and state become a memo over the same comparison.
 // - `ReactDOM.flushSync(fn)` becomes `fn(); flush()`.
 import { createEffect, createMemo, flush, onCleanup, onSettled, Show, untrack, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
