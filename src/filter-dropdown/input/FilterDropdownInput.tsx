@@ -12,7 +12,10 @@
 // - Solid never calls refs with `null`, so the input clears the host's focus owner ref when it
 //   unmounts.
 // - The WebKit layout effect is a two-phase `createEffect` over `activeItemId`.
-import { createEffect, omit, onCleanup, untrack } from 'solid-js';
+// - React focuses an `autoFocus` input when it mounts (upstream relies on that, e.g. for a replaced
+//   input); Solid only sets the `autofocus` attribute, so the input focuses itself once mounted, as
+//   `src/field/control/useFieldControl.ts` does.
+import { createEffect, omit, onCleanup, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { platform } from '../../base-utils/platform';
 import { ownerDocument } from '../../base-utils/owner';
@@ -130,6 +133,13 @@ export function FilterDropdownInput(componentProps: FilterDropdownInputHostProps
       context.focusOwnerRef.current = null;
     }
     inputElement = null;
+  });
+
+  // Solid: React's mount-time `autoFocus` (see the file header).
+  onSettled(() => {
+    if (inputElement !== null && untrack(() => (componentProps as { autofocus?: boolean }).autofocus)) {
+      inputElement.focus();
+    }
   });
 
   // Solid: the value is written by its own effect, only when it differs. A spread re-applies a
