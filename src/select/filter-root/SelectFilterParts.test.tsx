@@ -2,14 +2,105 @@
 //
 // Solid: rewritten against `test-utils`; the rejected async `render` becomes a synchronous throw,
 // or, inside the popup, an `<Errored>` boundary around the throwing part (see PORTING.md).
-// Dropped: the shared conformance suites (`describeConformance`) for Trigger, Input, Clear, Empty,
-// Popup, List, Group and Item, which this port doesn't have.
+// `describeConformance` takes each minimal element as a component that forwards its props to the
+// part (children included, for the Popup case), and `render` receives it as an accessor.
 import { describe, expect, it, vi } from 'vitest';
 import { Errored } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { render, screen } from 'test-utils';
+import { describeConformance } from '../../../test/describeConformance';
 import { Select } from '..';
 
 describe('Select filter parts conformance', () => {
+  function renderInPopup(
+    node: () => JSX.Element,
+    filterProps?: Partial<Select.FilterProvider.Props>,
+    withInput = true,
+  ) {
+    return render(() => (
+      <Select.FilterProvider {...filterProps}>
+        <Select.Root open>
+          <Select.Portal>
+            <Select.Positioner>
+              <Select.Popup>
+                {withInput && <Select.Input aria-label="Filter" />}
+                {node()}
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      </Select.FilterProvider>
+    ));
+  }
+
+  function renderInList(node: () => JSX.Element) {
+    return renderInPopup(() => <Select.List>{node()}</Select.List>);
+  }
+
+  describeConformance((props) => <Select.Trigger {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+    render: (node) =>
+      render(() => (
+        <Select.FilterProvider>
+          <Select.Root>{node()}</Select.Root>
+        </Select.FilterProvider>
+      )),
+  }));
+
+  describeConformance((props) => <Select.Input {...props} />, () => ({
+    refInstanceof: window.HTMLInputElement,
+    render: (node) => renderInPopup(node, undefined, false),
+  }));
+
+  describeConformance((props) => <Select.Clear {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+    render: (node) => renderInPopup(node, { defaultValue: 'query' }),
+  }));
+
+  describeConformance((props) => <Select.Empty {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => renderInPopup(node),
+  }));
+
+  describeConformance(
+    (props) => (
+      <Select.Popup {...props}>
+        <Select.Input aria-label="Filter" />
+      </Select.Popup>
+    ),
+    () => ({
+      refInstanceof: window.HTMLDivElement,
+      render: (node) =>
+        render(() => (
+          <Select.FilterProvider>
+            <Select.Root open>
+              <Select.Portal>
+                <Select.Positioner>{node()}</Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </Select.FilterProvider>
+        )),
+    }),
+  );
+
+  describeConformance((props) => <Select.List {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => renderInPopup(node),
+  }));
+
+  describeConformance((props) => <Select.Group {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    render: (node) => renderInList(node),
+  }));
+
+  describeConformance((props) => <Select.Item value="a" {...props} />, () => ({
+    refInstanceof: window.HTMLDivElement,
+    button: true,
+    render: (node) => renderInList(node),
+  }));
+
   it.each([
     ['Input', () => <Select.Input />],
     ['Clear', () => <Select.Clear />],

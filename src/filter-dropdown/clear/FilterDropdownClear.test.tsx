@@ -1,16 +1,32 @@
 // Port of packages/react/src/filter-dropdown/clear/FilterDropdownClear.test.tsx
 //
-// Solid: rewritten against `test-utils`. Dropped: the shared conformance suite. `render={<div />}`
-// becomes `render="div"`.
+// Solid: rewritten against `test-utils`. `render={<div />}` becomes `render="div"`.
+// `describeConformance` takes the minimal element as a component and `render` an accessor.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import type { JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
 import { render, screen } from 'test-utils';
 import * as FilterDropdown from '../../../test/filterDropdown';
+import { describeConformance } from '../../../test/describeConformance';
 import type { FilterDropdownRoot } from '../root/FilterDropdownRoot';
 
 describe('<FilterDropdown.Clear />', () => {
+  describeConformance((props) => <FilterDropdown.Clear {...props} />, () => ({
+    refInstanceof: window.HTMLButtonElement,
+    button: true,
+    render(node) {
+      return render(() => (
+        <ControlledFilterDropdownRoot initialValue="can">
+          <FilterDropdown.Popup id={undefined}>
+            <FilterDropdown.Input aria-label="Filter" />
+            {node()}
+          </FilterDropdown.Popup>
+        </ControlledFilterDropdownRoot>
+      ));
+    },
+  }));
+
   it('does not render when the filter value is empty', () => {
     render(() => (
       <ControlledFilterDropdownRoot>
