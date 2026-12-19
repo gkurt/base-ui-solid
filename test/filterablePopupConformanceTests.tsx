@@ -6,19 +6,13 @@
 //   getter on `rootProps.open`, and `act(...)` becomes `flush()`.
 // - The "render element" label cases are dropped: `render` here is a tag name or a function, never
 //   an element whose `aria-label` the popup or list could read (see `resolvePopupLabel.ts`).
-// - Upstream's `skipIf(isJSDOM)` exit-animation cases run with a stubbed `getAnimations` on the
-//   closing popup (jsdom has no Web Animations) instead of a 10s CSS animation.
-// - Upstream skips the screen reader touch press under jsdom, where `isVirtualPointerEvent`
-//   short-circuits. Here the case turns the platform's jsdom flag off, so the calling test file must
-//   mock `base-utils/platform` with a writable copy of `env` (as `MenuFilterRoot.test.tsx` and
-//   `SelectFilterRoot.test.tsx` do).
 import { expect, vi, describe, it, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { createElementRef, signal } from '../src/base-utils/signal';
-import { platform } from '../src/base-utils/platform';
+import { isJSDOM } from '../src/base-utils/testUtils';
 import { firePointer } from './pointer';
 
 function waitSingleFrame() {
@@ -72,20 +66,14 @@ export function filterablePopupConformanceTests(config: FilterablePopupConforman
   }
 
   // Holds the popup in its exit animation for the rest of the test.
-  // Solid: jsdom has no Web Animations, so the closing popup reports a pending animation that
-  // never finishes, standing in for upstream's 10s CSS exit animation.
   function slowExitAnimation() {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-    const animation = { finished: new Promise<void>(() => {}) };
-    const original = (HTMLElement.prototype as any).getAnimations;
-    (HTMLElement.prototype as any).getAnimations = function getAnimations(this: HTMLElement) {
-      return this.getAttribute('role') === 'dialog' && this.hasAttribute('data-ending-style')
-        ? [animation]
-        : [];
-    };
-    onTestFinished(() => {
-      (HTMLElement.prototype as any).getAnimations = original;
-    });
+    const style = document.createElement('style');
+    style.textContent =
+      '@keyframes filterable-popup-exit{to{opacity:0}}' +
+      '[role="dialog"][data-ending-style]{animation:filterable-popup-exit 10s linear}';
+    document.head.appendChild(style);
+    onTestFinished(() => style.remove());
   }
 
   // Renders the popup inside a form through a custom portal container.
@@ -150,12 +138,7 @@ export function filterablePopupConformanceTests(config: FilterablePopupConforman
       );
 
       // iOS VoiceOver presses with a touch whose contact is under a pixel and carries no pressure.
-      it('focuses the input when a screen reader touch press opens', async () => {
-        const env = platform.env as { jsdom: boolean };
-        env.jsdom = false;
-        onTestFinished(() => {
-          env.jsdom = true;
-        });
+      it.skipIf(isJSDOM)('focuses the input when a screen reader touch press opens', async () => {
         render(() => createComponent({}));
         const trigger = screen.getByTestId('trigger');
         trigger.focus();
@@ -428,7 +411,7 @@ export function filterablePopupConformanceTests(config: FilterablePopupConforman
         return { trigger, input };
       }
 
-      it.each(['ArrowDown', 'ArrowUp', 'Enter', 'End'])('ignores %s in the input', async (key) => {
+      it.skipIf(isJSDOM).each(['ArrowDown', 'ArrowUp', 'Enter', 'End'])('ignores %s in the input', async (key) => {
         slowExitAnimation();
         const onOpenChange = vi.fn();
         const onAlphaClick = vi.fn();
@@ -445,7 +428,7 @@ export function filterablePopupConformanceTests(config: FilterablePopupConforman
         expect(input.getAttribute('aria-activedescendant')).toBe(activeItemId);
       });
 
-      it.each([
+      it.skipIf(isJSDOM).each([
         { name: 'an empty query', query: '', matches: 3 },
         { name: 'a query', query: 'al', matches: 1 },
       ])('ignores text typed in the input with $name', async ({ query, matches }) => {
