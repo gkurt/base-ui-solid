@@ -1,36 +1,24 @@
 // Port of packages/react/src/utils/popups/useTriggerFocusGuards.test.tsx
-// Solid: upstream runs the whole suite in a real browser only (`describe.skipIf(isJSDOM)`, with
-// vitest browser `userEvent`). Here it runs under jsdom with `@testing-library/user-event`, which
-// moves focus synchronously; `act` becomes `flush`; `React.useState` becomes a signal; the
-// fixtures' JSX arrays become `<Show>` blocks in the same order.
-// Dropped (need real CSS animations/transitions, which jsdom lacks, so the popup unmounts at once):
-// - 'moves focus after the trigger when tabbing forward from the popup during its exit animation'.
-// The finalFocus cases ('preserves the tab destination ... with finalFocus as a ...') run with
-// animations disabled: the tab destination must still win over `finalFocus`, without the exit
-// transition in between.
-import { beforeEach, describe, expect, it } from 'vitest';
+// Solid: `act` becomes `flush`; `React.useState` becomes a signal; the fixtures' JSX arrays become
+// `<For>` blocks in the same order, inside `<Show>` for the direction.
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createSignal, For, Show } from 'solid-js';
-import userEvent from '@testing-library/user-event';
-import { flush, render, screen, waitFor } from 'test-utils';
+import { flush, isJSDOM, render, screen, waitFor } from 'test-utils';
 import { Dialog } from '../../dialog';
 import { Menu } from '../../menu';
 import { Popover } from '../../popover';
 
-describe('useTriggerFocusGuards', () => {
-  const userEventInstance = userEvent.setup();
-  const user = {
-    async click(element: Element) {
-      await userEventInstance.click(element);
-      flush();
-    },
-    async tab(options?: { shift?: boolean }) {
-      await userEventInstance.tab(options);
-      flush();
-    },
-  };
+describe.skipIf(isJSDOM)('useTriggerFocusGuards', () => {
+  // Native Tab runs a microtask checkpoint between the trigger's blur and the guard's focus,
+  // which `@testing-library`'s synthetic events skip.
+  let user: Awaited<typeof import('vitest/browser')>['userEvent'];
+  beforeAll(async () => {
+    ({ userEvent: user } = await import('vitest/browser'));
+  });
 
   beforeEach(() => {
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    // The guards outlive `open` by a microtask only while exit animations run.
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
   });
 
   describe.each([
@@ -76,6 +64,39 @@ describe('useTriggerFocusGuards', () => {
       return trigger;
     }
 
+    it('moves focus after the trigger when tabbing forward from the popup during its exit animation', async () => {
+      render(() => (
+        <div>
+          <style>{`
+            .popup[data-ending-style] { animation: fade-out 200ms forwards; }
+            @keyframes fade-out { to { opacity: 0; } }
+          `}</style>
+          <TestPopup class="popup" />
+          <button data-testid="after">After</button>
+        </div>
+      ));
+
+      await openPopup();
+      const inside = screen.getByTestId('inside');
+      inside.focus();
+      flush();
+      await user.keyboard('{Escape}');
+      flush();
+
+      expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+      expect(inside).toHaveFocus();
+
+      await user.tab();
+      flush();
+
+      const after = screen.getByTestId('after');
+      expect(after).toHaveFocus();
+      await waitFor(() => {
+        expect(screen.queryByTestId('popup')).toBe(null);
+      });
+      expect(after).toHaveFocus();
+    });
+
     describe.each(['forward', 'backward'] as const)('tabbing %s', (direction) => {
       /** Puts focus on the element the upcoming Tab should leave from. */
       function focusTabOrigin(trigger: HTMLElement) {
@@ -89,12 +110,16 @@ describe('useTriggerFocusGuards', () => {
         ['ref', -1],
         ['function', -1],
       ] as const)(
-        'preserves the tab destination with finalFocus as a %s and trigger tabIndex=%s',
+        'preserves the tab destination after the exit transition with finalFocus as a %s and trigger tabIndex=%s',
         async (finalFocusType, tabIndex) => {
           const finalFocusRef = { current: null as HTMLButtonElement | null };
 
           render(() => (
             <div>
+              <style>{`
+                .popup { transition: opacity 200ms; }
+                .popup[data-ending-style] { opacity: 0; }
+              `}</style>
               <button data-testid="before">Before</button>
               <TestPopup
                 tabIndex={tabIndex}

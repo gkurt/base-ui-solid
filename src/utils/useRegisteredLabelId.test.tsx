@@ -1,5 +1,7 @@
 // Port of packages/react/src/utils/useRegisteredLabelId.test.tsx (rewritten for Solid rendering).
-// Solid: `render` is never an element, so the render-element cases have no counterpart.
+// Dropped (React elements as `render`; a Solid `render` is a tag or a function whose output id
+// can't be read, see resolveRenderedId.ts): 'releases its id when the render element removes the
+// id', 'does not let an older label without an id clear a newer label'.
 import { expect, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';

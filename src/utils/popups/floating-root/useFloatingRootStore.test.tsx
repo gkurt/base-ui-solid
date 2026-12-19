@@ -1,6 +1,6 @@
 // Port of packages/react/src/utils/popups/floating-root/useFloatingRootStore.test.tsx (rewritten
-// for Solid). Solid: `setProps` becomes signals. Context values are read once at setup, so the
-// upstream case where a rendered Root moves to another tree and parent is not ported.
+// for Solid). Solid: `setProps` becomes signals. Skipped: 'follows the tree and parent it renders
+// in' (context values are read once at setup). Solid-only cases sit after upstream's first.
 import { describe, expect, it } from 'vitest';
 import { render, flush } from 'test-utils';
 import { signal } from '../../../base-utils/signal';
@@ -146,5 +146,9 @@ describe('useFloatingRootStore', () => {
 
       expect(store?.select('popupNodeId')).toBe('second');
     });
+
+    // Solid: context values are read once at setup, so a rendered Root can't move to another tree
+    // and parent in place (remounting would create a new store).
+    it.skip('follows the tree and parent it renders in', () => {});
   });
 });

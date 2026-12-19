@@ -3,9 +3,6 @@
 // Differences from upstream:
 // - Each upstream test component becomes a `SwipeBox` with the same options. Event inits keep
 //   upstream's values; `pointer`/`touch` helpers only fill the shared fields.
-// - Upstream `skipIf(isJSDOM)` cases run here: jsdom has no layout, so scroll containers stub
-//   `scrollHeight`/`clientHeight` (`scrollWidth`/`clientWidth`) and `scrollTop`/`scrollLeft`, and
-//   touches are plain touch-point objects (jsdom has no `Touch` constructor).
 // - 'reports the swipe direction without re-rendering on pointer move' counts `getDragStyles`
 //   evaluations instead of using `React.Profiler`.
 // - 'keeps the drag transform on a render that lags behind the swiping state': Solid has no
@@ -17,7 +14,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { JSX } from '@solidjs/web';
 import { merge, omit, untrack } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, screen } from 'test-utils';
 import { firePointer } from '../../test/pointer';
 import { signal } from '../base-utils/signal';
 import { useSwipeDismiss, type UseSwipeDismissOptions } from './useSwipeDismiss';
@@ -28,12 +25,24 @@ async function flushMicrotasks() {
 }
 
 function createTouch(target: EventTarget, point: { clientX: number; clientY: number }) {
-  return { identifier: 1, target, ...point } as unknown as Touch;
+  if (typeof Touch === 'function') {
+    return new Touch({
+      identifier: 1,
+      target,
+      ...point,
+    });
+  }
+
+  return point;
 }
 
+// Upstream's inline `Object.defineProperty` stubs (only where the property is configurable).
 function stubSize(element: HTMLElement, sizes: Record<string, number>) {
   Object.entries(sizes).forEach(([key, value]) => {
-    Object.defineProperty(element, key, { value, configurable: true, writable: true });
+    const descriptor = Object.getOwnPropertyDescriptor(element, key);
+    if (!descriptor || descriptor.configurable) {
+      Object.defineProperty(element, key, { value, configurable: true });
+    }
   });
 }
 
@@ -97,6 +106,11 @@ function pointerUp(element: Element, init: PointerEventInit = {}) {
   fireEvent.pointerUp(element, { ...pointer, clientX: 0, clientY: 0, ...init });
 }
 
+// Release-velocity event inits.
+const down = { ...pointer, button: 0, buttons: 1, clientX: 0, clientY: 0 };
+const move = { ...pointer, buttons: 1, clientX: 0, clientY: 0 };
+const up = { ...pointer, clientX: 0, clientY: 0 };
+
 describe('useSwipeDismiss', () => {
   it('does not start swiping within a scrollable element when ignoreScrollableAncestors is true', async () => {
     const onSwipeStart = vi.fn();
@@ -110,11 +124,22 @@ describe('useSwipeDismiss', () => {
     ));
 
     const root = screen.getByTestId('root');
-    const scroll = screen.getByTestId('scroll');
-    stubSize(scroll, { scrollHeight: 200, clientHeight: 100 });
+    const scroll = screen.getByTestId('scroll') as HTMLDivElement;
 
     const originalElementFromPoint = document.elementFromPoint;
     document.elementFromPoint = () => scroll;
+
+    if (scroll.scrollHeight <= scroll.clientHeight) {
+      const scrollHeightDescriptor = Object.getOwnPropertyDescriptor(scroll, 'scrollHeight');
+      if (!scrollHeightDescriptor || scrollHeightDescriptor.configurable) {
+        Object.defineProperty(scroll, 'scrollHeight', { value: 200, configurable: true });
+      }
+
+      const clientHeightDescriptor = Object.getOwnPropertyDescriptor(scroll, 'clientHeight');
+      if (!clientHeightDescriptor || clientHeightDescriptor.configurable) {
+        Object.defineProperty(scroll, 'clientHeight', { value: 100, configurable: true });
+      }
+    }
 
     try {
       pointerDown(scroll, { clientY: 100 });
@@ -129,7 +154,7 @@ describe('useSwipeDismiss', () => {
     }
   });
 
-  it('starts a touch swipe when the page scroller is `body`', async () => {
+  it.skipIf(isJSDOM)('starts a touch swipe when the page scroller is `body`', async () => {
     const onSwipeStart = vi.fn();
     const { body } = document;
     const html = document.documentElement;
@@ -139,7 +164,6 @@ describe('useSwipeDismiss', () => {
     // propagate to the viewport.
     html.style.cssText = 'height: 100%; overflow-y: auto';
     body.style.cssText = 'height: 100%; overflow-y: auto';
-    stubSize(body, { scrollHeight: 5000, clientHeight: 800, scrollTop: 0 });
 
     try {
       render(() => (
@@ -170,13 +194,10 @@ describe('useSwipeDismiss', () => {
     } finally {
       body.style.cssText = previousBodyStyle;
       html.style.cssText = previousHtmlStyle;
-      ['scrollHeight', 'clientHeight', 'scrollTop'].forEach((key) => {
-        delete (body as any)[key];
-      });
     }
   });
 
-  it('keeps gating on a scrollable descendant of the other axis when `body` scrolls the page', async () => {
+  it.skipIf(isJSDOM)('keeps gating on a scrollable descendant of the other axis when `body` scrolls the page', async () => {
     const onSwipeStart = vi.fn();
     const { body } = document;
     const html = document.documentElement;
@@ -184,7 +205,6 @@ describe('useSwipeDismiss', () => {
     const previousHtmlStyle = html.style.cssText;
     html.style.cssText = 'height: 100%; overflow-y: auto';
     body.style.cssText = 'height: 100%; overflow-y: auto';
-    stubSize(body, { scrollHeight: 5000, clientHeight: 800 });
 
     try {
       render(() => (
@@ -212,7 +232,6 @@ describe('useSwipeDismiss', () => {
       ));
 
       const scroll = screen.getByTestId('scroll');
-      stubSize(scroll, { scrollWidth: 5000, clientWidth: 1000 });
       // Away from the start edge, so the horizontal scroller must refuse the rightward swipe.
       scroll.scrollLeft = 20;
 
@@ -231,13 +250,10 @@ describe('useSwipeDismiss', () => {
     } finally {
       body.style.cssText = previousBodyStyle;
       html.style.cssText = previousHtmlStyle;
-      ['scrollHeight', 'clientHeight'].forEach((key) => {
-        delete (body as any)[key];
-      });
     }
   });
 
-  describe('touch arbitration over scroll containers', () => {
+  describe.skipIf(isJSDOM)('touch arbitration over scroll containers', () => {
     function renderTouchSwipeBox(
       scrollAxis: 'x' | 'y',
       onSwipeStart: (event: PointerEvent | TouchEvent) => void,
@@ -267,14 +283,7 @@ describe('useSwipeDismiss', () => {
           </div>
         </SwipeBox>
       ));
-      const scroll = screen.getByTestId('scroll');
-      stubSize(scroll, {
-        scrollWidth: isHorizontal ? 1000 : 200,
-        clientWidth: 200,
-        scrollHeight: isHorizontal ? 200 : 1000,
-        clientHeight: 200,
-      });
-      return scroll;
+      return screen.getByTestId('scroll');
     }
 
     function touchScroll(scroll: HTMLElement, points: Array<{ clientX: number; clientY: number }>) {
@@ -321,7 +330,6 @@ describe('useSwipeDismiss', () => {
     it('starts the swipe from the start edge of a same-axis scroller on a move toward it', async () => {
       const onSwipeStart = vi.fn();
       const scroll = renderTouchSwipeBox('y', onSwipeStart);
-      stubSize(scroll, { scrollTop: 0 });
 
       expect(scroll.scrollTop).toBe(0);
 
@@ -341,7 +349,7 @@ describe('useSwipeDismiss', () => {
     it('does not start the swipe over a same-axis scroller away from its start edge', async () => {
       const onSwipeStart = vi.fn();
       const scroll = renderTouchSwipeBox('y', onSwipeStart);
-      stubSize(scroll, { scrollTop: 50 });
+      scroll.scrollTop = 50;
 
       expect(scroll.scrollTop).toBe(50);
 
@@ -786,298 +794,275 @@ describe('useSwipeDismiss', () => {
     expect(onDismiss).toHaveBeenCalledWith(expect.anything(), { direction: 'down' });
   });
 
-  describe('release velocity', () => {
-    const down = { ...pointer, button: 0, buttons: 1, clientX: 0, clientY: 0 };
-    const move = { ...pointer, buttons: 1, clientX: 0, clientY: 0 };
-    const up = { ...pointer, clientX: 0, clientY: 0 };
 
-    it('provides swipe velocity on release', async () => {
-      const onRelease = vi.fn();
-      render(() => <SwipeBox directions={['right']} onRelease={onRelease} />);
-      const element = screen.getByTestId('el');
+  it('provides swipe velocity on release', async () => {
+    const onRelease = vi.fn();
+    render(() => <SwipeBox directions={['right']} onRelease={onRelease} />);
+    const element = screen.getByTestId('el');
 
-      firePointer.down(element, { ...down, timeStamp: 1000 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, timeStamp: 1100 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientX: 50, timeStamp: 1200 });
-      await flushMicrotasks();
-      firePointer.up(element, { ...up, clientX: 50, timeStamp: 1300 });
-      await flushMicrotasks();
+    firePointer.down(element, { ...down, timeStamp: 1000 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, timeStamp: 1100 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientX: 50, timeStamp: 1200 });
+    await flushMicrotasks();
+    firePointer.up(element, { ...up, clientX: 50, timeStamp: 1300 });
+    await flushMicrotasks();
 
-      const details = onRelease.mock.calls[0]?.[0];
-      expect(details?.velocityX).toBeCloseTo(0.25, 2);
-      expect(details?.velocityY).toBeCloseTo(0, 2);
-    });
+    const details = onRelease.mock.calls[0]?.[0];
+    expect(details?.velocityX).toBeCloseTo(0.25, 2);
+    expect(details?.velocityY).toBeCloseTo(0, 2);
+  });
 
-    it('provides release velocity from the latest swipe movement', async () => {
-      const onRelease = vi.fn();
-      render(() => <SwipeBox directions={['right']} onRelease={onRelease} />);
-      const element = screen.getByTestId('el');
+  it('provides release velocity from the latest swipe movement', async () => {
+    const onRelease = vi.fn();
+    render(() => <SwipeBox directions={['right']} onRelease={onRelease} />);
+    const element = screen.getByTestId('el');
 
-      firePointer.down(element, { ...down, timeStamp: 1000 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, timeStamp: 1100 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientX: 50, timeStamp: 1200 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientX: 70, timeStamp: 1216 });
-      await flushMicrotasks();
-      firePointer.up(element, { ...up, clientX: 70, timeStamp: 1224 });
-      await flushMicrotasks();
+    firePointer.down(element, { ...down, timeStamp: 1000 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, timeStamp: 1100 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientX: 50, timeStamp: 1200 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientX: 70, timeStamp: 1216 });
+    await flushMicrotasks();
+    firePointer.up(element, { ...up, clientX: 70, timeStamp: 1224 });
+    await flushMicrotasks();
 
-      const details = onRelease.mock.calls[0]?.[0];
-      expect(details?.releaseVelocityX).toBeCloseTo(1.25, 2);
-      expect(details?.releaseVelocityY).toBeCloseTo(0, 2);
-    });
+    const details = onRelease.mock.calls[0]?.[0];
+    expect(details?.releaseVelocityX).toBeCloseTo(1.25, 2);
+    expect(details?.releaseVelocityY).toBeCloseTo(0, 2);
+  });
 
-    it.each([
-      { trailingTime: 1040, releaseTime: 1048, expectedVelocity: 2.5 },
-      { trailingTime: 1040, releaseTime: 1113, expectedVelocity: 0 },
-      { trailingTime: 1113, releaseTime: 1121, expectedVelocity: 0 },
-    ])(
-      'handles a stationary move at $trailingTime and release at $releaseTime',
-      async ({ trailingTime, releaseTime, expectedVelocity }) => {
-        const onRelease = vi.fn();
-        render(() => <SwipeBox onRelease={onRelease} />);
-        const element = screen.getByTestId('el');
-
-        firePointer.down(element, { ...down, timeStamp: 1000 });
-        await flushMicrotasks();
-        for (const [timeStamp, clientY] of [
-          [1008, 20],
-          [1016, 40],
-          [1024, 60],
-          [1032, 80],
-        ]) {
-          firePointer.move(element, { ...move, clientY, timeStamp });
-          // eslint-disable-next-line no-await-in-loop
-          await flushMicrotasks();
-        }
-
-        // Chrome on Android emits an effectively stationary sample right before `pointerup`.
-        firePointer.move(element, { ...move, clientY: 80.5, timeStamp: trailingTime });
-        await flushMicrotasks();
-        firePointer.up(element, { ...up, clientY: 80.5, timeStamp: releaseTime });
-        await flushMicrotasks();
-
-        // Keep the last moving sample (20px / 8ms), unless it is older than 80ms.
-        const details = onRelease.mock.calls[0]?.[0];
-        expect(details?.releaseVelocityY).toBeCloseTo(expectedVelocity, 4);
-        expect(details?.releaseVelocityX).toBeCloseTo(0, 2);
-      },
-    );
-
-    it.each([
-      {
-        name: '60 Hz input',
-        moves: [
-          [1016, 14.4],
-          [1032, 28.8],
-          [1048, 43.2],
-          [1064, 57.6],
-        ],
-        release: [1080, 57.6],
-        expected: 0.9,
-      },
-      {
-        name: '120 Hz input',
-        moves: [
-          [1008, 7.2],
-          [1016, 14.4],
-          [1024, 21.6],
-          [1032, 28.8],
-        ],
-        release: [1040, 28.8],
-        expected: 0.9,
-      },
-      {
-        name: 'a slower final step',
-        moves: [
-          [1008, 10],
-          [1016, 20],
-          [1024, 30],
-          [1032, 31],
-        ],
-        release: [1040, 31],
-        expected: 0.125,
-      },
-      {
-        name: 'a flick after a pause',
-        moves: [
-          [1008, 10],
-          [1016, 20],
-          [1216, 30],
-          [1224, 40],
-        ],
-        release: [1232, 40],
-        expected: 1.25,
-      },
-      {
-        // 8px over 2ms is floored to 4ms.
-        name: 'near-simultaneous samples',
-        moves: [
-          [1008, 10],
-          [1010, 18],
-        ],
-        release: [1018, 18],
-        expected: 2,
-      },
-    ])(
-      'measures release velocity from the latest movement ($name)',
-      async ({ moves, release, expected }) => {
-        const onRelease = vi.fn();
-        render(() => <SwipeBox onRelease={onRelease} />);
-        const element = screen.getByTestId('el');
-
-        firePointer.down(element, { ...down, timeStamp: 1000 });
-        await flushMicrotasks();
-
-        let lastY = 0;
-        for (const [timeStamp, clientY] of moves) {
-          firePointer.move(element, { ...move, clientY, movementY: clientY - lastY, timeStamp });
-          lastY = clientY;
-          // eslint-disable-next-line no-await-in-loop
-          await flushMicrotasks();
-        }
-
-        firePointer.up(element, { ...up, clientY: release[1], timeStamp: release[0] });
-        await flushMicrotasks();
-
-        const details = onRelease.mock.calls[0]?.[0];
-        expect(details?.releaseVelocityY).toBeCloseTo(expected, 4);
-      },
-    );
-
-    it('keeps release velocity when moves arrive sparsely', async () => {
+  it.each([
+    { trailingTime: 1040, releaseTime: 1048, expectedVelocity: 2.5 },
+    { trailingTime: 1040, releaseTime: 1113, expectedVelocity: 0 },
+    { trailingTime: 1113, releaseTime: 1121, expectedVelocity: 0 },
+  ])(
+    'handles a stationary move at $trailingTime and release at $releaseTime',
+    async ({ trailingTime, releaseTime, expectedVelocity }) => {
       const onRelease = vi.fn();
       render(() => <SwipeBox onRelease={onRelease} />);
       const element = screen.getByTestId('el');
 
       firePointer.down(element, { ...down, timeStamp: 1000 });
       await flushMicrotasks();
-      firePointer.move(element, { ...move, clientY: 20, timeStamp: 1060 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientY: 200, timeStamp: 1120 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientY: 200.5, timeStamp: 1128 });
-      await flushMicrotasks();
-      firePointer.up(element, { ...up, clientY: 200.5, timeStamp: 1136 });
-      await flushMicrotasks();
-
-      // Keep the last moving sample: 180px over 60ms.
-      const details = onRelease.mock.calls[0]?.[0];
-      expect(details?.releaseVelocityY).toBeCloseTo(3, 4);
-    });
-
-    it('measures release velocity from the first move rather than the press', async () => {
-      const onRelease = vi.fn();
-      render(() => <SwipeBox onRelease={onRelease} />);
-      const element = screen.getByTestId('el');
-
-      firePointer.down(element, { ...down, timeStamp: 1000 });
-      await flushMicrotasks();
-      // The first move arrives 200ms after the press and re-anchors the drag origin.
-      firePointer.move(element, { ...move, clientY: 5, timeStamp: 1200 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientY: 15, timeStamp: 1208 });
-      await flushMicrotasks();
-      firePointer.up(element, { ...up, clientY: 15, timeStamp: 1216 });
-      await flushMicrotasks();
-
-      // 10px over 8ms. Measuring from the press would report 0.05.
-      const details = onRelease.mock.calls[0]?.[0];
-      expect(details?.releaseVelocityY).toBeCloseTo(1.25, 4);
-    });
-
-    it('decays release velocity while the pointer stays pinned', async () => {
-      const onRelease = vi.fn();
-      render(() => <SwipeBox onRelease={onRelease} />);
-      const element = screen.getByTestId('el');
-
-      firePointer.down(element, { ...down, timeStamp: 1000 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, timeStamp: 1000 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientY: 20, timeStamp: 1016 });
-      await flushMicrotasks();
-
-      // An off-screen mouse keeps emitting moves at the pinned coordinates.
-      for (const timeStamp of [1032, 1048, 1064]) {
-        firePointer.move(element, { ...move, clientY: 20, timeStamp });
+      for (const [timeStamp, clientY] of [
+        [1008, 20],
+        [1016, 40],
+        [1024, 60],
+        [1032, 80],
+      ]) {
+        firePointer.move(element, { ...move, clientY, timeStamp });
         // eslint-disable-next-line no-await-in-loop
         await flushMicrotasks();
       }
 
-      firePointer.up(element, { ...up, clientY: 20, timeStamp: 1072 });
+      // Chrome on Android emits an effectively stationary sample right before `pointerup`.
+      firePointer.move(element, { ...move, clientY: 80.5, timeStamp: trailingTime });
+      await flushMicrotasks();
+      firePointer.up(element, { ...up, clientY: 80.5, timeStamp: releaseTime });
       await flushMicrotasks();
 
-      // Repeated stationary samples clear the velocity from the last movement.
+      // Keep the last moving sample (20px / 8ms), unless it is older than 80ms.
       const details = onRelease.mock.calls[0]?.[0];
-      expect(details?.releaseVelocityY).toBe(0);
-    });
+      expect(details?.releaseVelocityY).toBeCloseTo(expectedVelocity, 4);
+      expect(details?.releaseVelocityX).toBeCloseTo(0, 2);
+    },
+  );
 
-    it('does not report a previous gesture velocity for a release without movement', async () => {
+  it.each([
+    {
+      name: '60 Hz input',
+      moves: [
+        [1016, 14.4],
+        [1032, 28.8],
+        [1048, 43.2],
+        [1064, 57.6],
+      ],
+      release: [1080, 57.6],
+      expected: 0.9,
+    },
+    {
+      name: '120 Hz input',
+      moves: [
+        [1008, 7.2],
+        [1016, 14.4],
+        [1024, 21.6],
+        [1032, 28.8],
+      ],
+      release: [1040, 28.8],
+      expected: 0.9,
+    },
+    {
+      name: 'a slower final step',
+      moves: [
+        [1008, 10],
+        [1016, 20],
+        [1024, 30],
+        [1032, 31],
+      ],
+      release: [1040, 31],
+      expected: 0.125,
+    },
+    {
+      name: 'a flick after a pause',
+      moves: [
+        [1008, 10],
+        [1016, 20],
+        [1216, 30],
+        [1224, 40],
+      ],
+      release: [1232, 40],
+      expected: 1.25,
+    },
+    {
+      // 8px over 2ms is floored to 4ms.
+      name: 'near-simultaneous samples',
+      moves: [
+        [1008, 10],
+        [1010, 18],
+      ],
+      release: [1018, 18],
+      expected: 2,
+    },
+  ])(
+    'measures release velocity from the latest movement ($name)',
+    async ({ moves, release, expected }) => {
       const onRelease = vi.fn();
       render(() => <SwipeBox onRelease={onRelease} />);
       const element = screen.getByTestId('el');
 
       firePointer.down(element, { ...down, timeStamp: 1000 });
       await flushMicrotasks();
-      firePointer.move(element, { ...move, clientY: 40, timeStamp: 1008 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientY: 120, timeStamp: 1016 });
-      await flushMicrotasks();
-      firePointer.up(element, { ...up, clientY: 120, timeStamp: 1024 });
-      await flushMicrotasks();
 
-      expect(onRelease.mock.calls[0]?.[0]?.releaseVelocityY).toBeGreaterThan(1);
+      let lastY = 0;
+      for (const [timeStamp, clientY] of moves) {
+        firePointer.move(element, { ...move, clientY, movementY: clientY - lastY, timeStamp });
+        lastY = clientY;
+        // eslint-disable-next-line no-await-in-loop
+        await flushMicrotasks();
+      }
 
-      firePointer.down(element, { ...down, pointerId: 2, timeStamp: 5000 });
-      await flushMicrotasks();
-      firePointer.up(element, { ...up, pointerId: 2, timeStamp: 5016 });
-      await flushMicrotasks();
-
-      const secondRelease = onRelease.mock.calls[1]?.[0];
-      expect(secondRelease?.releaseVelocityY).toBe(0);
-    });
-
-    it('clamps short swipe durations when computing velocity', async () => {
-      const onRelease = vi.fn();
-      render(() => <SwipeBox directions={['right']} onRelease={onRelease} />);
-      const element = screen.getByTestId('el');
-
-      firePointer.down(element, { ...down, timeStamp: 1000 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, timeStamp: 1005 });
-      await flushMicrotasks();
-      firePointer.move(element, { ...move, clientX: 30, timeStamp: 1010 });
-      await flushMicrotasks();
-      firePointer.up(element, { ...up, clientX: 30, timeStamp: 1015 });
+      firePointer.up(element, { ...up, clientY: release[1], timeStamp: release[0] });
       await flushMicrotasks();
 
       const details = onRelease.mock.calls[0]?.[0];
-      expect(details?.velocityX).toBeCloseTo(0.6, 2);
-      expect(details?.velocityY).toBeCloseTo(0, 2);
-    });
-  });
+      expect(details?.releaseVelocityY).toBeCloseTo(expected, 4);
+    },
+  );
 
-  // Solid-only: `enabled` is read lazily and the props follow it.
-  it('attaches handlers only while enabled', async () => {
-    const onSwipeStart = vi.fn();
-    const [enabled, setEnabled] = signal(false);
-    render(() => <SwipeBox enabled={enabled()} onSwipeStart={onSwipeStart} />);
+  it('keeps release velocity when moves arrive sparsely', async () => {
+    const onRelease = vi.fn();
+    render(() => <SwipeBox onRelease={onRelease} />);
     const element = screen.getByTestId('el');
 
-    pointerDown(element);
-    pointerUp(element);
-    expect(onSwipeStart).not.toHaveBeenCalled();
+    firePointer.down(element, { ...down, timeStamp: 1000 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientY: 20, timeStamp: 1060 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientY: 200, timeStamp: 1120 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientY: 200.5, timeStamp: 1128 });
+    await flushMicrotasks();
+    firePointer.up(element, { ...up, clientY: 200.5, timeStamp: 1136 });
+    await flushMicrotasks();
 
-    setEnabled(true);
-    flush();
+    // Keep the last moving sample: 180px over 60ms.
+    const details = onRelease.mock.calls[0]?.[0];
+    expect(details?.releaseVelocityY).toBeCloseTo(3, 4);
+  });
 
-    pointerDown(element);
-    expect(onSwipeStart).toHaveBeenCalledTimes(1);
+  it('measures release velocity from the first move rather than the press', async () => {
+    const onRelease = vi.fn();
+    render(() => <SwipeBox onRelease={onRelease} />);
+    const element = screen.getByTestId('el');
+
+    firePointer.down(element, { ...down, timeStamp: 1000 });
+    await flushMicrotasks();
+    // The first move arrives 200ms after the press and re-anchors the drag origin.
+    firePointer.move(element, { ...move, clientY: 5, timeStamp: 1200 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientY: 15, timeStamp: 1208 });
+    await flushMicrotasks();
+    firePointer.up(element, { ...up, clientY: 15, timeStamp: 1216 });
+    await flushMicrotasks();
+
+    // 10px over 8ms. Measuring from the press would report 0.05.
+    const details = onRelease.mock.calls[0]?.[0];
+    expect(details?.releaseVelocityY).toBeCloseTo(1.25, 4);
+  });
+
+  it('decays release velocity while the pointer stays pinned', async () => {
+    const onRelease = vi.fn();
+    render(() => <SwipeBox onRelease={onRelease} />);
+    const element = screen.getByTestId('el');
+
+    firePointer.down(element, { ...down, timeStamp: 1000 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, timeStamp: 1000 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientY: 20, timeStamp: 1016 });
+    await flushMicrotasks();
+
+    // An off-screen mouse keeps emitting moves at the pinned coordinates.
+    for (const timeStamp of [1032, 1048, 1064]) {
+      firePointer.move(element, { ...move, clientY: 20, timeStamp });
+      // eslint-disable-next-line no-await-in-loop
+      await flushMicrotasks();
+    }
+
+    firePointer.up(element, { ...up, clientY: 20, timeStamp: 1072 });
+    await flushMicrotasks();
+
+    // Repeated stationary samples clear the velocity from the last movement.
+    const details = onRelease.mock.calls[0]?.[0];
+    expect(details?.releaseVelocityY).toBe(0);
+  });
+
+  it('does not report a previous gesture velocity for a release without movement', async () => {
+    const onRelease = vi.fn();
+    render(() => <SwipeBox onRelease={onRelease} />);
+    const element = screen.getByTestId('el');
+
+    firePointer.down(element, { ...down, timeStamp: 1000 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientY: 40, timeStamp: 1008 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientY: 120, timeStamp: 1016 });
+    await flushMicrotasks();
+    firePointer.up(element, { ...up, clientY: 120, timeStamp: 1024 });
+    await flushMicrotasks();
+
+    expect(onRelease.mock.calls[0]?.[0]?.releaseVelocityY).toBeGreaterThan(1);
+
+    firePointer.down(element, { ...down, pointerId: 2, timeStamp: 5000 });
+    await flushMicrotasks();
+    firePointer.up(element, { ...up, pointerId: 2, timeStamp: 5016 });
+    await flushMicrotasks();
+
+    const secondRelease = onRelease.mock.calls[1]?.[0];
+    expect(secondRelease?.releaseVelocityY).toBe(0);
+  });
+
+  it('clamps short swipe durations when computing velocity', async () => {
+    const onRelease = vi.fn();
+    render(() => <SwipeBox directions={['right']} onRelease={onRelease} />);
+    const element = screen.getByTestId('el');
+
+    firePointer.down(element, { ...down, timeStamp: 1000 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, timeStamp: 1005 });
+    await flushMicrotasks();
+    firePointer.move(element, { ...move, clientX: 30, timeStamp: 1010 });
+    await flushMicrotasks();
+    firePointer.up(element, { ...up, clientX: 30, timeStamp: 1015 });
+    await flushMicrotasks();
+
+    const details = onRelease.mock.calls[0]?.[0];
+    expect(details?.velocityX).toBeCloseTo(0.6, 2);
+    expect(details?.velocityY).toBeCloseTo(0, 2);
   });
 
   it('ignores pointer interactions that were default prevented', async () => {
@@ -1098,5 +1083,23 @@ describe('useSwipeDismiss', () => {
 
     expect(onSwipeStart).not.toHaveBeenCalled();
     expect(root.style.getPropertyValue('--y')).toBe('0px');
+  });
+
+  // Solid-only: `enabled` is read lazily and the props follow it.
+  it('attaches handlers only while enabled', async () => {
+    const onSwipeStart = vi.fn();
+    const [enabled, setEnabled] = signal(false);
+    render(() => <SwipeBox enabled={enabled()} onSwipeStart={onSwipeStart} />);
+    const element = screen.getByTestId('el');
+
+    pointerDown(element);
+    pointerUp(element);
+    expect(onSwipeStart).not.toHaveBeenCalled();
+
+    setEnabled(true);
+    flush();
+
+    pointerDown(element);
+    expect(onSwipeStart).toHaveBeenCalledTimes(1);
   });
 });

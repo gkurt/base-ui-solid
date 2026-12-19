@@ -1,4 +1,4 @@
-// Port of packages/react/src/utils/popups/NullStore.test.ts (verbatim but for the frozen-state check)
+// Port of packages/react/src/utils/popups/NullStore.test.ts (verbatim)
 import { describe, expect, it, vi } from 'vitest';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
@@ -20,9 +20,7 @@ describe('NullStore', () => {
     );
     const unsubscribe = store.subscribe(listener);
 
-    // Solid: `store.state` is a read-only proxy over the stored object (see base-utils Store), so
-    // the frozen object is the one passed in.
-    expect(Object.isFrozen(state)).toBe(true);
+    expect(Object.isFrozen(store.state)).toBe(true);
     expect(Object.isFrozen(store.context)).toBe(true);
 
     (store.setOpen as (...args: unknown[]) => void)(

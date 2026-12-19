@@ -1,6 +1,6 @@
 // Port of packages/react/src/utils/listbox-separator/ListboxSeparator.test.tsx (rewritten for
-// Solid rendering). The ref case stays alongside `describeConformance`; the wrapper rows render
-// the separator from a function, as JSX elements can't be passed around before rendering.
+// Solid rendering). The wrapper rows render the separator from a function, as JSX elements
+// can't be passed around before rendering.
 import { expect, describe, it } from 'vitest';
 import type { JSX } from '@solidjs/web';
 import { render, screen } from 'test-utils';
@@ -23,12 +23,6 @@ describe('<ListboxSeparator />', () => {
     expect(separator).toHaveAttribute('role', 'presentation');
     expect(separator).toHaveAttribute('data-orientation', 'horizontal');
     expect(separator).not.toHaveAttribute('aria-orientation');
-  });
-
-  it('forwards the ref', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => <ListboxSeparator data-testid="separator" ref={(el: HTMLDivElement) => (element = el)} />);
-    expect(element).toBe(screen.getByTestId('separator'));
   });
 
   describe('prop: orientation', () => {

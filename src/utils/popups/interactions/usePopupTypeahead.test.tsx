@@ -3,7 +3,8 @@
 // Solid: rewritten against `test-utils`. Upstream renders through the Floating UI test helper
 // `test/floating-ui-tests/useFloating` and `useTestInteractions`, which aren't ported; the
 // components spread the hook's prop bags directly. `userEvent.keyboard` becomes
-// `fireEvent.keyDown` on the focused element. The `useClick` and StrictMode variants are dropped.
+// `fireEvent.keyDown` on the focused element. The always-disabled `useClick` is left out.
+// Dropped: the StrictMode (`strict: true`) variant of 'starts from the current activeIndex ...'.
 import { createSignal, For, Show } from 'solid-js';
 import { vi, expect, beforeEach, afterEach, describe, it } from 'vitest';
 import { fireEvent, flush, render, screen } from 'test-utils';

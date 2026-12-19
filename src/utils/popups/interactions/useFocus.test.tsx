@@ -4,7 +4,7 @@
 // Solid-only checks of the basic behavior.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Show } from 'solid-js';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, screen } from 'test-utils';
 import { signal } from '../../../base-utils/signal';
 import { createChangeEventDetails } from '../../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../../internals/reasons';
@@ -34,7 +34,7 @@ function App(props: UseFocusProps & { onStore?: (store: FloatingRootStore) => vo
   );
 }
 
-describe('useFocus', () => {
+describe.skipIf(!isJSDOM)('useFocus', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
