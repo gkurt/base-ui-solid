@@ -5,13 +5,11 @@
 //   `createComponent` returns the tree; it is called inside the render callback.
 // - `autoComplete` keeps upstream's prop name (the roots accept it as upstream does).
 // - `inputRef` is a `{ current }` object instead of `React.createRef()`.
-// - 'stays focusable through inputRef' is `skipIf(isJSDOM)` upstream because jsdom lets
-//   `type="hidden"` inputs take focus. It runs here: the test focuses the input through the ref,
-//   and the control must forward that focus whether or not jsdom focused the input first.
 import { expect, describe, it } from 'vitest';
 import type { JSX } from '@solidjs/web';
 import { flush, render, screen, waitFor } from 'test-utils';
 import { Field } from '../src/field';
+import { isJSDOM } from '../src/base-utils/testUtils';
 
 /**
  * The visually hidden input of a control without a native input is `type="hidden"` unless it
@@ -43,7 +41,8 @@ export function hiddenInputTypeTests(config: HiddenInputTypeTestsConfig) {
       expect(screen.getByRole('textbox', { hidden: true })).not.toHaveAttribute('type');
     });
 
-    it('stays focusable through inputRef', async () => {
+    // jsdom lets `type="hidden"` inputs take focus.
+    it.skipIf(isJSDOM)('stays focusable through inputRef', async () => {
       const inputRef: { current: HTMLInputElement | null } = { current: null };
       render(() => createComponent({ inputRef }));
 
