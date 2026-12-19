@@ -48,7 +48,7 @@ export function AvatarImage(componentProps: AvatarImage.Props) {
   );
   const keepMounted = () => componentProps.keepMounted ?? false;
 
-  const { setImageLoadingStatus: setRootImageLoadingStatus } = useAvatarRootContext();
+  const { registerImageLoadingStatus } = useAvatarRootContext();
   const [imageLoadingStatus, setImageLoadingStatus] = useImageLoadingStatus(
     () => componentProps.src || undefined,
     {
@@ -145,16 +145,17 @@ export function AvatarImage(componentProps: AvatarImage.Props) {
   const handleLoadingStatusChange = (status: ImageLoadingStatus) => {
     // Solid: runs in an effect callback, so the prop is read untracked.
     untrack(() => componentProps.onLoadingStatusChange)?.(status);
-    setRootImageLoadingStatus(status);
   };
+
+  // Solid: the Root derives its status from this one (see AvatarRoot); unregistering on cleanup
+  // stands in for upstream's reset to 'idle' on unmount.
+  onCleanup(registerImageLoadingStatus(imageLoadingStatus));
 
   createEffect(imageLoadingStatus, (status) => {
     if (status !== 'idle') {
       handleLoadingStatusChange(status);
     }
   });
-
-  onCleanup(() => setRootImageLoadingStatus('idle'));
 
   useOpenChangeComplete({
     get enabled() {

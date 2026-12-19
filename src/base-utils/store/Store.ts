@@ -194,7 +194,8 @@ export class Store<State> {
   private versionOf(key: PropertyKey) {
     let version = this.keyVersions.get(key);
     if (!version) {
-      version = createSignal(0, { ownedWrite: true }) as unknown as [
+      // Solid: named after the key so dev diagnostics name the store field.
+      version = createSignal(0, { ownedWrite: true, name: `store.${String(key)}` }) as unknown as [
         () => number,
         (fn: (v: number) => number) => void,
       ];

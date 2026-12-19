@@ -1065,32 +1065,33 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
 
   // Synchronize the focus manager state (modal, closeOnFocusOut, open, etc.) to the
   // FloatingPortal context, which uses it to decide whether to render its own guards.
-  createEffect(
-    () => ({
-      disabled: disabled(),
-      modal: modal(),
-      open: open(),
-      closeOnFocusOut: closeOnFocusOut(),
-      domReference: domReference(),
-    }),
-    (deps) => {
-      if (deps.disabled || !portalContext) {
-        return undefined;
-      }
+  // Solid: published once per enable with getters, so `modal`/`open`/... changes reach the portal
+  // in the same flush instead of being relayed through a re-published snapshot (EFFECT_RELAY_TEAR).
+  createEffect(disabled, (isDisabled) => {
+    if (isDisabled || !portalContext) {
+      return undefined;
+    }
 
-      portalContext.setFocusManagerState({
-        modal: deps.modal,
-        closeOnFocusOut: deps.closeOnFocusOut,
-        open: deps.open,
-        onOpenChange: store.setOpen,
-        domReference: deps.domReference,
-      });
+    portalContext.setFocusManagerState({
+      get modal() {
+        return modal();
+      },
+      get closeOnFocusOut() {
+        return closeOnFocusOut();
+      },
+      get open() {
+        return open();
+      },
+      onOpenChange: store.setOpen,
+      get domReference() {
+        return domReference();
+      },
+    });
 
-      return () => {
-        portalContext.setFocusManagerState(null);
-      };
-    },
-  );
+    return () => {
+      portalContext.setFocusManagerState(null);
+    };
+  });
 
   // Keep the floating element tabIndex in sync and clear stale focus records.
   createEffect(

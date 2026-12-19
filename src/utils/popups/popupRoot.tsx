@@ -7,7 +7,7 @@
 // - The props only seed the store (read once, untracked); controlled props are synced through
 //   accessors (`useControlledProp`), and layout effects become two-phase effects.
 // - `React.useImperativeHandle` becomes an effect that assigns `actionsRef.current`.
-import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { ReactStore } from '../../base-utils/store';
 import type { InteractionType } from '../../base-utils/useEnhancedClickHandler';
@@ -437,7 +437,31 @@ export function useImplicitActiveTrigger<State extends PopupStoreState<unknown>>
   // Distinguishes a trigger that unmounted from a new active trigger that has not hydrated yet.
   const resolvedActiveTriggerIdRef: { current: string | null } = { current: null };
   const open = store.useState('open');
-  const reactiveTriggerCount = store.useState('triggerCount');
+  const storeTriggerCount = store.useState('triggerCount');
+  // Solid: the effect below writes `triggerCount` itself (reset while closed, reconciled on open).
+  // React re-renders once more for that write; Solid would re-run the effect because of its own
+  // write (EFFECT_WRITES_OWN_SOURCE). The gate drops a change only when it is the value the effect
+  // just wrote, so writes from trigger registration still re-run it.
+  let selfWrittenTriggerCount: number | undefined;
+  const writeTriggerCount = (value: number) => {
+    if (store.state.triggerCount !== value) {
+      selfWrittenTriggerCount = value;
+    }
+  };
+  let lastTriggerCount = untrack(storeTriggerCount);
+  let externalTriggerCountChanges = 0;
+  const reactiveTriggerCount = createMemo(() => {
+    const count = storeTriggerCount();
+    if (count !== lastTriggerCount) {
+      lastTriggerCount = count;
+      if (count === selfWrittenTriggerCount) {
+        selfWrittenTriggerCount = undefined;
+      } else {
+        externalTriggerCountChanges += 1;
+      }
+    }
+    return externalTriggerCountChanges;
+  });
   // Subscribe to the active trigger id so the reconciliation below reruns when ownership moves to
   // another trigger while the popup stays open (e.g. a focus/hover handoff between triggers).
   const activeTriggerId = store.useState('activeTriggerId');
@@ -460,6 +484,7 @@ export function useImplicitActiveTrigger<State extends PopupStoreState<unknown>>
     ([isOpen, , , , closeOnActiveTriggerUnmount]) => {
       if (!isOpen) {
         resolvedActiveTriggerIdRef.current = null;
+        writeTriggerCount(0);
         store.set('triggerCount', 0);
         // The flag is cleared only here, once the popup is effectively closed: a controlled root may
         // decline a close request and stay open, and a controlled close never reaches
@@ -523,6 +548,7 @@ export function useImplicitActiveTrigger<State extends PopupStoreState<unknown>>
         }
       }
 
+      writeTriggerCount(triggerCount);
       store.update(stateUpdates);
 
       if (lostActiveTriggerId) {
