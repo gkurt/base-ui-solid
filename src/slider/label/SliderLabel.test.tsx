@@ -1,6 +1,7 @@
 // Port of packages/react/src/slider/label/SliderLabel.test.tsx
-// Dropped: the `prop: render` cases: they read the id off a React element passed to `render`,
-// which has no Solid counterpart (render functions are opaque).
+// Skipped: the `prop: render` cases. Upstream reads the id off the React element passed to
+// `render` (`resolveRenderedId`); Solid render functions are opaque, so an id set inside one is
+// not seen by the label's id registration (see `src/internals/resolveRenderedId.ts`).
 // `ReactDOM.createPortal` becomes `<Portal mount>`.
 import { describe, it, expect } from 'vitest';
 import type { JSX } from '@solidjs/web';
@@ -135,7 +136,7 @@ describe('<Slider.Label />', () => {
     }
   });
 
-  it('does not throw when the label is clicked in a detached root', () => {
+  it('does not throw when the label is clicked in a detached React root', () => {
     const container = document.createElement('div');
 
     const { unmount } = render(
@@ -183,5 +184,37 @@ describe('<Slider.Label />', () => {
     await user.click(screen.getByTestId('label'));
 
     expect(document.body).toHaveFocus();
+  });
+
+  describe('prop: render', () => {
+    // Solid: render functions are opaque; see the header.
+    it.skip('labels the thumb with the id of the render element', async () => {
+      render(() => (
+        <Slider.Root defaultValue={50}>
+          <Slider.Label render={(props) => <div {...props} id="custom" />}>Volume</Slider.Label>
+          <Slider.Control>
+            <Slider.Thumb />
+          </Slider.Control>
+        </Slider.Root>
+      ));
+
+      expect(screen.getByText('Volume')).toHaveAttribute('id', 'custom');
+      expect(screen.getByRole('slider')).toHaveAttribute('aria-labelledby', 'custom');
+    });
+
+    // Solid: render functions are opaque; see the header.
+    it.skip('does not reference a missing id when the render element removes it', async () => {
+      render(() => (
+        <Slider.Root defaultValue={50}>
+          <Slider.Label render={(props) => <div {...props} id={undefined} />}>Volume</Slider.Label>
+          <Slider.Control>
+            <Slider.Thumb />
+          </Slider.Control>
+        </Slider.Root>
+      ));
+
+      expect(screen.getByText('Volume')).not.toHaveAttribute('id');
+      expect(screen.getByRole('slider')).not.toHaveAttribute('aria-labelledby');
+    });
   });
 });

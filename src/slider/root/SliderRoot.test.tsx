@@ -1,14 +1,11 @@
 // Port of packages/react/src/slider/root/SliderRoot.test.tsx
-// Dropped:
-// - React-only: the server-side rendering case (`renderToString`).
-// - Browser-only (`skipIf(isJSDOM)` upstream): 'shows :focus-visible after keyboard interaction
-//   following a pointer press' (jsdom matches `:focus-visible` on any focused element), 'commits a
-//   real touch track tap' (CDP touch input) and the WebKit-only `appearance` case.
-// Adapted:
-// - The upstream `skipIf(isJSDOM)` cases run in jsdom where they only need stubbed rects: thumbs
-//   are measured where upstream's browser layout puts them (see `stubThumbRects`), and
-//   `createTouches` gets a minimal `Touch` stand-in.
-// - `setProps` and `useState` become signals; `act` flushes Solid after the callback.
+// Dropped (React-only): the `server-side rendering` case 'does not link Slider.Label before
+// hydration' (`renderToString` and React hydration).
+// `setProps` and `useState` become signals; `act` flushes Solid after the callback. There is no
+// `toWarnDev`/`toHaveComputedStyle` matcher: warnings are read from a `console.warn` spy and the
+// computed style directly.
+// Types for `cdp()` sessions (upstream gets them through its vitest config).
+/// <reference types="@vitest/browser-playwright" />
 import { expect, vi, describe, beforeAll, afterAll, afterEach, it } from 'vitest';
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -32,25 +29,11 @@ import type { Orientation } from '../../internals/types';
 import type { SliderRoot } from './SliderRoot';
 import { createTouches, getHorizontalSliderRect } from '../utils/test-utils';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
+import { platform } from '../../base-utils/platform';
 
-const globalWithTouch = globalThis as { Touch?: unknown };
-const hadTouch = typeof globalWithTouch.Touch !== 'undefined';
-
-beforeAll(() => {
-  if (!hadTouch) {
-    globalWithTouch.Touch = class Touch {
-      constructor(init: object) {
-        Object.assign(this, init);
-      }
-    };
-  }
-});
-
-afterAll(() => {
-  if (!hadTouch) {
-    delete globalWithTouch.Touch;
-  }
-});
+const isWebKit = platform.engine.webkit;
+const isBlink = platform.engine.blink;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -90,15 +73,6 @@ function setup(ui: () => JSX.Element) {
   };
 }
 
-// Solid: jsdom has no layout. Measures each thumb where upstream's browser layout centers it for
-// the given values, on a control `width` px wide.
-function stubThumbRects(values: number[], width = 100) {
-  screen.getAllByTestId('thumb').forEach((thumb, index) => {
-    vi.spyOn(thumb, 'getBoundingClientRect').mockReturnValue(
-      new DOMRect((values[index] * width) / 100, 0, 0, 10),
-    );
-  });
-}
 
 
 const USD_NUMBER_FORMAT: Intl.NumberFormatOptions = {
@@ -196,7 +170,7 @@ describe('<Slider.Root />', () => {
     );
   });
 
-  it(
+  it.skipIf(isJSDOM || isWebKit)(
     'should not break when initial value is out of range',
     async () => {
       const onValueChange = vi.fn();
@@ -207,8 +181,6 @@ describe('<Slider.Root />', () => {
       const sliderControl = screen.getByTestId('control');
 
       vi.spyOn(sliderControl, 'getBoundingClientRect').mockImplementation(getHorizontalSliderRect);
-      // Solid: the thumbs sit at 0% and 100% of the (unstyled, ~1000px) control in a browser.
-      stubThumbRects([0, 100], 1000);
 
       fireEvent.touchStart(
         sliderControl,
@@ -279,7 +251,7 @@ describe('<Slider.Root />', () => {
     });
   });
 
-  describe('rtl', () => {
+  describe.skipIf(isJSDOM || isWebKit)('rtl', () => {
     it('should handle RTL', async () => {
       const handleValueChange = vi.fn((newValue) => newValue);
 
@@ -339,7 +311,7 @@ describe('<Slider.Root />', () => {
       });
     });
 
-    it('explicitly blurs the focused thumb when disabled', async () => {
+    it.skipIf(!isJSDOM)('explicitly blurs the focused thumb when disabled', async () => {
       const [disabled, setDisabled] = createSignal(false);
       render(() => <TestSlider defaultValue={30} disabled={disabled()} />);
       const input = screen.getByRole('slider');
@@ -357,7 +329,7 @@ describe('<Slider.Root />', () => {
     });
 
     // TODO: Don't skip once a fix for https://github.com/jsdom/jsdom/issues/3029 is released.
-    it(
+    it.skipIf(isJSDOM || isWebKit)(
       'should not respond to drag events after becoming disabled',
       async () => {
         const [disabled, setDisabled] = createSignal(false);
@@ -395,7 +367,7 @@ describe('<Slider.Root />', () => {
     );
 
     // TODO: Don't skip once a fix for https://github.com/jsdom/jsdom/issues/3029 is released.
-    it('should not respond to drag events if disabled', async () => {
+    it.skipIf(isJSDOM || isWebKit)('should not respond to drag events if disabled', async () => {
       render(() => <TestSlider defaultValue={21} data-testid="slider-root" disabled />);
 
       const thumb = screen.getByRole('slider');
@@ -449,7 +421,7 @@ describe('<Slider.Root />', () => {
       expect(disabledInput).toHaveAttribute('aria-valuenow', '80');
     });
 
-    it('does not drag a disabled thumb with touch events', async () => {
+    it.skipIf(isJSDOM || isWebKit)('does not drag a disabled thumb with touch events', async () => {
       const handleValueChange = vi.fn();
       render(() => (
         <Slider.Root defaultValue={[20, 80]} onValueChange={handleValueChange}>
@@ -514,7 +486,7 @@ describe('<Slider.Root />', () => {
     });
 
     // Requires layout: track-press picks the closest thumb from measurements.
-    it('does not select a disabled thumb when pressing the track', async () => {
+    it.skipIf(isJSDOM)('does not select a disabled thumb when pressing the track', async () => {
       render(() => (
         <Slider.Root
           defaultValue={[20, 80]}
@@ -567,7 +539,25 @@ describe('<Slider.Root />', () => {
       expect(sliderOutput).toHaveAttribute('data-orientation', 'horizontal');
     });
 
-    it('should report the right position', async () => {
+    it.skipIf(isJSDOM || !/WebKit/.test(window.navigator.userAgent))(
+      'does not set the orientation via appearance for WebKit browsers',
+      async () => {
+        render(() => <TestSlider orientation="vertical" />);
+
+        const slider = screen.getByRole('slider');
+
+        expect(slider).toHaveProperty('tagName', 'INPUT');
+        expect(slider).toHaveProperty('type', 'range');
+        // Only relevant to implementations using `input[type="range"]` with implicit `[role="slider"]`
+        // We're not setting this by default because it changes horizontal keyboard navigation in WebKit: https://issues.chromium.org/issues/40739626
+        // Solid: no `toHaveComputedStyle` matcher; the computed style is read directly.
+        expect(getComputedStyle(slider).getPropertyValue('-webkit-appearance')).not.toBe(
+          'slider-vertical',
+        );
+      },
+    );
+
+    it.skipIf(isJSDOM || isWebKit)('should report the right position', async () => {
       const handleValueChange = vi.fn();
 
       render(() => (
@@ -618,7 +608,7 @@ describe('<Slider.Root />', () => {
       expect(slider3).toHaveAttribute('aria-valuenow', '1e-7');
     });
 
-    it('should round value to step precision', async () => {
+    it.skipIf(isJSDOM || isWebKit)('should round value to step precision', async () => {
       render(() => <TestSlider defaultValue={0.2} min={0} max={1} step={0.1} />);
 
       const slider = screen.getByRole('slider');
@@ -654,7 +644,7 @@ describe('<Slider.Root />', () => {
       expect(slider).toHaveAttribute('aria-valuenow', '0.4');
     });
 
-    it(
+    it.skipIf(isJSDOM || isWebKit)(
       'should not fail to round value to step precision when step is very small',
       async () => {
         render(() => (
@@ -691,7 +681,7 @@ describe('<Slider.Root />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM || isWebKit)(
       'should not fail to round value to step precision when step is very small and negative',
       async () => {
         render(() => (
@@ -748,7 +738,7 @@ describe('<Slider.Root />', () => {
       expect(slider).toHaveAttribute('aria-valuenow', '200');
     });
 
-    it('should reach right edge value', async () => {
+    it.skipIf(isJSDOM || isWebKit)('should reach right edge value', async () => {
       render(() => <TestSlider defaultValue={90} min={6} max={108} step={10} />);
 
       const sliderControl = screen.getByTestId('control');
@@ -949,6 +939,42 @@ describe('<Slider.Root />', () => {
       expect(handleValueCommitted.mock.calls[0][0]).toBe(50);
     });
 
+    // Real touch input, so the browser decides the pointer and compatibility touch event order.
+    it.skipIf(isJSDOM || !isBlink)('commits a real touch track tap', async () => {
+      const { cdp } = await import('vitest/browser');
+      const handleValueCommitted = vi.fn();
+
+      render(() => (
+        <Slider.Root defaultValue={0} onValueCommitted={handleValueCommitted}>
+          <Slider.Control data-testid="control" style={{ width: '200px', height: '20px' }}>
+            <Slider.Thumb style={{ width: '10px', height: '10px' }} />
+          </Slider.Control>
+        </Slider.Root>
+      ));
+
+      const rect = screen.getByTestId('control').getBoundingClientRect();
+      // The tester renders inside a scaled iframe, and CDP takes top-level page coordinates.
+      const frameRect = window.frameElement?.getBoundingClientRect() ?? new DOMRect();
+      const scale = frameRect.width / window.innerWidth || 1;
+      const touchPoints = [
+        {
+          x: frameRect.left + (rect.left + rect.width / 2) * scale,
+          y: frameRect.top + (rect.top + rect.height / 2) * scale,
+        },
+      ];
+
+      // React-only: upstream turns `IS_REACT_ACT_ENVIRONMENT` off around the real input.
+      const session = cdp();
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+      await waitFor(() => {
+        flush();
+        expect(handleValueCommitted.mock.calls.length).toBe(1);
+      });
+      expect(handleValueCommitted.mock.calls[0][0]).toBe(50);
+    });
+
     it('keeps tracking a touch drag with touch listeners after the browser cancels the pointer', async () => {
       const handleValueCommitted = vi.fn();
 
@@ -1100,7 +1126,7 @@ describe('<Slider.Root />', () => {
     );
 
     // Requires layout: the range drag relies on real thumb measurements.
-    it('array value', async () => {
+    it.skipIf(isJSDOM)('array value', async () => {
       const handleValueCommitted = vi.fn((newValue: number[], eventDetails) => ({
         newValue,
         reason: eventDetails.reason,
@@ -1109,8 +1135,8 @@ describe('<Slider.Root />', () => {
       render(() => (
         <Slider.Root onValueCommitted={handleValueCommitted} defaultValue={[10, 20]}>
           <Slider.Control data-testid="control">
-            <Slider.Thumb index={0} data-testid="thumb" />
-            <Slider.Thumb index={1} data-testid="thumb" />
+            <Slider.Thumb index={0} />
+            <Slider.Thumb index={1} />
           </Slider.Control>
         </Slider.Root>
       ));
@@ -1119,8 +1145,6 @@ describe('<Slider.Root />', () => {
 
       vi.spyOn(sliderControl, 'getBoundingClientRect').mockImplementation(getHorizontalSliderRect);
 
-      // Solid: thumbs measured where a 100px layout puts them.
-      stubThumbRects([10, 20]);
 
       const [thumb1, thumb2] = screen.getAllByRole('slider');
 
@@ -1234,7 +1258,7 @@ describe('<Slider.Root />', () => {
       expect(slider2).toHaveAttribute('aria-valuenow', '50');
     });
 
-    it('does not commit when thumb press leaves the value unchanged', async () => {
+    it.skipIf(isJSDOM)('does not commit when thumb press leaves the value unchanged', async () => {
       const handleValueChange = vi.fn();
       const handleValueCommitted = vi.fn();
 
@@ -1274,7 +1298,7 @@ describe('<Slider.Root />', () => {
       expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '50');
     });
 
-    it('does not commit a canceled track press', async () => {
+    it.skipIf(isJSDOM)('does not commit a canceled track press', async () => {
       let cancel = false;
       const handleValueChange = vi.fn((_value, details) => {
         if (cancel) {
@@ -1315,7 +1339,7 @@ describe('<Slider.Root />', () => {
       expect(slider).toHaveAttribute('aria-valuenow', '10');
     });
 
-    it('does not commit a canceled drag', async () => {
+    it.skipIf(isJSDOM)('does not commit a canceled drag', async () => {
       let cancel = false;
       const handleValueChange = vi.fn((_value, details) => {
         if (cancel) {
@@ -1370,7 +1394,7 @@ describe('<Slider.Root />', () => {
       expect(slider).toHaveAttribute('aria-valuenow', '10');
     });
 
-    it('commits the last applied value when a later move is canceled', async () => {
+    it.skipIf(isJSDOM)('commits the last applied value when a later move is canceled', async () => {
       let cancel = false;
       const handleValueChange = vi.fn((_value, details) => {
         if (cancel) {
@@ -1416,7 +1440,7 @@ describe('<Slider.Root />', () => {
       expect(slider).toHaveAttribute('aria-valuenow', '40');
     });
 
-    it(
+    it.skipIf(isJSDOM)(
       'commits the last applied range value when a later move is canceled',
       async () => {
         let cancel = false;
@@ -1471,7 +1495,7 @@ describe('<Slider.Root />', () => {
   });
 
   describe('events', () => {
-    it('should call handlers', async () => {
+    it.skipIf(isJSDOM)('should call handlers', async () => {
       const handleValueChange = vi.fn();
       const handleValueCommitted = vi.fn();
 
@@ -1515,7 +1539,7 @@ describe('<Slider.Root />', () => {
       expect(handleValueCommitted.mock.calls[1][1].reason).toBe(REASONS.inputChange);
     });
 
-    it('should support touch events', async () => {
+    it.skipIf(isJSDOM || isWebKit)('should support touch events', async () => {
       const handleValueChange = vi.fn();
 
       render(() => (
@@ -1528,8 +1552,6 @@ describe('<Slider.Root />', () => {
 
       const sliderControl = screen.getByTestId('control');
       vi.spyOn(sliderControl, 'getBoundingClientRect').mockImplementation(getHorizontalSliderRect);
-      // Solid: thumbs measured where the 100px browser layout puts them.
-      stubThumbRects([20, 30]);
 
       fireEvent.touchStart(
         sliderControl,
@@ -1581,7 +1603,7 @@ describe('<Slider.Root />', () => {
       expect(handleValueChange.mock.calls[1][0]).toEqual([22, 30]);
     });
 
-    it(
+    it.skipIf(isJSDOM || isWebKit)(
       'should only listen to changes from the same touchpoint',
       async () => {
         const handleValueChange = vi.fn();
@@ -1639,7 +1661,7 @@ describe('<Slider.Root />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM || isWebKit)(
       'does not call onValueCommitted on outside taps after a touch interaction',
       async () => {
         const handleValueCommitted = vi.fn();
@@ -1681,7 +1703,7 @@ describe('<Slider.Root />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM || isWebKit)(
       'removes the document touchend listener after a touch interaction',
       async () => {
         render(() => <TestSlider defaultValue={0} />);
@@ -1738,7 +1760,7 @@ describe('<Slider.Root />', () => {
       },
     );
 
-    it('should hedge against a dropped mouseup event', async () => {
+    it.skipIf(isJSDOM)('should hedge against a dropped mouseup event', async () => {
       const handleValueChange = vi.fn();
 
       render(() => <TestSlider onValueChange={handleValueChange} value={0} />);
@@ -1769,7 +1791,7 @@ describe('<Slider.Root />', () => {
       expect(handleValueChange.mock.calls.length).toBe(2);
     });
 
-    it('should focus the slider when touching', async () => {
+    it.skipIf(isJSDOM || isWebKit)('should focus the slider when touching', async () => {
       render(() => <TestSlider defaultValue={30} />);
       const slider = screen.getByRole('slider');
       const sliderControl = screen.getByTestId('control');
@@ -1802,7 +1824,7 @@ describe('<Slider.Root />', () => {
       });
     });
 
-    it(
+    it.skipIf(isJSDOM || isWebKit)(
       'should not override the event.target on touch events',
       async () => {
         const handleValueChange = vi.fn();
@@ -1872,7 +1894,7 @@ describe('<Slider.Root />', () => {
     });
   });
 
-  describe('dragging state', () => {
+  describe.skipIf(isJSDOM || isWebKit)('dragging state', () => {
     it('should not apply data-dragging for click modality', async () => {
       render(() => <TestSlider defaultValue={90} />);
 
@@ -1926,7 +1948,7 @@ describe('<Slider.Root />', () => {
   });
 
   describe('prop: onValueChange', () => {
-    it('is called when clicking on the control', async () => {
+    it.skipIf(isJSDOM)('is called when clicking on the control', async () => {
       const handleValueChange = vi.fn();
       render(() => <TestSlider defaultValue={50} onValueChange={handleValueChange} />);
 
@@ -2009,6 +2031,41 @@ describe('<Slider.Root />', () => {
       expect(details.reason).toBe('keyboard');
     });
 
+    it.skipIf(isJSDOM || isWebKit)(
+      'shows :focus-visible after keyboard interaction following a pointer press',
+      async () => {
+        render(() => <TestSlider defaultValue={40} />);
+
+        const sliderControl = screen.getByTestId('control');
+        vi.spyOn(sliderControl, 'getBoundingClientRect').mockImplementation(
+          getHorizontalSliderRect,
+        );
+
+        const slider = screen.getByRole('slider');
+
+        fireEvent.pointerDown(sliderControl, {
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: 1,
+          clientX: 40,
+          clientY: 0,
+        });
+
+        await waitFor(() => {
+          expect(slider).toHaveFocus();
+        });
+
+        expect(slider.matches(':focus-visible')).toBe(false);
+
+        fireEvent.keyDown(slider, { key: ARROW_RIGHT });
+
+        await waitFor(() => {
+          expect(slider.matches(':focus-visible')).toBe(true);
+        });
+      },
+    );
+
     it('provides the change reason for track presses', async () => {
       const handleValueChange = vi.fn();
       render(() => <TestSlider defaultValue={0} onValueChange={handleValueChange} />);
@@ -2035,7 +2092,7 @@ describe('<Slider.Root />', () => {
       expect(details.reason).toBe(REASONS.trackPress);
     });
 
-    it('drags the intended thumb when 3 thumbs are present', async () => {
+    it.skipIf(isJSDOM)('drags the intended thumb when 3 thumbs are present', async () => {
       const handleValueChange = vi.fn();
 
       render(() => (
@@ -2084,7 +2141,7 @@ describe('<Slider.Root />', () => {
       expect(newValue[2]).not.toBe(60);
     });
 
-    it.each(['thumb drag', 'track press'])(
+    it.skipIf(isJSDOM).each(['thumb drag', 'track press'])(
       'keeps focus and the active index on the logical thumb after a swap from a %s',
       async (interaction) => {
         const handleValueChange = vi.fn();
@@ -2146,7 +2203,7 @@ describe('<Slider.Root />', () => {
       },
     );
 
-    it(
+    it.skipIf(isJSDOM)(
       'keeps the original pressed thumb after a canceled swap and commits the next accepted move',
       async () => {
         const handleValueChange = vi.fn((value, details) => {
@@ -2200,7 +2257,7 @@ describe('<Slider.Root />', () => {
       },
     );
 
-    it('should fire only when the value changes', async () => {
+    it.skipIf(isJSDOM)('should fire only when the value changes', async () => {
       const handleValueChange = vi.fn();
       render(() => <TestSlider defaultValue={20} onValueChange={handleValueChange} />);
 
@@ -2228,7 +2285,7 @@ describe('<Slider.Root />', () => {
       expect(handleValueChange.mock.calls[1][0]).toEqual(22);
     });
 
-    it.each([
+    it.skipIf(isJSDOM).each([
       { name: 'readonly range', value: Object.freeze([2, 1]) },
       { name: 'range', value: [2, 1] },
     ] as Array<{ name: string; value: number[] }>)(
@@ -2297,7 +2354,7 @@ describe('<Slider.Root />', () => {
       });
     });
 
-    it(
+    it.skipIf(!isJSDOM)(
       'should not rely on the global event when cloning change events',
       async () => {
         const hadGlobalEvent = Object.prototype.hasOwnProperty.call(globalThis, 'event');
@@ -2354,7 +2411,7 @@ describe('<Slider.Root />', () => {
       },
     );
 
-    it('should handle keyboard changes inside a shadow root', async () => {
+    it.skipIf(isJSDOM)('should handle keyboard changes inside a shadow root', async () => {
       const host = document.createElement('div');
       document.body.appendChild(host);
       const shadowRoot = host.attachShadow({ mode: 'open' });
@@ -2391,7 +2448,7 @@ describe('<Slider.Root />', () => {
       }
     });
 
-    it(
+    it.skipIf(isJSDOM)(
       'onValueCommitted is called with the same value as the latest onValueChange when pointerUp occurs at a different location than onValueChange',
       async () => {
         const handleValueChange = vi.fn();
@@ -3157,7 +3214,7 @@ describe('<Slider.Root />', () => {
       expect(screen.queryByTestId('error')).toBe(null);
     });
 
-    describe('form submission', () => {
+    describe.skipIf(isJSDOM)('form submission', () => {
       it('should include the slider value', async () => {
         render(() => (
           <Form
