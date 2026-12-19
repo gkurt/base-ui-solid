@@ -1,16 +1,13 @@
 // Port of packages/react/src/popover/portal/PopoverPortal.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes signals. The 'conformance' block
-// (element, ref, class) stays alongside `describeConformance`; `portalConformanceTests` is ported
-// as 'Portal conformance' for its `container` cases.
-// Dropped: the `portalConformanceTests` event-propagation cases (React-tree propagation through
-// portals), container-resolution cases that count React commits / layout effects, and
-// `React.Activity` cases.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class) stays
+// alongside `describeConformance`; `portalConformanceTests` runs from `test/` (its header lists what
+// it drops). 'prop: keepMounted' is Solid-only coverage.
 import { describe, expect, it, vi } from 'vitest';
-import { createSignal, Show } from 'solid-js';
-import { flush, render, screen } from 'test-utils';
+import { render, screen } from 'test-utils';
 import { Popover } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { portalConformanceTests } from '../../../test/portalConformanceTests';
 
 describe('<Popover.Portal />', () => {
   describeConformance((props) => <Popover.Portal {...props} />, () => ({
@@ -19,6 +16,19 @@ describe('<Popover.Portal />', () => {
       return render(() => <Popover.Root open>{node()}</Popover.Root>);
     },
   }));
+
+  portalConformanceTests({
+    render,
+    createComponent: (props) => (
+      <Popover.Root open>
+        <Popover.Portal {...props.portal}>
+          <Popover.Positioner>
+            <Popover.Popup data-testid="popup">{props.children}</Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    ),
+  });
 
   describe('conformance', () => {
     it('renders a div and forwards the ref', () => {
@@ -35,11 +45,12 @@ describe('<Popover.Portal />', () => {
     });
   });
 
-  describe('Portal conformance', () => {
-    function TestPortal(props: { container?: Popover.Portal.Props['container'] }) {
+  describe('prop: keepMounted', () => {
+    function KeepMounted(props: { keepMounted?: boolean }) {
       return (
-        <Popover.Root open>
-          <Popover.Portal container={props.container}>
+        <Popover.Root>
+          <Popover.Trigger>Trigger</Popover.Trigger>
+          <Popover.Portal keepMounted={props.keepMounted}>
             <Popover.Positioner>
               <Popover.Popup data-testid="popup">Popup</Popover.Popup>
             </Popover.Positioner>
@@ -48,101 +59,14 @@ describe('<Popover.Portal />', () => {
       );
     }
 
-    const getPopup = () => screen.getByTestId('popup');
-
-    function withContainer(run: (container: HTMLElement) => void | Promise<void>) {
-      return async () => {
-        const container = document.createElement('div');
-        document.body.appendChild(container);
-        try {
-          await run(container);
-        } finally {
-          container.remove();
-        }
-      };
-    }
-
-    describe('prop: container', () => {
-      it(
-        'renders the popup inside an element',
-        withContainer((container) => {
-          render(() => <TestPortal container={container} />);
-          expect(container).toContainElement(getPopup());
-        }),
-      );
-
-      it(
-        'renders the popup inside the element of a ref',
-        withContainer((container) => {
-          render(() => <TestPortal container={{ current: container }} />);
-          expect(container).toContainElement(getPopup());
-        }),
-      );
-
-      it('renders the popup inside a container that is set after the first render', async () => {
-        function Test() {
-          const [container, setContainer] = createSignal<HTMLElement | null>(null);
-          const [showContainer, setShowContainer] = createSignal(false);
-          queueMicrotask(() => setShowContainer(true));
-          return (
-            <>
-              <Show when={showContainer()}>
-                <div ref={setContainer} data-testid="container" />
-              </Show>
-              <TestPortal container={container()} />
-            </>
-          );
-        }
-
-        render(() => <Test />);
-        await Promise.resolve();
-        flush();
-
-        expect(screen.getByTestId('container')).toContainElement(getPopup());
-      });
-
-      it(
-        'moves the popup when the container changes',
-        withContainer((container) => {
-          const [current, setCurrent] = createSignal<HTMLElement | undefined>(undefined);
-          render(() => <TestPortal container={current()} />);
-          expect(container).not.toContainElement(getPopup());
-
-          setCurrent(container);
-          flush();
-          expect(container).toContainElement(getPopup());
-
-          setCurrent(undefined);
-          flush();
-          expect(getPopup()).toBeInTheDocument();
-          expect(container).not.toContainElement(getPopup());
-        }),
-      );
+    it('renders the closed popup as hidden instead of unmounting it', () => {
+      render(() => <KeepMounted keepMounted />);
+      expect(screen.getByTestId('popup')).not.toBeVisible();
     });
 
-    describe('prop: keepMounted', () => {
-      function KeepMounted(props: { keepMounted?: boolean }) {
-        return (
-          <Popover.Root>
-            <Popover.Trigger>Trigger</Popover.Trigger>
-            <Popover.Portal keepMounted={props.keepMounted}>
-              <Popover.Positioner>
-                <Popover.Popup data-testid="popup">Popup</Popover.Popup>
-              </Popover.Positioner>
-            </Popover.Portal>
-          </Popover.Root>
-        );
-      }
-
-      it('renders the closed popup as hidden instead of unmounting it', () => {
-        render(() => <KeepMounted keepMounted />);
-        expect(screen.getByTestId('popup')).not.toBeVisible();
-      });
-
-      it('unmounts the closed popup by default', () => {
-        render(() => <KeepMounted />);
-        expect(screen.queryByTestId('popup')).toBe(null);
-      });
+    it('unmounts the closed popup by default', () => {
+      render(() => <KeepMounted />);
+      expect(screen.queryByTestId('popup')).toBe(null);
     });
   });
 });

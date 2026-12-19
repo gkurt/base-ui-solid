@@ -1,17 +1,14 @@
 // Port of packages/react/src/tooltip/portal/TooltipPortal.test.tsx
 //
-// Solid: rewritten against `test-utils`; `setProps` becomes signals. The 'conformance' block
-// (element, ref, class) stays alongside `describeConformance`; `portalConformanceTests` is ported
-// as 'Portal conformance' for its `container` cases.
-// Dropped: the `portalConformanceTests` event-propagation cases (React-tree propagation through
-// portals), container-resolution cases that count React commits / layout effects, `React.Activity`
-// cases, and the React element `render` prop cases.
+// Solid: rewritten against `test-utils`. The 'conformance' block (element, ref, class) stays
+// alongside `describeConformance`; `portalConformanceTests` runs from `test/` with `exhaustive` (its header
+// lists what it drops).
 import { describe, expect, it, vi } from 'vitest';
-import { createSignal, Show } from 'solid-js';
-import { flush, render, screen } from 'test-utils';
+import { render, screen } from 'test-utils';
 import { isInaccessible } from '@testing-library/dom';
 import { Tooltip } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { portalConformanceTests } from '../../../test/portalConformanceTests';
 
 describe('<Tooltip.Portal />', () => {
   describeConformance((props) => <Tooltip.Portal {...props} />, () => ({
@@ -20,6 +17,20 @@ describe('<Tooltip.Portal />', () => {
       return render(() => <Tooltip.Root open>{node()}</Tooltip.Root>);
     },
   }));
+
+  portalConformanceTests({
+    render,
+    exhaustive: true,
+    createComponent: (props) => (
+      <Tooltip.Root open>
+        <Tooltip.Portal {...props.portal}>
+          <Tooltip.Positioner>
+            <Tooltip.Popup data-testid="popup">{props.children}</Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    ),
+  });
 
   describe('conformance', () => {
     it('renders a div and forwards the ref', () => {
@@ -36,91 +47,6 @@ describe('<Tooltip.Portal />', () => {
     });
   });
 
-  describe('Portal conformance', () => {
-    function TestPortal(props: { container?: Tooltip.Portal.Props['container'] }) {
-      return (
-        <Tooltip.Root open>
-          <Tooltip.Portal container={props.container}>
-            <Tooltip.Positioner>
-              <Tooltip.Popup data-testid="popup">Popup</Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
-      );
-    }
-
-    const getPopup = () => screen.getByTestId('popup');
-
-    function withContainer(run: (container: HTMLElement) => void | Promise<void>) {
-      return async () => {
-        const container = document.createElement('div');
-        document.body.appendChild(container);
-        try {
-          await run(container);
-        } finally {
-          container.remove();
-        }
-      };
-    }
-
-    describe('prop: container', () => {
-      it(
-        'renders the popup inside an element',
-        withContainer((container) => {
-          render(() => <TestPortal container={container} />);
-          expect(container).toContainElement(getPopup());
-        }),
-      );
-
-      it(
-        'renders the popup inside the element of a ref',
-        withContainer((container) => {
-          render(() => <TestPortal container={{ current: container }} />);
-          expect(container).toContainElement(getPopup());
-        }),
-      );
-
-      it('renders the popup inside a container that is set after the first render', async () => {
-        function Test() {
-          const [container, setContainer] = createSignal<HTMLElement | null>(null);
-          const [showContainer, setShowContainer] = createSignal(false);
-          queueMicrotask(() => setShowContainer(true));
-          return (
-            <>
-              <Show when={showContainer()}>
-                <div ref={setContainer} data-testid="container" />
-              </Show>
-              <TestPortal container={container()} />
-            </>
-          );
-        }
-
-        render(() => <Test />);
-        await Promise.resolve();
-        flush();
-
-        expect(screen.getByTestId('container')).toContainElement(getPopup());
-      });
-
-      it(
-        'moves the popup when the container changes',
-        withContainer((container) => {
-          const [current, setCurrent] = createSignal<HTMLElement | undefined>(undefined);
-          render(() => <TestPortal container={current()} />);
-          expect(container).not.toContainElement(getPopup());
-
-          setCurrent(container);
-          flush();
-          expect(container).toContainElement(getPopup());
-
-          setCurrent(undefined);
-          flush();
-          expect(getPopup()).toBeInTheDocument();
-          expect(container).not.toContainElement(getPopup());
-        }),
-      );
-    });
-  });
 
   describe('prop: keepMounted', () => {
     function ClosedTooltip(props: { keepMounted?: boolean }) {
