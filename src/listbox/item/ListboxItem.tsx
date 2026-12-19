@@ -90,7 +90,17 @@ export function ListboxItem(componentProps: ListboxItem.Props): JSX.Element {
       metadata.disabled = currentOwnDisabled;
       metadata.label = currentLabel;
       if (registered) {
-        store.itemPropsChanged(currentIndex, metadata, affectsTabStop);
+        // Solid: the list's flush effect was created before the items' effects, so it runs first
+        // (React runs this child effect before it). When the item also moved in this flush, `index`
+        // is still the old position, which another item holds now; the flush has already placed
+        // the element at its new position, so that position is used.
+        const element = itemRef.current;
+        const elementIndex = element ? store.context.elementsRef.current.indexOf(element) : -1;
+        store.itemPropsChanged(
+          elementIndex === -1 ? currentIndex : elementIndex,
+          metadata,
+          affectsTabStop,
+        );
       }
     },
   );

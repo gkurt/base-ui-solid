@@ -51,10 +51,16 @@ export function ListboxRoot<Value, Multiple extends boolean | 'opt-in' | undefin
 
   // An uncontrolled value changes shape with `multiple`: a single value becomes the only selected
   // one, and the first of the selected values stays selected.
-  // Solid: upstream updates the state during render; here a deferred effect on `multiple`.
+  // Solid: upstream updates the state during render; here a deferred effect on `multiple`. Effects
+  // re-run whenever a source notifies, even with an equal value, so the previous mode is compared.
+  let previousMultiple = untrack(multiple);
   createEffect(
     multiple,
     (nextMultiple) => {
+      if (previousMultiple === nextMultiple) {
+        return;
+      }
+      previousMultiple = nextMultiple;
       if (untrack(() => props.value) === undefined) {
         const currentValue = untrack(value);
         if (nextMultiple) {

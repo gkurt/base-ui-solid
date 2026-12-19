@@ -1,5 +1,7 @@
 // Port of packages/react/src/listbox/utils/listFocus.ts
-// Solid: `React.RefObject<T>` becomes `{ current: T }`. Otherwise verbatim.
+// Solid: `React.RefObject<T>` becomes `{ current: T }`. React ignores DOM events dispatched while it
+// commits, so the list's focus handler doesn't run when an unmounting item hands focus to the list;
+// Solid runs it, so `listFocused` ignores that focus (`unmountingFocus`). Otherwise verbatim.
 import { ownerDocument } from '../../base-utils/owner';
 import { activeElement } from '../../base-utils/shadowDom';
 import { resolveItemReference } from './itemReference';
@@ -47,6 +49,12 @@ export class ListFocus<E = Event> {
   /** Whether the list received focus before any item was available to take it. */
   private awaitingItem: { fromPress: boolean } | null = null;
 
+  /**
+   * Solid: whether the list is taking focus from an item that stops rendering, whose focus event
+   * React wouldn't deliver.
+   */
+  private unmountingFocus = false;
+
   /** The position of the item that focus is being moved to, while its element takes focus. */
   private focusingIndex: number | null = null;
 
@@ -74,7 +82,7 @@ export class ListFocus<E = Event> {
    */
   listFocused(fromPress: boolean) {
     // The list holds focus until the items have registered again.
-    if (this.pending || this.store.state.disabled) {
+    if (this.pending || this.store.state.disabled || this.unmountingFocus) {
       return;
     }
     const index = this.store.state.activeIndex ?? this.store.getTabStopIndex();
@@ -143,7 +151,7 @@ export class ListFocus<E = Event> {
     if (this.store.state.disabled || !this.store.state.itemFocused) {
       // The unmounting item's blur handler may no longer run.
       this.store.unhighlightItem();
-      listElement.focus({ preventScroll: true });
+      this.focusListForUnmounting(listElement);
       this.awaitingItem = null;
       return;
     }
@@ -154,10 +162,20 @@ export class ListFocus<E = Event> {
       // stop's, since the item has focus.
       lastIndex: index === -1 ? (this.store.state.activeIndex ?? -1) : index,
     };
-    listElement.focus({ preventScroll: true });
+    this.focusListForUnmounting(listElement);
     // A list that can't take focus has nothing to hold.
     if (activeElement(listElement) !== listElement) {
       this.pending = null;
+    }
+  }
+
+  /** Solid: focuses the list without it passing focus on (see `unmountingFocus`). */
+  private focusListForUnmounting(listElement: HTMLElement) {
+    this.unmountingFocus = true;
+    try {
+      listElement.focus({ preventScroll: true });
+    } finally {
+      this.unmountingFocus = false;
     }
   }
 
