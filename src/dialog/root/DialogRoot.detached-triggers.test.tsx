@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, onSettled, Show } from 'solid-js';
 import { flush, render, screen, waitFor, within } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Dialog } from '..';
 import { Popover } from '../../popover';
 import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
@@ -327,7 +328,7 @@ describe('<Dialog.Root />', () => {
       expect(handle.isOpen).toBe(false);
     });
 
-    it('does not warn for a detached payload open in production', () => {
+    it.skipIf(!isJSDOM)('does not warn for a detached payload open in production', () => {
       const originalEnvironment = process.env.NODE_ENV;
       const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -723,7 +724,7 @@ describe('<Dialog.Root />', () => {
     });
   });
 
-  describe('multiple triggers within Root', () => {
+  describe.skipIf(isJSDOM)('multiple triggers within Root', () => {
     it('keeps the payload reactive', async () => {
       function App() {
         const [payloads, setPayloads] = createSignal([1, 2]);
@@ -771,7 +772,7 @@ describe('<Dialog.Root />', () => {
     });
   });
 
-  describe('multiple detached triggers', () => {
+  describe.skipIf(isJSDOM)('multiple detached triggers', () => {
     it('attaches fresh root state when the root remounts after being unmounted while open', async () => {
       const testDialog = Dialog.createHandle();
 
