@@ -1,18 +1,17 @@
 // Port of packages/react/src/checkbox/indicator/CheckboxIndicator.test.tsx
-// Solid: rendered with `test-utils`; state changes go through signals. A ref and render-function
-// check stay alongside `describeConformance`.
-// Dropped:
-// - React-only: 'removes all indicators in a single commit when multiple checkboxes are unchecked'
-//   (`React.Profiler` commits).
-// Adapted (`skipIf(isJSDOM)` upstream): the animation cases run in jsdom with a stubbed
-// `getAnimations` (as `utils/ItemIndicator.test.tsx` does) instead of real CSS animations.
-import { expect, vi, describe, beforeEach, afterEach, it } from 'vitest';
-import { createSignal } from 'solid-js';
+// Solid: rendered with `test-utils`; state changes go through signals; `user.click` becomes
+// user-event's click followed by a flush. The `React.Profiler` commit log in 'removes all
+// indicators in a single commit when multiple checkboxes are unchecked' becomes a
+// MutationObserver log of the indicator count after each batch of DOM changes.
+import { expect, vi, describe, beforeEach, it, afterEach } from 'vitest';
+import { createSignal, For } from 'solid-js';
+import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Checkbox } from '..';
 import { CheckboxRootContext } from '../root/CheckboxRootContext';
 import type { CheckboxRootState } from '../root/CheckboxRoot';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 const testContext: CheckboxRootState = {
   checked: true,
@@ -27,19 +26,11 @@ const testContext: CheckboxRootState = {
   focused: false,
 };
 
-function createAnimation() {
-  let finish!: () => void;
-  const finished = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-  const animation = {
-    finished,
-    effect: { getTiming: () => ({ duration: 1, iterations: 1 }) },
-  } as unknown as Animation;
-  return { animation, finish };
-}
-
 describe('<Checkbox.Indicator />', () => {
+  beforeEach(() => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
   describeConformance((props) => <Checkbox.Indicator {...props} />, () => ({
     refInstanceof: window.HTMLSpanElement,
     render(node) {
@@ -48,43 +39,6 @@ describe('<Checkbox.Indicator />', () => {
       ));
     },
   }));
-
-  let animationsDisabled: boolean;
-  beforeEach(() => {
-    animationsDisabled = globalThis.BASE_UI_ANIMATIONS_DISABLED;
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-  });
-  afterEach(() => {
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = animationsDisabled;
-  });
-
-  describe('conformance', () => {
-    it('renders a span and forwards the ref', () => {
-      let element: HTMLSpanElement | undefined;
-      render(() => (
-        <CheckboxRootContext value={testContext}>
-          <Checkbox.Indicator data-testid="indicator" ref={(el) => (element = el)} />
-        </CheckboxRootContext>
-      ));
-      const indicator = screen.getByTestId('indicator');
-      expect(indicator.tagName).toBe('SPAN');
-      expect(element).toBe(indicator);
-    });
-
-    it('supports a render function and class callback', () => {
-      render(() => (
-        <CheckboxRootContext value={testContext}>
-          <Checkbox.Indicator
-            class={(state) => (state.checked ? 'is-checked' : undefined)}
-            render={(props) => <i {...props} data-testid="indicator" />}
-          />
-        </CheckboxRootContext>
-      ));
-      const indicator = screen.getByTestId('indicator');
-      expect(indicator.tagName).toBe('I');
-      expect(indicator).toHaveClass('is-checked');
-    });
-  });
 
   it('throws a descriptive error when rendered outside <Checkbox.Root>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -170,34 +124,126 @@ describe('<Checkbox.Indicator />', () => {
     });
   });
 
-  describe('animations', () => {
-    it('triggers enter animation via data-starting-style when mounting', async () => {
-      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      const getAnimations = vi.fn((): Animation[] => []);
+  it('should remove the indicator when the animation finishes', async ({ skip }) => {
+    if (isJSDOM) {
+      skip();
+    }
 
-      const [checked, setChecked] = createSignal(false);
-      render(() => (
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+    let animationFinished = false;
+    const notifyAnimationFinished = () => {
+      animationFinished = true;
+    };
+
+    function Test() {
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-indicator[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
+
+      const [checked, setChecked] = createSignal(true);
+
+      return (
         <div>
-          <button onClick={() => setChecked(true)}>Check</button>
+          <style>{style}</style>
+          <button onClick={() => setChecked(false)}>Close</button>
           <Checkbox.Root checked={checked()}>
             <Checkbox.Indicator
+              class="animation-test-indicator"
               data-testid="indicator"
-              ref={(element) => {
-                element.getAnimations = getAnimations;
-              }}
+              onAnimationEnd={notifyAnimationFinished}
+              keepMounted
             />
           </Checkbox.Root>
         </div>
-      ));
+      );
+    }
+
+    const user = userEvent.setup();
+    render(() => <Test />);
+    expect(screen.getByTestId('indicator')).not.toBe(null);
+
+    const closeButton = screen.getByText('Close');
+    await user.click(closeButton);
+    flush();
+
+    await waitFor(() => {
+      expect(animationFinished).toBe(true);
+    });
+  });
+
+  describe.skipIf(isJSDOM)('animations', () => {
+    afterEach(() => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+    });
+
+    it('triggers enter animation via data-starting-style when mounting', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      let transitionFinished = false;
+      const getAnimations = vi.fn((): Animation[] => []);
+
+      function notifyTransitionFinished() {
+        transitionFinished = true;
+      }
+
+      function handleIndicatorRef(element: HTMLSpanElement | null) {
+        if (element) {
+          element.getAnimations = getAnimations;
+        }
+      }
+
+      const style = `
+        .animation-test-indicator {
+          transition: opacity 1ms;
+        }
+
+        .animation-test-indicator[data-starting-style],
+        .animation-test-indicator[data-ending-style] {
+          opacity: 0;
+        }
+      `;
+
+      function Test() {
+        const [checked, setChecked] = createSignal(false);
+
+        function handleCheck() {
+          setChecked(true);
+        }
+
+        return (
+          <div>
+            <style>{style}</style>
+            <button onClick={handleCheck}>Check</button>
+            <Checkbox.Root checked={checked()}>
+              <Checkbox.Indicator
+                class="animation-test-indicator"
+                data-testid="indicator"
+                onTransitionEnd={notifyTransitionFinished}
+                ref={handleIndicatorRef}
+              />
+            </Checkbox.Root>
+          </div>
+        );
+      }
+
+      const user = userEvent.setup();
+      render(() => <Test />);
       expect(screen.queryByTestId('indicator')).toBe(null);
 
-      fireEvent.click(screen.getByText('Check'));
-
-      const indicator = screen.getByTestId('indicator');
-      expect(indicator).toHaveAttribute('data-starting-style');
+      await user.click(screen.getByText('Check'));
+      flush();
 
       await waitFor(() => {
-        expect(indicator).not.toHaveAttribute('data-starting-style');
+        expect(transitionFinished).toBe(true);
       });
 
       expect(screen.getByTestId('indicator')).not.toBe(null);
@@ -206,69 +252,120 @@ describe('<Checkbox.Indicator />', () => {
 
     it('applies data-ending-style before unmount', async () => {
       globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      const { animation, finish } = createAnimation();
 
-      const [checked, setChecked] = createSignal(true);
-      render(() => (
-        <div>
-          <button onClick={() => setChecked(false)}>Uncheck</button>
-          <Checkbox.Root checked={checked()}>
-            <Checkbox.Indicator
-              data-testid="indicator"
-              ref={(element) => {
-                element.getAnimations = () => [animation];
-              }}
-            />
-          </Checkbox.Root>
-        </div>
-      ));
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
+
+        .animation-test-indicator[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
+
+      function Test() {
+        const [checked, setChecked] = createSignal(true);
+
+        function handleUncheck() {
+          setChecked(false);
+        }
+
+        return (
+          <div>
+            <style>{style}</style>
+            <button onClick={handleUncheck}>Uncheck</button>
+            <Checkbox.Root checked={checked()}>
+              <Checkbox.Indicator class="animation-test-indicator" data-testid="indicator" />
+            </Checkbox.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
       expect(screen.getByTestId('indicator')).not.toBe(null);
 
+      // `user.click` can yield a frame, which is long enough for the 1ms animation to finish.
       fireEvent.click(screen.getByText('Uncheck'));
 
       expect(screen.getByTestId('indicator')).toHaveAttribute('data-ending-style');
-
-      await new Promise((resolve) => {
-        requestAnimationFrame(resolve);
-      });
-      finish();
 
       await waitFor(() => {
         expect(screen.queryByTestId('indicator')).toBe(null);
       });
     });
 
-    it('should remove the indicator when the animation finishes (keepMounted keeps it)', async () => {
+    it('removes all indicators in a single commit when multiple checkboxes are unchecked', async () => {
       globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
-      const { animation, finish } = createAnimation();
 
-      const [checked, setChecked] = createSignal(true);
-      render(() => (
-        <Checkbox.Root checked={checked()}>
-          <Checkbox.Indicator
-            data-testid="indicator"
-            keepMounted
-            ref={(element) => {
-              element.getAnimations = () => [animation];
-            }}
-          />
-        </Checkbox.Root>
-      ));
+      const style = `
+        @keyframes test-anim {
+          to {
+            opacity: 0;
+          }
+        }
 
-      setChecked(false);
-      flush();
-      const indicator = screen.getByTestId('indicator');
-      expect(indicator).toHaveAttribute('data-ending-style');
+        .animation-test-indicator[data-ending-style] {
+          animation: test-anim 1ms;
+        }
+      `;
 
-      await new Promise((resolve) => {
-        requestAnimationFrame(resolve);
+      const indicatorCounts: number[] = [];
+
+      function Test() {
+        const [checked, setChecked] = createSignal(true);
+
+        function handleUncheck() {
+          setChecked(false);
+        }
+
+        return (
+          <div>
+            <style>{style}</style>
+            <button onClick={handleUncheck}>Uncheck</button>
+            <div data-testid="checkboxes">
+              <For each={Array.from({ length: 10 }, (_, index) => index)}>
+                {(index) => (
+                  <Checkbox.Root checked={checked()}>
+                    <Checkbox.Indicator
+                      class="animation-test-indicator"
+                      data-testid={`indicator-${index}`}
+                    />
+                  </Checkbox.Root>
+                )}
+              </For>
+            </div>
+          </div>
+        );
+      }
+
+      const user = userEvent.setup();
+      render(() => <Test />);
+
+      // Solid: no `React.Profiler`; log the indicator count after each batch of DOM changes.
+      const observer = new MutationObserver(() => {
+        indicatorCounts.push(document.querySelectorAll('[data-testid^="indicator-"]').length);
       });
-      finish();
+      observer.observe(screen.getByTestId('checkboxes'), { childList: true, subtree: true });
 
-      await waitFor(() => {
-        expect(indicator).not.toHaveAttribute('data-ending-style');
-      });
-      expect(screen.getByTestId('indicator')).toBe(indicator);
+      const commitsBeforeUncheck = indicatorCounts.length;
+
+      try {
+        await user.click(screen.getByText('Uncheck'));
+        flush();
+
+        await waitFor(() => {
+          expect(screen.queryByTestId('indicator-0')).toBe(null);
+        });
+        expect(screen.queryByTestId('indicator-9')).toBe(null);
+      } finally {
+        observer.disconnect();
+      }
+
+      const countsAfterUncheck = indicatorCounts.slice(commitsBeforeUncheck);
+      expect(countsAfterUncheck).toContain(0);
+      expect(countsAfterUncheck.every((count) => count === 0 || count === 10)).toBe(true);
     });
   });
 });

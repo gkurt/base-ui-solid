@@ -3,8 +3,7 @@
 // `<Show>`, `ReactDOM.createPortal` becomes `<Portal mount>` and `useIsoLayoutEffect` a
 // `createEffect`. `user.click` becomes `click` below (focus, click, then settle the microtasks
 // that async validation and focus moves wait on). A `render={<button />}` element becomes the
-// `'button'` tag. The upstream `skipIf(isJSDOM)` 'Form' group is ported and runs in jsdom: its
-// cases only rely on clicks, focus and `FormData`.
+// `'button'` tag.
 // Dropped (React-only):
 // - 'keeps checkbox ids unique in a shared Field.Root during SSR' (both cases, `renderToString`)
 // - 'labels the group rather than pointing Field.Label at one checkbox inside it' (hydration; the
@@ -12,7 +11,7 @@
 // - 'associates Field.Label with a grouped Checkbox during SSR' (all cases, `renderToString`)
 // - 'points parent aria-controls at the children once they register' (both cases, hydration)
 // Adapted: 'keeps omitted defaults isolated between groups in Strict Mode' renders without
-// `React.StrictMode`.
+// `React.StrictMode` (Solid has none).
 import { expect, vi, describe, it } from 'vitest';
 import { createEffect, createSignal, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
@@ -22,6 +21,7 @@ import { Checkbox } from '../checkbox';
 import { Field } from '../field';
 import { Form } from '../form';
 import { describeConformance } from '../../test/describeConformance';
+import { isJSDOM } from '../base-utils/testUtils';
 
 async function flushMicrotasks() {
   for (let i = 0; i < 3; i += 1) {
@@ -43,13 +43,6 @@ describe('<CheckboxGroup />', () => {
     refInstanceof: window.HTMLDivElement,
     render,
   }));
-
-  it('forwards the ref to the root element', () => {
-    let element: HTMLDivElement | undefined;
-    render(() => <CheckboxGroup ref={(el) => (element = el)} />);
-    expect(element).toBeInstanceOf(window.HTMLDivElement);
-    expect(element).toBe(screen.getByRole('group'));
-  });
 
   describe('prop: id', () => {
     it('is forwarded to the root element', () => {
@@ -286,7 +279,7 @@ describe('<CheckboxGroup />', () => {
       expect(blue).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('keeps omitted defaults isolated between groups', async () => {
+    it('keeps omitted defaults isolated between groups in Strict Mode', async () => {
       render(() => (
         <>
           <CheckboxGroup allValues={['a-1', 'a-2']}>
@@ -1442,7 +1435,7 @@ describe('<CheckboxGroup />', () => {
     });
   });
 
-  describe('Form', () => {
+  describe.skipIf(isJSDOM)('Form', () => {
     it('includes the checkbox group value in form submission', () => {
       let formValues: FormDataEntryValue[] | undefined;
       render(() => (
