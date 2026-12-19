@@ -1,6 +1,7 @@
 // Port of packages/react/src/dialog/popup/DialogPopup.test.tsx
-// `popupFocusConformanceTests` (shared suite in `test/`) runs for the modal and non-modal dialog at
-// the end of the top-level describe.
+// `popupFocusConformanceTests` (shared suite in `test/`) runs for the modal and non-modal dialog,
+// and `dialogPopupKeyTests` after it, at the end of the top-level describe (upstream calls
+// `dialogPopupKeyTests` first).
 // Dropped: the browser-only `display: contents` cases and the popup-item return focus cases (they need the
 // ported Menu). The nested dialog count cases run in jsdom by reading the inline CSS variable.
 import { describe, expect, it } from 'vitest';
@@ -12,6 +13,7 @@ import { Dialog } from '..';
 import { AlertDialog } from '../../alert-dialog';
 import { describeConformance } from '../../../test/describeConformance';
 import { popupFocusConformanceTests } from '../../../test/popupFocusConformanceTests';
+import { dialogPopupKeyTests } from '../../../test/dialogPopupKeyTests';
 
 describe('<Dialog.Popup />', () => {
   describeConformance((props) => <Dialog.Popup {...props} />, () => ({
@@ -648,4 +650,6 @@ describe('<Dialog.Popup />', () => {
       });
     });
   });
+
+  dialogPopupKeyTests(Dialog);
 });
