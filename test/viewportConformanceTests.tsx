@@ -453,7 +453,11 @@ export function viewportConformanceTests(config: ViewportTestConfig) {
         });
 
         expect(previousContainer!.textContent).toBe('Content 0');
-        expect(screen.getByText('Content 1')).toBeVisible();
+        // Solid: the containers switch in the same synchronous flush as the trigger change, so the
+        // entering container's animation has not left its `opacity: 0` keyframe yet.
+        await waitFor(() => {
+          expect(screen.getByText('Content 1')).toBeVisible();
+        });
       });
 
       it('shows the latest content after rapid trigger changes', async () => {
