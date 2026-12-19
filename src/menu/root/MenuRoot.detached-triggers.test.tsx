@@ -864,9 +864,7 @@ describe('<MenuRoot />', () => {
       });
     }
 
-    // Skipped: shared-layer bug, a reactive text child of a `useRenderElement` part (here
-    // `<Menu.Item>{state.payload}</Menu.Item>`) renders its first value only.
-    it.skip('opens from each trigger, an item, and both external buttons', async () => {
+    it('opens from each trigger, an item, and both external buttons', async () => {
       const handle = Menu.createHandle<string>();
       render(() => <App handle={handle} />);
 

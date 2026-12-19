@@ -839,7 +839,11 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
   const pendingReturnFocusRef: RefObject<{ cancelled: boolean } | null> = { current: null };
 
   // Track return focus targets and restore focus on unmount/close.
-  createEffect(
+  // Solid: effects re-run on every notification, while upstream's re-runs only when a dependency
+  // changes. A re-run during the closing flush would cancel the pending return-focus job after it
+  // was armed (resetting `preventReturnFocusRef`), so the deps go through a memo compared field by
+  // field.
+  const returnFocusDeps = createMemo(
     () => ({
       disabled: disabled(),
       floating: floating(),
@@ -847,6 +851,17 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
       tree: tree(),
       domReference: domReference(),
     }),
+    {
+      equals: (a, b) =>
+        a.disabled === b.disabled &&
+        a.floating === b.floating &&
+        a.floatingFocusElement === b.floatingFocusElement &&
+        a.tree === b.tree &&
+        a.domReference === b.domReference,
+    },
+  );
+  createEffect(
+    () => returnFocusDeps(),
     (deps) => {
       const {
         floating: floatingElement,
@@ -1102,7 +1117,7 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
           return (
             <FocusGuard
               data-type="inside"
-              ref={mergedBeforeGuardRef ?? undefined}
+              ref={(element: HTMLSpanElement) => mergedBeforeGuardRef?.(element)}
               onFocus={(event) => {
                 if (modal()) {
                   const els = getTabbableContent();
@@ -1131,7 +1146,7 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
           return (
             <FocusGuard
               data-type="inside"
-              ref={mergedAfterGuardRef ?? undefined}
+              ref={(element: HTMLSpanElement) => mergedAfterGuardRef?.(element)}
               onFocus={(event) => {
                 if (modal()) {
                   getTabbableContent()[0]?.focus();

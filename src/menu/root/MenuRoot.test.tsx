@@ -721,9 +721,7 @@ describe('<Menu.Root />', () => {
     });
 
     describe('focus guards', () => {
-      // Skipped: same shared-layer `FloatingFocusManager` return-focus bug as the `openOnHover`
-      // pointer-leave case (see there); the focus guard's close still returns focus to the trigger.
-      it.skip('closes the menu and moves focus to the next element when tabbing forward from the open menu', async () => {
+      it('closes the menu and moves focus to the next element when tabbing forward from the open menu', async () => {
         const user = userEvent.setup();
         render(() => (
           <div>
@@ -901,12 +899,7 @@ describe('<Menu.Root />', () => {
       });
     });
 
-    // Skipped: shared-layer bug in `FloatingFocusManager`'s return-focus effect. Its compute
-    // returns a fresh deps object, so it re-runs (cleanup + re-arm) in the closing flush even
-    // though no dependency changed. The re-run cancels the first cleanup's return job, and that
-    // cancelled job resets `preventReturnFocusRef` before the final cleanup's job reads it, so a
-    // close that must not return focus (hover leave, focus guard) still focuses the trigger.
-    it.skip('does not focus the trigger when it closes because the pointer left', async () => {
+    it('does not focus the trigger when it closes because the pointer left', async () => {
       render(() => <ContainedTriggerMenu triggerProps={{ openOnHover: true, delay: 0 }} />);
       const trigger = screen.getByRole('button', { name: 'Toggle' });
 

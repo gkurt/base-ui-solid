@@ -10,9 +10,7 @@
 // - `ref` is not merged (last wins).
 // Solid-only additions:
 // - `ref` resolves untracked: Solid reads it inside the spread's own effects, and tracking state
-//   there would re-run refs. `children` likewise: reading it in a tracked scope would recreate the
-//   children. Known limit: a lone conditional child (`{cond() ? <X /> : null}`) doesn't update;
-//   use `<Show>` (see PORTING.md).
+//   there would re-run refs. `children` is tracked, like Solid's own prop getters.
 // - Chained handlers keep their identity while the underlying handlers are the same, because
 //   Solid re-binds a handler whenever its identity changes.
 // - Boolean `aria-*` values become `"true"`/`"false"`: Solid 2.0 treats booleans as attribute
@@ -133,6 +131,9 @@ function createMergedProxy<T>(layers: PropsOf[]): T {
         return className;
       }
       case 'children':
+        // Tracked, like Solid's own prop getters: the insert that renders the children owns the
+        // tracking scope, so a lone reactive child (`{label()}`, `{cond() ? <X /> : null}`) updates.
+        return lastValue(layers, key);
       case 'ref': {
         return untrack(() => lastValue(layers, key));
       }

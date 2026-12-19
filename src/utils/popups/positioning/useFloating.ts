@@ -78,15 +78,18 @@ export function useBaseUIFloating(
     setPositionReference,
   };
 
+  // Solid: upstream's context holds the elements of the last render as plain values, and it is
+  // read from handlers and effect callbacks (popup tree lookups, hover intent, list navigation).
+  // These getters therefore read untracked; reactive code reads the store's element keys instead.
   const elements = {
     get reference() {
-      return position.elements.reference;
+      return untrack(() => position.elements.reference);
     },
     get floating() {
-      return position.elements.floating;
+      return untrack(() => position.elements.floating);
     },
     get domReference() {
-      return anchorElement();
+      return untrack(anchorElement);
     },
   };
 

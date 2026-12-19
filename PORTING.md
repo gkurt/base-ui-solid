@@ -78,7 +78,7 @@ A React component body runs on every render. A Solid component body runs once. S
 - A component's `ref` stays in its element props; an upstream `forwardedRef` option becomes optional.
 - Refs whose `null` call matters (e.g. `arrowRef`) take `null` explicitly, and the component calls them from `onCleanup`.
 - jsdom positioning tests stub `documentElement.clientWidth/clientHeight`, element `offsetWidth/offsetHeight` and the anchor's `getBoundingClientRect` (Floating UI measures the floating element from CSS).
-- Children of Base UI parts are read untracked (`mergeProps`): a lone conditional child (`{cond() ? <X /> : null}`) doesn't update. Use `<Show>`, or more than one child.
+- `mergeProps` reads `children` tracked, like Solid's own prop getters (the insert owns the scope), so a lone reactive child (`{label()}`, `{cond() ? <X /> : null}`) updates. Presence checks (`in`) are untracked: a live layer must never subscribe whoever asks whether a key exists.
 - React `onChange` on text inputs becomes `onInput`; `autoFocus` becomes `autofocus` plus `focus()` in `onSettled`.
 - `useState(prop)` + `useValueChanged(prop, set)` becomes a writable derived signal over the prop.
 - A passive effect that upstream relies on running after children's layout effects defers its work with `queueMicrotask`.
@@ -90,6 +90,9 @@ A React component body runs on every render. A Solid component body runs once. S
 - React restores a controlled input after its change event; Solid doesn't. Hidden inputs that mirror a value write the rendered value back after native `change` events.
 - React's checkbox/radio `onChange` comes from `click` (with modifier keys): handle the change from `click`, or build the change details from the click event.
 - Solid runs refs before it sets attributes: work that reads `disabled`/`checked` belongs in an effect, not a ref.
+- Inserting siblings around an element from a `<Show>` in the same fragment re-inserts the element and drops its focus: insert such siblings imperatively.
+- Props that a cleanup reads when the popup unmounts are frozen while unmounting (React reads the last render's props).
+- Effects re-run on every notification; when upstream's effect depends on a set of values and must not re-run for unrelated notifications, compute them in a memo with a field-by-field `equals`.
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).
