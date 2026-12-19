@@ -3,10 +3,14 @@
 // Solid: called once at component setup; everything stays live through getters.
 // - `componentProps` is the component's props object (`render`, `class`, `style` are read from it).
 // - `state` is an object with getters. The state attributes are recomputed when it changes.
-// - `render` is read once: a tag name or `(props, state) => JSX`. React elements (cloned upstream)
-//   have no Solid counterpart.
-// - `enabled` is read once. Conditional parts are wrapped in `<Show>` by their caller.
-import { untrack } from 'solid-js';
+// - `render` is a tag name or `(props, state) => JSX`. React elements (cloned upstream) have no Solid
+//   counterpart. Upstream re-renders with the current `render`; here a change of `render` rebuilds
+//   the element under a new owner (React remounts it too when the element type changes).
+// - `enabled` and `ref` are read once, unless `params` defines them as getters: then a change of
+//   `enabled` mounts or unmounts the element and a change of `ref` re-attaches the element to the
+//   new refs (calling the replaced ones with `null`), as upstream does across rerenders. Most
+//   conditional parts are wrapped in `<Show>` by their caller instead.
+import { createEffect, createMemo, untrack } from 'solid-js';
 import { createLiveProps } from '../base-utils/createLiveProps';
 import { dynamic, type JSX } from '@solidjs/web';
 import { useMergedRefs, useMergedRefsN } from '../base-utils/useMergedRefs';
@@ -39,14 +43,21 @@ export function useRenderElement<
   componentProps: UseRenderElementComponentProps<State>,
   params: UseRenderElementParameters<State, RenderedElementType, TagName, Enabled> = {},
 ): Enabled extends false ? null : JSX.Element {
-  const { ref, props } = params;
+  const { props } = params;
   const state = params.state ?? (EMPTY_OBJECT as State);
+  const liveEnabled = hasGetter(params, 'enabled');
+  const liveRef = hasGetter(params, 'ref');
 
-  if (params.enabled === false) {
+  if (!liveEnabled && params.enabled === false) {
     return null as Enabled extends false ? null : JSX.Element;
   }
 
-  const renderProp = untrack(() => componentProps.render);
+  // Solid: memos, so that an equal value read through a getter doesn't rebuild the element.
+  const renderProp = createMemo(() => componentProps.render);
+  const enabled = liveEnabled ? createMemo(() => params.enabled !== false) : () => true;
+  const ref = liveRef
+    ? createMemo(() => params.ref)
+    : ((value) => () => value)(params.ref);
 
   // Solid: the state attributes' key set changes with the state, so they are a live props object.
   const stateProps = createLiveProps(() =>
@@ -56,31 +67,95 @@ export function useRenderElement<
     ? mergePropsN<Record<string, any>>([stateProps, ...resolveRenderFunctionProps(props)])
     : stateProps;
 
-  const outRef = untrack(() => {
-    const ownRef = mergedProps.ref as Ref<RenderedElementType>;
-    return Array.isArray(ref)
-      ? useMergedRefsN<RenderedElementType>([ownRef, ...ref])
-      : useMergedRefs<RenderedElementType>(ownRef, ref as Ref<RenderedElementType>);
+  let attachedElement: RenderedElementType | null = null;
+  let attachedRef: ((instance: RenderedElementType | null) => void) | null = null;
+
+  const result = createMemo(() => {
+    const currentRender = renderProp();
+    if (!enabled()) {
+      detach();
+      return null;
+    }
+    return untrack(() => {
+      detach();
+      return build(currentRender);
+    });
   });
 
-  const outProps = mergePropsN<Record<string, any>>([
-    mergedProps,
-    {
-      get ref() {
-        return outRef ?? undefined;
-      },
-      get class() {
-        return resolveClassName<State, ClassValue>(componentProps.class, state);
-      },
-      get style() {
-        return resolveStyle(componentProps.style as any, state);
-      },
-    },
-  ]);
+  if (liveRef) {
+    // Solid: the element stays mounted when only the refs change, so the merged ref is swapped.
+    let currentRefs = untrack(ref);
+    createEffect(ref, (nextRefs) => {
+      if (nextRefs === currentRefs) {
+        return;
+      }
+      currentRefs = nextRefs;
+      const element = attachedElement;
+      if (element === null) {
+        return;
+      }
+      attachedRef?.(null);
+      attachedRef = getOutRef(nextRefs) as typeof attachedRef;
+      attachedElement = element;
+      attachedRef?.(element);
+    });
+  }
 
-  return evaluateRenderProp(element, renderProp, outProps, state) as Enabled extends false
-    ? null
-    : JSX.Element;
+  return result as unknown as Enabled extends false ? null : JSX.Element;
+
+  function detach() {
+    if (attachedElement !== null) {
+      attachedRef?.(null);
+    }
+    attachedElement = null;
+    attachedRef = null;
+  }
+
+  function getOutRef(currentRef: typeof params.ref) {
+    return untrack(() => {
+      const ownRef = mergedPropsRef();
+      return Array.isArray(currentRef)
+        ? useMergedRefsN<RenderedElementType>([ownRef, ...currentRef])
+        : useMergedRefs<RenderedElementType>(ownRef, currentRef as Ref<RenderedElementType>);
+    });
+  }
+
+  function mergedPropsRef() {
+    return mergedProps.ref as Ref<RenderedElementType>;
+  }
+
+  function build(currentRender: UseRenderElementComponentProps<State>['render']) {
+    const outRef = getOutRef(ref());
+    const trackedRef =
+      liveEnabled || liveRef
+        ? (instance: RenderedElementType) => {
+            attachedElement = instance;
+            attachedRef = getOutRef(ref()) as typeof attachedRef;
+            attachedRef?.(instance);
+          }
+        : outRef;
+
+    const outProps = mergePropsN<Record<string, any>>([
+      mergedProps,
+      {
+        get ref() {
+          return trackedRef ?? undefined;
+        },
+        get class() {
+          return resolveClassName<State, ClassValue>(componentProps.class, state);
+        },
+        get style() {
+          return resolveStyle(componentProps.style as any, state);
+        },
+      },
+    ]);
+
+    return evaluateRenderProp(element, currentRender, outProps, state);
+  }
+}
+
+function hasGetter(object: object, key: string) {
+  return Object.getOwnPropertyDescriptor(object, key)?.get !== undefined;
 }
 
 function resolveRenderFunctionProps(
