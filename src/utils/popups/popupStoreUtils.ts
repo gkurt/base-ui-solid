@@ -211,7 +211,8 @@ export function usePopupInteractionProps<
   State extends PopupStoreState<unknown>,
   const Key extends keyof State,
 >(
-  store: ReactStore<State, PopupStoreContext<never>, typeof popupStoreSelectors>,
+  // Solid: a `Pick` of the members used, so component stores with other selectors fit (PORTING.md).
+  store: Pick<ReactStore<State, any, any>, 'update' | 'useSyncedValues'>,
   statePart: Pick<State, Key | PopupInteractionPropKey>,
 ) {
   // Solid: synced keys go on reading their accessors after this owner is disposed, so the cleanup

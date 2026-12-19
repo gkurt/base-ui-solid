@@ -1,6 +1,6 @@
 // Port of packages/react/src/internals/labelable-provider/useAriaLabelledBy.ts
 // Solid: the changing arguments are accessors and the result is an accessor.
-import { createEffect, type Accessor } from 'solid-js';
+import { createEffect, untrack, type Accessor } from 'solid-js';
 import { signal } from '../../base-utils/signal';
 import { useBaseUiId } from '../useBaseUiId';
 
@@ -45,7 +45,7 @@ export function useAriaLabelledBy(
           ? undefined
           : getAriaLabelledBy(labelSourceRef.current, generatedId);
 
-      if (fallbackAriaLabelledBy() !== nextAriaLabelledBy) {
+      if (untrack(fallbackAriaLabelledBy) !== nextAriaLabelledBy) {
         setFallbackAriaLabelledBy(nextAriaLabelledBy);
       }
     },

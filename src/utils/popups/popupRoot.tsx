@@ -318,7 +318,10 @@ export function renderPopupRootChildren<Store, Payload>(parameters: {
       {parameters.interactions}
       {(() => {
         const children = parameters.children;
-        return typeof children === 'function'
+        // A payload render function declares its parameter. A zero-argument function is a part's
+        // own output (e.g. a lone `<Dialog.Portal>` returns its `<Show>` accessor): insert it as
+        // is so it stays reactive.
+        return typeof children === 'function' && children.length > 0
           ? untrack(() => (children as PayloadChildRenderFunction<Payload>)(payloadArgument))
           : children;
       })()}

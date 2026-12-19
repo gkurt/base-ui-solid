@@ -1,0 +1,19 @@
+// Port of packages/react/src/dialog/backdrop/DialogBackdropDataAttributes.ts (verbatim)
+import { CommonPopupDataAttributes } from '../../utils/popups/popupStateMapping';
+
+/**
+ * Present when the dialog is open.
+ */
+export const open = CommonPopupDataAttributes.open;
+/**
+ * Present when the dialog is closed.
+ */
+export const closed = CommonPopupDataAttributes.closed;
+/**
+ * Present when the dialog begins animating in.
+ */
+export const startingStyle = CommonPopupDataAttributes.startingStyle;
+/**
+ * Present when the dialog is animating out.
+ */
+export const endingStyle = CommonPopupDataAttributes.endingStyle;

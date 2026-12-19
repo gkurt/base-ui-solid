@@ -151,8 +151,9 @@ export class ReactStore<
     key: Key,
     fn: Accessor<ContextFunction<Context, Key> | undefined>,
   ) {
+    // The callback can run inside an effect's apply phase: resolve the prop handler untracked.
     const stableFunction = ((...args: unknown[]) =>
-      ((fn() ?? NOOP) as (...a: unknown[]) => unknown)(...args)) as ContextFunction<Context, Key>;
+      ((untrack(fn) ?? NOOP) as (...a: unknown[]) => unknown)(...args)) as ContextFunction<Context, Key>;
     (this.context as Record<Key, ContextFunction<Context, Key>>)[key] = stableFunction;
   }
 
