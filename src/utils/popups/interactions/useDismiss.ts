@@ -12,8 +12,9 @@
 // element (the popup itself when it has no positioner), attached while the hook is enabled. React
 // also runs capture handlers for events from portaled descendants of the floating element's React
 // tree; here document capture listeners stand in for them for the popup tree's descendants (nested
-// popups), but not for other portaled content (e.g. a nested Dialog). Presses inside floating
-// elements opened later are still owned by their layer (see `pressLayers`).
+// popups) and for portals rendered inside the floating element's portal (e.g. a nested Dialog, see
+// `isTargetInNestedPortal`). Presses inside floating elements opened later are still owned by their
+// layer (see `pressLayers`).
 import { createEffect, createMemo, onSettled } from 'solid-js';
 import { addEventListener } from '../../../base-utils/addEventListener';
 import { mergeCleanups } from '../../../base-utils/mergeCleanups';
@@ -37,6 +38,7 @@ import { REASONS } from '../../../internals/reasons';
 import { createAttribute } from '../createAttribute';
 import { isEventTargetWithin, isRootElement } from '../element';
 import { isReactEvent, isVirtualClick } from '../event';
+import { getPortalNode, isTargetInNestedPortal } from '../portal/FloatingPortal';
 
 type PressType = 'intentional' | 'sloppy';
 
@@ -818,8 +820,9 @@ export function useDismiss(
       }
 
       // React also runs these for events from portaled descendants of the floating element's React
-      // tree, such as a nested popup. Its popup tree descendants stand in for them: their presses
-      // reach the document's capture phase without passing through this positioner.
+      // tree, such as a nested popup. Its popup tree descendants, and portals rendered inside its
+      // own portal (a nested Dialog, for example), stand in for them: their presses reach the
+      // document's capture phase without passing through this positioner.
       const doc = ownerDocument(positionerElementValue);
       const forDescendants =
         <E extends Event>(handler: (event: E) => void) =>
@@ -827,7 +830,8 @@ export function useDismiss(
           const target = getTarget(event) as Element | null;
           if (
             !contains(positionerElementValue, target) &&
-            tree()?.descendantContains(store.select('popupNodeId'), target, true)
+            (tree()?.descendantContains(store.select('popupNodeId'), target, true) ||
+              isTargetInNestedPortal(getPortalNode(positionerElementValue), target))
           ) {
             handler(event);
           }
