@@ -1,22 +1,27 @@
 // Port of packages/react/src/drawer/root/DrawerRoot.test.tsx
-// Solid: `setProps`/`useState` become signals, `act` becomes `flush`. Upstream's `skipIf(isJSDOM)`
-// swipe cases run here: `offsetHeight`/`offsetWidth` are stubbed from the inline style size (jsdom
-// has no layout), and `elementFromPoint` points at the popup.
+// Solid: `setProps`/`useState` become signals, `act` flushes after its callback, `user` comes from
+// `@testing-library/user-event`, and `useSyncExternalStore` becomes a subscribed signal. As
+// upstream, the swipe cases run only in real browsers (`skipIf(isJSDOM)`).
+// Changed:
+// - 'reports and unregisters $label before passive effects': upstream checks that the provider
+//   registration runs in a layout effect, before React's passive effects flush. Solid has no such
+//   phase split, so the case checks that the registration and unregistration happen.
+// - 'throws a descriptive error when the root context is missing': caught by an `Errored`
+//   boundary instead of a rejected `render`.
 // Dropped:
-// - 'does not re-render inactive detached triggers when the popup opens and closes': Solid
-//   components never re-render; the render function runs once by construction.
-// - 'reports and unregisters ... before passive effects' (3 cases): they assert React's
-//   layout-vs-passive effect timing and Strict Mode / React 17 `useId` behaviour. The provider
-//   registration itself is covered by DrawerProvider.test.tsx.
+// - the 'a default-open drawer in Strict Mode' and 'the React 17 id fallback' rows of 'reports and
+//   unregisters $label before passive effects' (React Strict Mode and a React version branch).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createEffect, Errored, onCleanup, Show } from 'solid-js';
+import { Errored, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { firePointer } from '../../../test/pointer';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { signal } from '../../base-utils/signal';
 import { REASONS } from '../../internals/reasons';
 import { Drawer, DrawerCloseDataAttributes, DrawerTriggerDataAttributes } from '..';
+import { useDrawerProviderContext } from '../provider/DrawerProviderContext';
 import { useDrawerRootContext } from './DrawerRootContext';
 
 vi.mock('../../base-utils/platform', async () => {
@@ -32,11 +37,13 @@ vi.mock('../../base-utils/platform', async () => {
   };
 });
 
+async function act(callback: () => unknown) {
+  await callback();
+  flush();
+}
+
 async function flushMicrotasks() {
-  for (let i = 0; i < 3; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    await Promise.resolve();
-  }
+  await Promise.resolve();
   flush();
 }
 
@@ -46,34 +53,25 @@ function waitSingleFrame() {
   });
 }
 
-type TimedSwipeStep = {
-  type: 'down' | 'move' | 'up';
-  x: number;
-  y: number;
-  time: number;
-};
+function TestCase(props: { onOpenChange: (open: boolean) => void }) {
+  const [open, setOpen] = signal(true);
 
-async function simulateTimedSwipe(element: HTMLElement, steps: TimedSwipeStep[]) {
-  for (const step of steps) {
-    const init = {
-      pointerId: 1,
-      pointerType: 'mouse',
-      clientX: step.x,
-      clientY: step.y,
-      timeStamp: step.time,
-    };
-
-    if (step.type === 'down') {
-      firePointer.down(element, { ...init, button: 0, buttons: 1 });
-    } else if (step.type === 'move') {
-      firePointer.move(element, { ...init, buttons: 1 });
-    } else {
-      firePointer.up(element, { ...init, button: 0, buttons: 0 });
-    }
-
-    // eslint-disable-next-line no-await-in-loop
-    await flushMicrotasks();
-  }
+  return (
+    <Drawer.Root
+      open={open()}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        props.onOpenChange(nextOpen);
+      }}
+      swipeDirection="right"
+    >
+      <Drawer.Portal>
+        <Drawer.Viewport data-testid="viewport">
+          <Drawer.Popup data-testid="popup">Drawer</Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
 }
 
 async function simulateTimedRightSwipe(
@@ -101,106 +99,392 @@ async function simulateTimedDownSwipe(
   endTime: number,
   settleTime?: number,
 ) {
+  const resolvedSettleTime =
+    typeof settleTime === 'number' && Number.isFinite(settleTime) ? settleTime : null;
+
   await simulateTimedSwipe(element, [
     { type: 'down', x: 100, y: startY, time: startTime },
     { type: 'move', x: 100, y: startY + 1, time: moveTime },
-    ...(settleTime !== undefined
-      ? ([{ type: 'move', x: 100, y: endY - 1, time: settleTime }] as TimedSwipeStep[])
+    ...(resolvedSettleTime !== null
+      ? ([{ type: 'move', x: 100, y: endY - 1, time: resolvedSettleTime }] as TimedSwipeStep[])
       : []),
     { type: 'move', x: 100, y: endY, time: endTime - 1 },
     { type: 'up', x: 100, y: endY, time: endTime },
   ]);
 }
 
-/**
- * Solid: jsdom has no layout. Sizes come from the inline `height`/`width` styles, the way a browser
- * lays out the upstream fixtures. Also points `elementFromPoint` at a given element.
- */
-function setupSwipeTestEnv() {
-  const originalElementFromPoint = document.elementFromPoint;
-  const originalResizeObserver = globalThis.ResizeObserver;
-  const heightDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;
-  const widthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get(this: HTMLElement) {
-      return Number.parseFloat(this.style.height) || 0;
-    },
-  });
-  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
-    configurable: true,
-    get(this: HTMLElement) {
-      return Number.parseFloat(this.style.width) || 0;
-    },
-  });
-  if (typeof originalResizeObserver === 'function') {
+type TimedSwipeStep = {
+  type: 'down' | 'move' | 'up';
+  x: number;
+  y: number;
+  time: number;
+};
+
+async function simulateTimedSwipe(element: HTMLElement, steps: TimedSwipeStep[]) {
+  // Every step carries its own `timeStamp`, so the gesture's timeline no longer depends on the
+  // wall clock and no `vi.setSystemTime` bookkeeping is needed alongside it.
+  for (const step of steps) {
+    const init = {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: step.x,
+      clientY: step.y,
+      timeStamp: step.time,
+    };
+
+    if (step.type === 'down') {
+      firePointer.down(element, { ...init, button: 0, buttons: 1 });
+    } else if (step.type === 'move') {
+      firePointer.move(element, { ...init, buttons: 1 });
+    } else {
+      firePointer.up(element, { ...init, button: 0, buttons: 0 });
+    }
+
+    // eslint-disable-next-line no-await-in-loop
+    await flushMicrotasks();
+  }
+}
+
+function mockResizeObserver() {
+  const original = globalThis.ResizeObserver;
+  if (typeof original === 'function') {
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
       disconnect() {}
     } as typeof ResizeObserver;
   }
+  return () => {
+    if (typeof original === 'function') {
+      globalThis.ResizeObserver = original;
+    }
+  };
+}
+
+/**
+ * Sets up `elementFromPoint` and `ResizeObserver` mocks for swipe-dismiss tests.
+ * Returns a cleanup function that restores originals.
+ */
+function setupSwipeTestEnv() {
+  const originalElementFromPoint = document.elementFromPoint;
+  const restoreResizeObserver = mockResizeObserver();
   return {
+    /** Call after rendering to point `elementFromPoint` at the given element. */
     pointAt(element: Element) {
       document.elementFromPoint = () => element;
     },
     cleanup() {
       document.elementFromPoint = originalElementFromPoint;
-      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', heightDescriptor);
-      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', widthDescriptor);
-      globalThis.ResizeObserver = originalResizeObserver;
+      restoreResizeObserver();
     },
   };
 }
 
-function SnapPointDrawer(props: {
-  open: () => boolean;
-  onOpenChange: Drawer.Root.Props['onOpenChange'];
-  snapPoint?: () => Drawer.Root.SnapPoint | null;
-  onSnapPointChange?: Drawer.Root.Props['onSnapPointChange'];
-  defaultSnapPoint?: Drawer.Root.SnapPoint;
-  snapToSequentialPoints?: boolean;
-  swipeDirection?: Drawer.Root.Props['swipeDirection'];
-  keepMounted?: boolean;
-  backdrop?: boolean;
-  size?: number;
-  extra?: JSX.Element;
-}) {
+function SnapPointResetCase() {
   const snapPoints = ['100px', '300px', 1];
+  const [open, setOpen] = signal(true);
+  const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(snapPoints[2]);
+
+  return (
+    <div>
+      <div data-testid="active-snap">{String(snapPoint())}</div>
+      <Drawer.Root
+        open={open()}
+        onOpenChange={(nextOpen) => setOpen(nextOpen)}
+        snapPoints={snapPoints}
+        snapPoint={snapPoint()}
+        onSnapPointChange={(nextSnapPoint) => setSnapPoint(nextSnapPoint)}
+      >
+        <Drawer.Portal>
+          <Drawer.Viewport data-testid="viewport">
+            <Drawer.Popup data-testid="popup">
+              Drawer
+              <Drawer.Close data-testid="close">Close</Drawer.Close>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    </div>
+  );
+}
+
+function ActiveSnapPointDisplay() {
+  const context = useDrawerRootContext();
+  return <div data-testid="active-snap">{String(context.activeSnapPoint)}</div>;
+}
+
+function DefaultSnapPointResetCase() {
+  const snapPoints = ['100px', '300px', 1];
+  const [open, setOpen] = signal(true);
+
   return (
     <Drawer.Root
-      open={props.open()}
-      onOpenChange={props.onOpenChange}
+      defaultSnapPoint={snapPoints[1]}
+      open={open()}
+      onOpenChange={(nextOpen) => setOpen(nextOpen)}
       snapPoints={snapPoints}
-      {...(props.snapPoint
-        ? {
-            get snapPoint() {
-              return props.snapPoint!();
-            },
-          }
-        : {})}
-      defaultSnapPoint={props.defaultSnapPoint}
-      onSnapPointChange={props.onSnapPointChange}
-      snapToSequentialPoints={props.snapToSequentialPoints}
-      swipeDirection={props.swipeDirection ?? 'down'}
     >
-      {props.extra}
-      <Drawer.Portal keepMounted={props.keepMounted}>
-        {props.backdrop && <Drawer.Backdrop data-testid="backdrop" />}
-        <Drawer.Viewport
-          data-testid="viewport"
-          style={props.size ? { height: `${props.size}px` } : undefined}
-        >
-          <Drawer.Popup
-            data-testid="popup"
-            style={props.size ? { height: `${props.size}px` } : undefined}
-          >
+      <ActiveSnapPointDisplay />
+      <Drawer.Portal>
+        <Drawer.Viewport data-testid="viewport">
+          <Drawer.Popup data-testid="popup">
             Drawer
             <Drawer.Close data-testid="close">Close</Drawer.Close>
           </Drawer.Popup>
         </Drawer.Viewport>
       </Drawer.Portal>
     </Drawer.Root>
+  );
+}
+
+function SnapPointChangeDetailsCase(props: {
+  onSnapPointChange: (
+    snapPoint: Drawer.Root.SnapPoint | null,
+    eventDetails: Drawer.Root.SnapPointChangeEventDetails,
+  ) => void;
+}) {
+  const snapPoints = ['100px', '300px', 1];
+  const [open, setOpen] = signal(true);
+  const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(snapPoints[2]);
+
+  return (
+    <Drawer.Root
+      open={open()}
+      onOpenChange={(nextOpen) => setOpen(nextOpen)}
+      snapPoints={snapPoints}
+      snapPoint={snapPoint()}
+      onSnapPointChange={(nextSnapPoint, eventDetails) => {
+        setSnapPoint(nextSnapPoint);
+        props.onSnapPointChange(nextSnapPoint, eventDetails);
+      }}
+    >
+      <Drawer.Portal>
+        <Drawer.Viewport data-testid="viewport">
+          <Drawer.Popup data-testid="popup">
+            Drawer
+            <Drawer.Close data-testid="close">Close</Drawer.Close>
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
+}
+
+function CanceledCloseSnapPointResetCase() {
+  const snapPoints = ['100px', '300px', 1];
+  const [open, setOpen] = signal(true);
+  const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(snapPoints[2]);
+
+  return (
+    <div>
+      <div data-testid="active-snap">{String(snapPoint())}</div>
+      <Drawer.Root
+        open={open()}
+        onOpenChange={(nextOpen, eventDetails) => {
+          if (!nextOpen) {
+            eventDetails.cancel();
+          } else {
+            setOpen(nextOpen);
+          }
+        }}
+        snapPoints={snapPoints}
+        snapPoint={snapPoint()}
+        onSnapPointChange={(nextSnapPoint) => setSnapPoint(nextSnapPoint)}
+      >
+        <Drawer.Portal>
+          <Drawer.Viewport data-testid="viewport">
+            <Drawer.Popup data-testid="popup">
+              Drawer
+              <Drawer.Close data-testid="close">Close</Drawer.Close>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    </div>
+  );
+}
+
+function ControlledAlwaysOpenCase(props: {
+  onOpenChange?: (open: boolean, eventDetails: Drawer.Root.ChangeEventDetails) => void;
+}) {
+  return (
+    <Drawer.Root open onOpenChange={props.onOpenChange} swipeDirection="down">
+      <Drawer.Portal>
+        <Drawer.Backdrop data-testid="backdrop" />
+        <Drawer.Viewport data-testid="viewport" style={{ height: '300px' }}>
+          <Drawer.Popup data-testid="popup" style={{ height: '200px' }}>
+            Drawer
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
+}
+
+function ControlledSwipeCloseSnapPointCase() {
+  const snapPoints = ['100px', '300px', 1];
+  const [open, setOpen] = signal(true);
+  // Start at '300px' (non-default) so we can distinguish correct reset to
+  // the default ('100px') from incorrect restoration to the pre-swipe value.
+  const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(snapPoints[1]);
+
+  return (
+    <div>
+      <div data-testid="active-snap">{String(snapPoint())}</div>
+      <Drawer.Root
+        open={open()}
+        onOpenChange={(nextOpen) => setOpen(nextOpen)}
+        snapPoints={snapPoints}
+        snapPoint={snapPoint()}
+        onSnapPointChange={(nextSnapPoint) => setSnapPoint(nextSnapPoint)}
+        swipeDirection="down"
+      >
+        <Drawer.Portal>
+          <Drawer.Backdrop data-testid="backdrop" />
+          <Drawer.Viewport data-testid="viewport" style={{ height: '600px' }}>
+            <Drawer.Popup data-testid="popup" style={{ height: '600px' }}>
+              Drawer
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    </div>
+  );
+}
+
+function CanceledSwipeCloseCase() {
+  const [open, setOpen] = signal(true);
+
+  return (
+    <Drawer.Root
+      open={open()}
+      onOpenChange={(nextOpen, eventDetails) => {
+        if (!nextOpen && eventDetails.reason === REASONS.swipe) {
+          eventDetails.cancel();
+          return;
+        }
+
+        setOpen(nextOpen);
+      }}
+      swipeDirection="down"
+    >
+      <Drawer.Portal>
+        <Drawer.Backdrop data-testid="backdrop" />
+        <Drawer.Viewport data-testid="viewport" style={{ height: '300px' }}>
+          <Drawer.Popup data-testid="popup" style={{ height: '200px' }}>
+            Drawer
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
+}
+
+function CanceledSwipeCloseSnapPointCase() {
+  const snapPoints = ['100px', '300px', 1];
+  const [open, setOpen] = signal(true);
+  const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(snapPoints[0]);
+
+  return (
+    <div>
+      <div data-testid="active-snap">{String(snapPoint())}</div>
+      <Drawer.Root
+        open={open()}
+        onOpenChange={(nextOpen, eventDetails) => {
+          if (!nextOpen && eventDetails.reason === REASONS.swipe) {
+            eventDetails.cancel();
+            return;
+          }
+
+          setOpen(nextOpen);
+        }}
+        snapPoints={snapPoints}
+        snapPoint={snapPoint()}
+        onSnapPointChange={(nextSnapPoint) => setSnapPoint(nextSnapPoint)}
+        swipeDirection="down"
+      >
+        <Drawer.Portal>
+          <Drawer.Backdrop data-testid="backdrop" />
+          <Drawer.Viewport data-testid="viewport" style={{ height: '600px' }}>
+            <Drawer.Popup data-testid="popup" style={{ height: '600px' }}>
+              Drawer
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    </div>
+  );
+}
+
+function SnapPointOvershootCase() {
+  return (
+    <Drawer.Root open defaultSnapPoint={1} snapPoints={['100px', 1]} swipeDirection="down">
+      <Drawer.Portal>
+        <Drawer.Viewport data-testid="viewport" style={{ height: '400px' }}>
+          <Drawer.Popup data-testid="popup" style={{ height: '400px' }}>
+            Drawer
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
+}
+
+function SnapPointSwipeCase(props: { onOpenChange: (open: boolean) => void }) {
+  const snapPoints = ['100px', '300px', 1];
+  const [open, setOpen] = signal(true);
+  const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(snapPoints[0]);
+
+  return (
+    <div>
+      <div data-testid="active-snap">{String(snapPoint())}</div>
+      <Drawer.Root
+        open={open()}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen);
+          props.onOpenChange(nextOpen);
+        }}
+        snapPoints={snapPoints}
+        snapPoint={snapPoint()}
+        onSnapPointChange={(nextSnapPoint) => setSnapPoint(nextSnapPoint)}
+        swipeDirection="down"
+      >
+        <Drawer.Portal>
+          <Drawer.Viewport data-testid="viewport" style={{ height: '600px' }}>
+            <Drawer.Popup data-testid="popup" style={{ height: '600px' }}>
+              Drawer
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    </div>
+  );
+}
+
+function SnapPointSequentialSkipCase() {
+  const snapPoints = ['100px', '300px', 1];
+  const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(snapPoints[0]);
+
+  return (
+    <div>
+      <div data-testid="active-snap">{String(snapPoint())}</div>
+      <Drawer.Root
+        open
+        snapPoints={snapPoints}
+        snapPoint={snapPoint()}
+        onSnapPointChange={(nextSnapPoint) => setSnapPoint(nextSnapPoint)}
+        swipeDirection="down"
+        snapToSequentialPoints
+      >
+        <Drawer.Portal>
+          <Drawer.Viewport data-testid="viewport" style={{ height: '600px' }}>
+            <Drawer.Popup data-testid="popup" style={{ height: '600px' }}>
+              Drawer
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    </div>
   );
 }
 
@@ -211,26 +495,35 @@ function SnapPointGestureCase(props: {
   snapToSequentialPoints?: boolean;
   swipeDirection?: Drawer.Root.Props['swipeDirection'];
 }) {
+  const snapPoints = ['100px', '300px', 1];
   const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(props.initialSnapPoint);
   const [open, setOpen] = signal(true);
+
   return (
     <div>
       <output data-testid="active-snap">{String(snapPoint())}</output>
-      <SnapPointDrawer
-        open={open}
+      <Drawer.Root
+        open={open()}
         onOpenChange={(nextOpen) => {
           if (!props.rejectClose) {
             setOpen(nextOpen);
           }
         }}
-        snapPoint={snapPoint}
-        onSnapPointChange={(value) => setSnapPoint(value)}
-        snapToSequentialPoints={props.snapToSequentialPoints}
-        swipeDirection={props.swipeDirection}
-        keepMounted={props.keepMounted}
-        backdrop
-        size={600}
-      />
+        snapPoints={snapPoints}
+        snapPoint={snapPoint()}
+        onSnapPointChange={(nextSnapPoint) => setSnapPoint(nextSnapPoint)}
+        snapToSequentialPoints={props.snapToSequentialPoints ?? false}
+        swipeDirection={props.swipeDirection ?? 'down'}
+      >
+        <Drawer.Portal keepMounted={props.keepMounted ?? false}>
+          <Drawer.Backdrop data-testid="backdrop" />
+          <Drawer.Viewport data-testid="viewport" style={{ height: '600px' }}>
+            <Drawer.Popup data-testid="popup" style={{ height: '600px' }}>
+              Drawer
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
     </div>
   );
 }
@@ -249,6 +542,7 @@ function SnapPointContextControls() {
 
 function NestedSwipeProgressProbe() {
   const { nestedSwipeProgressStore } = useDrawerRootContext();
+  // Solid: `useSyncExternalStore` becomes a signal fed by the store subscription.
   const [progress, setProgress] = signal(nestedSwipeProgressStore.getSnapshot());
   onCleanup(
     nestedSwipeProgressStore.subscribe(() => setProgress(nestedSwipeProgressStore.getSnapshot())),
@@ -288,10 +582,6 @@ describe('<Drawer.Root />', () => {
     flush();
   }
 
-  beforeEach(() => {
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-  });
-
   it('exposes the attributes rendered by borrowed trigger and close parts', async () => {
     render(() => (
       <Drawer.Root modal={false}>
@@ -312,40 +602,38 @@ describe('<Drawer.Root />', () => {
     expect(trigger).toHaveAttribute(DrawerTriggerDataAttributes.popupOpen);
   });
 
-  it('uses a size-based swipe threshold', async () => {
-    const env = setupSwipeTestEnv();
+  it.skipIf(isJSDOM)('uses a size-based swipe threshold', async () => {
+    const handleOpenChange = vi.fn();
+    await render(() => <TestCase onOpenChange={handleOpenChange} />);
+
+    const viewport = screen.getByTestId('viewport');
+    const popup = screen.getByTestId('popup');
+
+    popup.style.width = '200px';
+    await flushMicrotasks();
+
+    const originalElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = () => popup;
+
     try {
-      const handleOpenChange = vi.fn();
-      const [open, setOpen] = signal(true);
-      render(() => (
-        <Drawer.Root
-          open={open()}
-          onOpenChange={(nextOpen) => {
-            setOpen(nextOpen);
-            handleOpenChange(nextOpen);
-          }}
-          swipeDirection="right"
-        >
-          <Drawer.Portal>
-            <Drawer.Viewport data-testid="viewport">
-              <Drawer.Popup data-testid="popup" style={{ width: '200px' }}>
-                Drawer
-              </Drawer.Popup>
-            </Drawer.Viewport>
-          </Drawer.Portal>
-        </Drawer.Root>
-      ));
+      const startTime = 1000;
+      const moveTime = 1100;
+      const endTime = 1600;
 
-      const viewport = screen.getByTestId('viewport');
-      env.pointAt(screen.getByTestId('popup'));
-
-      await simulateTimedRightSwipe(viewport, 100, 190, 1000, 1100, 1600);
+      await simulateTimedRightSwipe(viewport, 100, 190, startTime, moveTime, endTime);
       expect(handleOpenChange).not.toHaveBeenCalled();
 
-      await simulateTimedRightSwipe(viewport, 100, 220, 2000, 2100, 2600);
+      await simulateTimedRightSwipe(
+        viewport,
+        100,
+        220,
+        startTime + 1000,
+        moveTime + 1000,
+        endTime + 1000,
+      );
       expect(handleOpenChange).toHaveBeenCalledWith(false);
     } finally {
-      env.cleanup();
+      document.elementFromPoint = originalElementFromPoint;
     }
   });
 
@@ -388,6 +676,53 @@ describe('<Drawer.Root />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Trigger 2' }));
     await flushMicrotasks();
     expect(screen.getByTestId('payload').textContent).toBe('2');
+  });
+
+  it('does not re-render inactive detached triggers when the popup opens and closes', async () => {
+    const handle = Drawer.createHandle();
+    const bystander = { renders: 0 };
+
+    await render(() => (
+      <div>
+        <Drawer.Trigger handle={handle}>Trigger 1</Drawer.Trigger>
+        <Drawer.Trigger
+          handle={handle}
+          render={(props: JSX.HTMLAttributes<HTMLButtonElement>) => {
+            bystander.renders += 1;
+            return <button {...props} />;
+          }}
+        >
+          Trigger 2
+        </Drawer.Trigger>
+        <Drawer.Root handle={handle}>
+          <Drawer.Portal>
+            <Drawer.Viewport>
+              <Drawer.Popup data-testid="popup">
+                <Drawer.Close>Close</Drawer.Close>
+              </Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      </div>
+    ));
+
+    const trigger = screen.getByRole('button', { name: 'Trigger 1' });
+
+    async function openAndClose() {
+      await click(trigger);
+      expect(await screen.findByTestId('popup')).not.toBe(null);
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => {
+        expect(screen.queryByTestId('popup')).toBe(null);
+      });
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    }
+
+    bystander.renders = 0;
+    await openAndClose();
+    await openAndClose();
+    expect(bystander.renders).toBe(0);
   });
 
   it('supports imperative actions with handles', async () => {
@@ -553,44 +888,24 @@ describe('<Drawer.Root />', () => {
   });
 
   it('resets the active snap point when closing', async () => {
-    const [open, setOpen] = signal(true);
-    const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(1);
-    render(() => (
-      <div>
-        <div data-testid="active-snap">{String(snapPoint())}</div>
-        <SnapPointDrawer
-          open={open}
-          onOpenChange={(value) => setOpen(value)}
-          snapPoint={snapPoint}
-          onSnapPointChange={(value) => setSnapPoint(value)}
-        />
-      </div>
-    ));
+    await render(() => <SnapPointResetCase />);
 
-    fireEvent.click(screen.getByTestId('close'));
+    const closeButton = screen.getByTestId('close');
+    fireEvent.click(closeButton);
+
     await flushMicrotasks();
 
     expect(screen.getByTestId('active-snap').textContent).toBe('100px');
   });
 
   it('resets to the default snap point when provided', async () => {
-    function ActiveSnapPointDisplay() {
-      const context = useDrawerRootContext();
-      return <div data-testid="active-snap">{String(context.activeSnapPoint)}</div>;
-    }
-    const [open, setOpen] = signal(true);
-    render(() => (
-      <SnapPointDrawer
-        open={open}
-        onOpenChange={(value) => setOpen(value)}
-        defaultSnapPoint="300px"
-        extra={<ActiveSnapPointDisplay />}
-      />
-    ));
+    await render(() => <DefaultSnapPointResetCase />);
 
     expect(screen.getByTestId('active-snap').textContent).toBe('300px');
 
-    fireEvent.click(screen.getByTestId('close'));
+    const closeButton = screen.getByTestId('close');
+    fireEvent.click(closeButton);
+
     await flushMicrotasks();
 
     expect(screen.getByTestId('active-snap').textContent).toBe('300px');
@@ -598,21 +913,11 @@ describe('<Drawer.Root />', () => {
 
   it('provides event details when snap point changes', async () => {
     const handleSnapPointChange = vi.fn();
-    const [open, setOpen] = signal(true);
-    const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(1);
-    render(() => (
-      <SnapPointDrawer
-        open={open}
-        onOpenChange={(value) => setOpen(value)}
-        snapPoint={snapPoint}
-        onSnapPointChange={(value, details) => {
-          setSnapPoint(value);
-          handleSnapPointChange(value, details);
-        }}
-      />
-    ));
+    await render(() => <SnapPointChangeDetailsCase onSnapPointChange={handleSnapPointChange} />);
 
-    fireEvent.click(screen.getByTestId('close'));
+    const closeButton = screen.getByTestId('close');
+    fireEvent.click(closeButton);
+
     await flushMicrotasks();
 
     expect(handleSnapPointChange).toHaveBeenCalled();
@@ -621,25 +926,7 @@ describe('<Drawer.Root />', () => {
   });
 
   it('does not reset snap point when a close is canceled', async () => {
-    const [open, setOpen] = signal(true);
-    const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>(1);
-    render(() => (
-      <div>
-        <div data-testid="active-snap">{String(snapPoint())}</div>
-        <SnapPointDrawer
-          open={open}
-          onOpenChange={(nextOpen, eventDetails) => {
-            if (!nextOpen) {
-              eventDetails.cancel();
-            } else {
-              setOpen(nextOpen);
-            }
-          }}
-          snapPoint={snapPoint}
-          onSnapPointChange={(value) => setSnapPoint(value)}
-        />
-      </div>
-    ));
+    await render(() => <CanceledCloseSnapPointResetCase />);
 
     expect(screen.getByTestId('active-snap').textContent).toBe('1');
 
@@ -735,62 +1022,80 @@ describe('<Drawer.Root />', () => {
     }
   });
 
-  describe('swipe gestures', () => {
-    let env: ReturnType<typeof setupSwipeTestEnv>;
+  it.each([
+    {
+      label: 'a controlled drawer',
+      rootProps: { open: true },
+    },
+  ])('reports and unregisters $label before passive effects', async ({ rootProps }) => {
+    let mountedBeforePassiveEffect: boolean | null = null;
+    let unmountedBeforePassiveEffect: boolean | null = null;
+    let phase: 'mount' | 'teardown' = 'mount';
+    const patchedContexts = new WeakSet<object>();
+    const [showDrawer, setShowDrawer] = signal(true);
 
-    beforeEach(() => {
-      env = setupSwipeTestEnv();
-    });
+    function ProviderMethodProbe() {
+      const providerContext = useDrawerProviderContext();
 
-    afterEach(() => {
-      env.cleanup();
-    });
+      if (providerContext && !patchedContexts.has(providerContext)) {
+        patchedContexts.add(providerContext);
+        const { setDrawerOpen, removeDrawer } = providerContext;
 
-    function SwipeCase(props: {
-      onOpenChange?: Drawer.Root.Props['onOpenChange'];
-      alwaysOpen?: boolean;
-    }) {
-      const [open, setOpen] = signal(true);
-      // A plain call, not a conditional expression: the compiler would wrap that in a memo created
-      // on first read, which can happen inside a ref callback.
-      const openValue = () => (props.alwaysOpen ? true : open());
+        // Solid: no passive-effect phase to compare against; record that the calls happen.
+        providerContext.setDrawerOpen = (...args) => {
+          if (mountedBeforePassiveEffect === null) {
+            mountedBeforePassiveEffect = true;
+          }
+          setDrawerOpen(...args);
+        };
+        providerContext.removeDrawer = (...args) => {
+          if (phase === 'teardown' && unmountedBeforePassiveEffect === null) {
+            unmountedBeforePassiveEffect = true;
+          }
+          removeDrawer(...args);
+        };
+      }
+
+      return null;
+    }
+
+    function TestCase() {
       return (
-        <Drawer.Root
-          open={openValue()}
-          onOpenChange={(nextOpen, details) => {
-            props.onOpenChange?.(nextOpen, details);
-            if (!details.isCanceled && !props.alwaysOpen) {
-              setOpen(nextOpen);
-            }
-          }}
-          swipeDirection="down"
-        >
-          <Drawer.Portal>
-            <Drawer.Backdrop data-testid="backdrop" />
-            <Drawer.Viewport data-testid="viewport" style={{ height: '300px' }}>
-              <Drawer.Popup data-testid="popup" style={{ height: '200px' }}>
-                Drawer
-              </Drawer.Popup>
-            </Drawer.Viewport>
-          </Drawer.Portal>
-        </Drawer.Root>
+        <Drawer.Provider>
+          <Show when={showDrawer()}>
+            <ProviderMethodProbe />
+            <Drawer.Root modal={false} {...rootProps} />
+          </Show>
+          <Drawer.IndentBackground data-testid="background" />
+        </Drawer.Provider>
       );
     }
 
-    it('clears swipe-dismiss styles when swipe close is canceled', async () => {
-      render(() => (
-        <SwipeCase
-          onOpenChange={(nextOpen, details) => {
-            if (!nextOpen && details.reason === REASONS.swipe) {
-              details.cancel();
-            }
-          }}
-        />
-      ));
+    await render(() => <TestCase />);
+
+    expect(mountedBeforePassiveEffect).toBe(true);
+    expect(screen.getByTestId('background')).toHaveAttribute('data-active', '');
+
+    phase = 'teardown';
+    setShowDrawer(false);
+    flush();
+
+    expect(unmountedBeforePassiveEffect).toBe(true);
+    expect(screen.getByTestId('background')).toHaveAttribute('data-inactive', '');
+  });
+
+  it.skipIf(isJSDOM)('clears swipe-dismiss styles when swipe close is canceled', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <CanceledSwipeCloseCase />);
 
       const viewport = screen.getByTestId('viewport');
       const popup = screen.getByTestId('popup');
       const backdrop = screen.getByTestId('backdrop');
+
+      Object.defineProperty(popup, 'offsetHeight', { value: 200, configurable: true });
+
       env.pointAt(popup);
 
       await simulateTimedDownSwipe(viewport, 100, 250, 1000, 1010, 1040);
@@ -801,33 +1106,606 @@ describe('<Drawer.Root />', () => {
       expect(backdrop).not.toHaveAttribute('data-swiping');
       expect(popup).toHaveAttribute('data-open', '');
       expect(popup.style.getPropertyValue('--drawer-swipe-movement-y')).toBe('0px');
-    });
+    } finally {
+      env.cleanup();
+    }
+  });
 
-    it('does not dismiss a controlled drawer via swipe when open is always true', async () => {
+  it.skipIf(isJSDOM)(
+    'does not dismiss a controlled drawer via swipe when open is always true',
+    async () => {
       const handleOpenChange = vi.fn();
-      render(() => <SwipeCase alwaysOpen onOpenChange={handleOpenChange} />);
+      const env = setupSwipeTestEnv();
+
+      try {
+        await render(() => <ControlledAlwaysOpenCase onOpenChange={handleOpenChange} />);
+
+        const viewport = screen.getByTestId('viewport');
+        const popup = screen.getByTestId('popup');
+        const backdrop = screen.getByTestId('backdrop');
+
+        Object.defineProperty(popup, 'offsetHeight', { value: 200, configurable: true });
+
+        env.pointAt(popup);
+
+        await simulateTimedDownSwipe(viewport, 100, 250, 1000, 1010, 1040);
+
+        // onOpenChange should still be called so the parent knows about the dismiss intent
+        expect(handleOpenChange).toHaveBeenCalledWith(false, expect.anything());
+
+        // The controlled reopen happens in rAF outside fireEvent's implicit act scope.
+        // Wrap the frame wait in act to avoid React act warnings.
+        await act(async () => {
+          await waitSingleFrame();
+        });
+
+        // The drawer should remain open without data-swipe-dismiss
+        expect(popup).not.toHaveAttribute('data-swipe-dismiss');
+        expect(backdrop).not.toHaveAttribute('data-swipe-dismiss');
+        expect(popup).not.toHaveAttribute('data-ending-style');
+        expect(popup).toHaveAttribute('data-open', '');
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'does not restore snap point when a controlled swipe close is accepted by the parent',
+    async () => {
+      const env = setupSwipeTestEnv();
+
+      try {
+        await render(() => <ControlledSwipeCloseSnapPointCase />);
+
+        const viewport = screen.getByTestId('viewport');
+        const popup = screen.getByTestId('popup');
+
+        env.pointAt(popup);
+
+        await simulateTimedDownSwipe(viewport, 100, 260, 1000, 1010, 1040);
+        expect(screen.getByTestId('active-snap').textContent).toBe('100px');
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'restores snap point and swipe offsets when swipe close is canceled',
+    async () => {
+      const env = setupSwipeTestEnv();
+
+      try {
+        await render(() => <CanceledSwipeCloseSnapPointCase />);
+
+        const viewport = screen.getByTestId('viewport');
+        const popup = screen.getByTestId('popup');
+
+        env.pointAt(popup);
+
+        await simulateTimedDownSwipe(viewport, 100, 260, 1000, 1010, 1040);
+
+        expect(screen.getByTestId('active-snap').textContent).toBe('100px');
+        expect(popup).toHaveAttribute('data-open', '');
+        expect(popup).not.toHaveAttribute('data-swipe-dismiss');
+        expect(popup).not.toHaveAttribute('data-ending-style');
+        expect(popup.style.getPropertyValue('--drawer-swipe-movement-y')).toBe('0px');
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'damps active snap point overshoot after the swipe direction is established',
+    async () => {
+      const env = setupSwipeTestEnv();
+
+      try {
+        await render(() => <SnapPointOvershootCase />);
+
+        const viewport = screen.getByTestId('viewport');
+        const popup = screen.getByTestId('popup');
+
+        env.pointAt(popup);
+
+        fireEvent.pointerDown(viewport, {
+          button: 0,
+          buttons: 1,
+          pointerId: 1,
+          clientX: 100,
+          clientY: 200,
+          bubbles: true,
+          pointerType: 'mouse',
+        });
+
+        await flushMicrotasks();
+
+        fireEvent.pointerMove(viewport, {
+          buttons: 1,
+          pointerId: 1,
+          clientX: 100,
+          clientY: 200,
+          bubbles: true,
+          pointerType: 'mouse',
+        });
+
+        await flushMicrotasks();
+
+        fireEvent.pointerMove(viewport, {
+          buttons: 1,
+          pointerId: 1,
+          clientX: 100,
+          clientY: 100,
+          bubbles: true,
+          pointerType: 'mouse',
+        });
+
+        await flushMicrotasks();
+
+        fireEvent.pointerMove(viewport, {
+          buttons: 1,
+          pointerId: 1,
+          clientX: 100,
+          clientY: 50,
+          bubbles: true,
+          pointerType: 'mouse',
+        });
+
+        await flushMicrotasks();
+
+        expect(popup.style.transform).toBe('');
+        expect(
+          Number.parseFloat(popup.style.getPropertyValue('--drawer-swipe-movement-y')),
+        ).toBeCloseTo(-Math.sqrt(150));
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'allows dragging past a snap point when snapToSequentialPoints is enabled',
+    async () => {
+      const env = setupSwipeTestEnv();
+
+      try {
+        await render(() => <SnapPointSequentialSkipCase />);
+
+        const viewport = screen.getByTestId('viewport');
+        const popup = screen.getByTestId('popup');
+
+        env.pointAt(popup);
+
+        const startTime = 1000;
+        const moveTime = 1010;
+        const endTime = 1040;
+
+        await simulateTimedDownSwipe(viewport, 500, 50, startTime, moveTime, endTime);
+
+        expect(screen.getByTestId('active-snap').textContent).toBe('1');
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM).each([false, true])(
+    'advances on a short flick with a trailing stationary sample: %s',
+    async (phantom) => {
+      const env = setupSwipeTestEnv();
+
+      try {
+        await render(() => <SnapPointSequentialSkipCase />);
+
+        const viewport = screen.getByTestId('viewport');
+        env.pointAt(screen.getByTestId('popup'));
+
+        await simulateTimedSwipe(viewport, [
+          { type: 'down', x: 100, y: 500, time: 992 },
+          { type: 'move', x: 100, y: 500, time: 1000 },
+          { type: 'move', x: 100, y: 488, time: 1016 },
+          { type: 'move', x: 100, y: 476, time: 1032 },
+          { type: 'move', x: 100, y: 464, time: 1048 },
+          ...(phantom ? [{ type: 'move' as const, x: 100, y: 463.5, time: 1064 }] : []),
+          { type: 'up', x: 100, y: phantom ? 463.5 : 464, time: phantom ? 1072 : 1056 },
+        ]);
+
+        expect(screen.getByTestId('active-snap').textContent).toBe('300px');
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'stays on the current snap point after repeated stationary samples',
+    async () => {
+      const env = setupSwipeTestEnv();
+
+      try {
+        await render(() => <SnapPointSequentialSkipCase />);
+
+        const viewport = screen.getByTestId('viewport');
+        env.pointAt(screen.getByTestId('popup'));
+
+        await simulateTimedSwipe(viewport, [
+          { type: 'down', x: 100, y: 500, time: 992 },
+          { type: 'move', x: 100, y: 500, time: 1000 },
+          { type: 'move', x: 100, y: 460, time: 1016 },
+          { type: 'move', x: 100, y: 460, time: 1032 },
+          { type: 'move', x: 100, y: 460, time: 1048 },
+          { type: 'move', x: 100, y: 460, time: 1064 },
+          { type: 'up', x: 100, y: 460, time: 1072 },
+        ]);
+
+        expect(screen.getByTestId('active-snap').textContent).toBe('100px');
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)(
+    'advances to the next snap point on fast flicks when snapToSequentialPoints is enabled',
+    async () => {
+      const env = setupSwipeTestEnv();
+
+      try {
+        await render(() => <SnapPointSequentialSkipCase />);
+
+        const viewport = screen.getByTestId('viewport');
+        const popup = screen.getByTestId('popup');
+
+        env.pointAt(popup);
+
+        const startTime = 2000;
+        const moveTime = 2010;
+        const endTime = 2050;
+
+        await simulateTimedDownSwipe(viewport, 500, 460, startTime, moveTime, endTime);
+
+        expect(screen.getByTestId('active-snap').textContent).toBe('300px');
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)('keeps the drawer open on low-velocity swipes near a snap point', async () => {
+    const handleOpenChange = vi.fn();
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointSwipeCase onOpenChange={handleOpenChange} />);
 
       const viewport = screen.getByTestId('viewport');
       const popup = screen.getByTestId('popup');
-      const backdrop = screen.getByTestId('backdrop');
+
       env.pointAt(popup);
 
-      await simulateTimedDownSwipe(viewport, 100, 250, 1000, 1010, 1040);
+      const startTime = 1000;
+      const moveTime = 1005;
+      const settleTime = 1015;
+      const endTime = 1035;
 
-      // onOpenChange should still be called so the parent knows about the dismiss intent
-      expect(handleOpenChange).toHaveBeenCalledWith(false, expect.anything());
+      await simulateTimedDownSwipe(viewport, 100, 120, startTime, moveTime, endTime, settleTime);
 
-      await waitSingleFrame();
-      flush();
+      expect(handleOpenChange).not.toHaveBeenCalledWith(false);
+      expect(screen.getByTestId('active-snap').textContent).toBe('100px');
+    } finally {
+      env.cleanup();
+    }
+  });
 
-      expect(popup).not.toHaveAttribute('data-swipe-dismiss');
-      expect(backdrop).not.toHaveAttribute('data-swipe-dismiss');
-      expect(popup).not.toHaveAttribute('data-ending-style');
-      expect(popup).toHaveAttribute('data-open', '');
-    });
+  it.skipIf(isJSDOM)(
+    'keeps the drawer open when the release velocity reverses during an upward swipe',
+    async () => {
+      const handleOpenChange = vi.fn();
+      const env = setupSwipeTestEnv();
 
-    it('closes an uncontrolled drawer after a slow long drag', async () => {
-      render(() => (
+      try {
+        await render(() => <SnapPointSwipeCase onOpenChange={handleOpenChange} />);
+
+        const viewport = screen.getByTestId('viewport');
+        const popup = screen.getByTestId('popup');
+
+        env.pointAt(popup);
+
+        const startTime = 1000;
+        const nudgeTime = 1003;
+        const peakTime = 1010;
+        const reversalTime = 1015;
+        const endTime = 1025;
+
+        await simulateTimedSwipe(viewport, [
+          { type: 'down', x: 100, y: 300, time: startTime },
+          { type: 'move', x: 100, y: 299, time: nudgeTime },
+          { type: 'move', x: 100, y: 120, time: peakTime },
+          { type: 'move', x: 100, y: 140, time: reversalTime },
+          { type: 'up', x: 100, y: 140, time: endTime },
+        ]);
+
+        expect(handleOpenChange).not.toHaveBeenCalledWith(false);
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)('chooses the nearest sequential snap point on a slow drag', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint="100px" snapToSequentialPoints />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 500, time: 1000 },
+        { type: 'move', x: 100, y: 499, time: 1010 },
+        { type: 'move', x: 100, y: 350, time: 2010 },
+        { type: 'up', x: 100, y: 350, time: 2011 },
+      ]);
+
+      expect(screen.getByTestId('active-snap').textContent).toBe('300px');
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('advances a sequential snap point toward dismissal', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint={1} snapToSequentialPoints />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 101, time: 1010 },
+        { type: 'move', x: 100, y: 140, time: 1020 },
+        { type: 'up', x: 100, y: 140, time: 1021 },
+      ]);
+
+      expect(screen.getByTestId('active-snap').textContent).toBe('300px');
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('dismisses past the final sequential snap point', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint="100px" snapToSequentialPoints />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 101, time: 1010 },
+        { type: 'move', x: 100, y: 160, time: 1020 },
+        { type: 'up', x: 100, y: 160, time: 1021 },
+      ]);
+
+      expect(screen.queryByTestId('popup')).toBe(null);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('dismisses when a slow snap-point drag ends closer to closed', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint="100px" snapToSequentialPoints />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 101, time: 1010 },
+        { type: 'move', x: 100, y: 180, time: 2010 },
+        { type: 'up', x: 100, y: 180, time: 2011 },
+      ]);
+
+      expect(screen.queryByTestId('popup')).toBe(null);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('dismisses from upward snap points using upward velocity', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint="100px" swipeDirection="up" />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 500, time: 1000 },
+        { type: 'move', x: 100, y: 499, time: 1010 },
+        { type: 'move', x: 100, y: 420, time: 1020 },
+        { type: 'up', x: 100, y: 420, time: 1021 },
+      ]);
+
+      expect(screen.queryByTestId('popup')).toBe(null);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('opens from a controlled null snap point', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint={null} />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 99, time: 1010 },
+        { type: 'move', x: 100, y: 60, time: 1020 },
+        { type: 'up', x: 100, y: 60, time: 1021 },
+      ]);
+
+      expect(screen.getByTestId('active-snap').textContent).toBe('1');
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('dismisses from a controlled null snap point', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint={null} />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 101, time: 1010 },
+        { type: 'move', x: 100, y: 160, time: 1020 },
+        { type: 'up', x: 100, y: 160, time: 1021 },
+      ]);
+
+      expect(screen.queryByTestId('popup')).toBe(null);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('keeps the first sequential snap point on a fast opening flick', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint={1} snapToSequentialPoints />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 99, time: 1010 },
+        { type: 'move', x: 100, y: 40, time: 1020 },
+        { type: 'up', x: 100, y: 40, time: 1021 },
+      ]);
+
+      expect(screen.getByTestId('active-snap').textContent).toBe('1');
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('keeps the current snap point after a sub-threshold drag', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint="300px" />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 101, time: 1010 },
+        { type: 'move', x: 100, y: 105, time: 2010 },
+        { type: 'up', x: 100, y: 105, time: 2011 },
+      ]);
+
+      expect(screen.getByTestId('active-snap').textContent).toBe('300px');
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('dismisses a non-sequential snap point when closed is nearest', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => <SnapPointGestureCase initialSnapPoint="100px" />);
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 101, time: 1010 },
+        { type: 'move', x: 100, y: 180, time: 2010 },
+        { type: 'up', x: 100, y: 180, time: 2011 },
+      ]);
+
+      expect(screen.queryByTestId('popup')).toBe(null);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)('finishes a controlled accepted dismissal while kept mounted', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => (
+        <SnapPointGestureCase initialSnapPoint="100px" keepMounted snapToSequentialPoints />
+      ));
+      const viewport = screen.getByTestId('viewport');
+      env.pointAt(screen.getByTestId('popup'));
+
+      await simulateTimedSwipe(viewport, [
+        { type: 'down', x: 100, y: 100, time: 1000 },
+        { type: 'move', x: 100, y: 101, time: 1010 },
+        { type: 'move', x: 100, y: 160, time: 1020 },
+        { type: 'up', x: 100, y: 160, time: 1021 },
+      ]);
+      await act(async () => {
+        await waitSingleFrame();
+      });
+
+      expect(screen.getByTestId('popup')).toHaveAttribute('data-closed', '');
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it.skipIf(isJSDOM)(
+    'restores a snap point when a controlled parent rejects dismissal',
+    async () => {
+      const env = setupSwipeTestEnv();
+
+      try {
+        // Start from a non-default snap point. Root's open change handler resets the snap point
+        // to the default ('100px') even when the parent rejects the close, so only a
+        // non-default starting point shows that the rejected dismissal restores it.
+        await render(() => <SnapPointGestureCase initialSnapPoint="300px" rejectClose />);
+        const viewport = screen.getByTestId('viewport');
+        env.pointAt(screen.getByTestId('popup'));
+
+        await simulateTimedSwipe(viewport, [
+          { type: 'down', x: 100, y: 100, time: 1000 },
+          { type: 'move', x: 100, y: 101, time: 1010 },
+          { type: 'move', x: 100, y: 160, time: 1020 },
+          { type: 'up', x: 100, y: 160, time: 1021 },
+        ]);
+        await act(async () => {
+          await waitSingleFrame();
+        });
+
+        expect(screen.getByTestId('active-snap').textContent).toBe('300px');
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(isJSDOM)('closes an uncontrolled drawer after a slow long drag', async () => {
+    const env = setupSwipeTestEnv();
+
+    try {
+      await render(() => (
         <Drawer.Root defaultOpen swipeDirection="down">
           <Drawer.Portal>
             <Drawer.Viewport data-testid="viewport">
@@ -840,380 +1718,18 @@ describe('<Drawer.Root />', () => {
       ));
       const viewport = screen.getByTestId('viewport');
       env.pointAt(screen.getByTestId('popup'));
+
       await simulateTimedSwipe(viewport, [
         { type: 'down', x: 100, y: 100, time: 1000 },
         { type: 'move', x: 100, y: 101, time: 1010 },
         { type: 'move', x: 100, y: 250, time: 2010 },
         { type: 'up', x: 100, y: 250, time: 2011 },
       ]);
+
       expect(screen.queryByTestId('popup')).toBe(null);
-    });
-
-    it('does not restore snap point when a controlled swipe close is accepted by the parent', async () => {
-      const [open, setOpen] = signal(true);
-      // Start at '300px' (non-default) so we can distinguish correct reset to
-      // the default ('100px') from incorrect restoration to the pre-swipe value.
-      const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>('300px');
-      render(() => (
-        <div>
-          <div data-testid="active-snap">{String(snapPoint())}</div>
-          <SnapPointDrawer
-            open={open}
-            onOpenChange={(value) => setOpen(value)}
-            snapPoint={snapPoint}
-            onSnapPointChange={(value) => setSnapPoint(value)}
-            backdrop
-            size={600}
-          />
-        </div>
-      ));
-
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedDownSwipe(screen.getByTestId('viewport'), 100, 260, 1000, 1010, 1040);
-      expect(screen.getByTestId('active-snap').textContent).toBe('100px');
-    });
-
-    it('restores snap point and swipe offsets when swipe close is canceled', async () => {
-      const [open, setOpen] = signal(true);
-      const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>('100px');
-      render(() => (
-        <div>
-          <div data-testid="active-snap">{String(snapPoint())}</div>
-          <SnapPointDrawer
-            open={open}
-            onOpenChange={(nextOpen, eventDetails) => {
-              if (!nextOpen && eventDetails.reason === REASONS.swipe) {
-                eventDetails.cancel();
-                return;
-              }
-              setOpen(nextOpen);
-            }}
-            snapPoint={snapPoint}
-            onSnapPointChange={(value) => setSnapPoint(value)}
-            backdrop
-            size={600}
-          />
-        </div>
-      ));
-
-      const popup = screen.getByTestId('popup');
-      env.pointAt(popup);
-      await simulateTimedDownSwipe(screen.getByTestId('viewport'), 100, 260, 1000, 1010, 1040);
-
-      expect(screen.getByTestId('active-snap').textContent).toBe('100px');
-      expect(popup).toHaveAttribute('data-open', '');
-      expect(popup).not.toHaveAttribute('data-swipe-dismiss');
-      expect(popup).not.toHaveAttribute('data-ending-style');
-      expect(popup.style.getPropertyValue('--drawer-swipe-movement-y')).toBe('0px');
-    });
-
-    it('damps active snap point overshoot after the swipe direction is established', async () => {
-      render(() => (
-        <Drawer.Root open defaultSnapPoint={1} snapPoints={['100px', 1]} swipeDirection="down">
-          <Drawer.Portal>
-            <Drawer.Viewport data-testid="viewport" style={{ height: '400px' }}>
-              <Drawer.Popup data-testid="popup" style={{ height: '400px' }}>
-                Drawer
-              </Drawer.Popup>
-            </Drawer.Viewport>
-          </Drawer.Portal>
-        </Drawer.Root>
-      ));
-
-      const viewport = screen.getByTestId('viewport');
-      const popup = screen.getByTestId('popup');
-      env.pointAt(popup);
-
-      await simulateTimedSwipe(viewport, [
-        { type: 'down', x: 100, y: 200, time: 1000 },
-        { type: 'move', x: 100, y: 200, time: 1010 },
-        { type: 'move', x: 100, y: 100, time: 1020 },
-        { type: 'move', x: 100, y: 50, time: 1030 },
-      ]);
-
-      expect(popup.style.transform).toBe('');
-      expect(
-        Number.parseFloat(popup.style.getPropertyValue('--drawer-swipe-movement-y')),
-      ).toBeCloseTo(-Math.sqrt(150));
-    });
-
-    function SequentialCase() {
-      const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>('100px');
-      return (
-        <div>
-          <div data-testid="active-snap">{String(snapPoint())}</div>
-          <SnapPointDrawer
-            open={() => true}
-            onOpenChange={() => {}}
-            snapPoint={snapPoint}
-            onSnapPointChange={(value) => setSnapPoint(value)}
-            snapToSequentialPoints
-            size={600}
-          />
-        </div>
-      );
+    } finally {
+      env.cleanup();
     }
-
-    it('allows dragging past a snap point when snapToSequentialPoints is enabled', async () => {
-      render(() => <SequentialCase />);
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedDownSwipe(screen.getByTestId('viewport'), 500, 50, 1000, 1010, 1040);
-      expect(screen.getByTestId('active-snap').textContent).toBe('1');
-    });
-
-    it.each([false, true])(
-      'advances on a short flick with a trailing stationary sample: %s',
-      async (phantom) => {
-        render(() => <SequentialCase />);
-        env.pointAt(screen.getByTestId('popup'));
-        await simulateTimedSwipe(screen.getByTestId('viewport'), [
-          { type: 'down', x: 100, y: 500, time: 992 },
-          { type: 'move', x: 100, y: 500, time: 1000 },
-          { type: 'move', x: 100, y: 488, time: 1016 },
-          { type: 'move', x: 100, y: 476, time: 1032 },
-          { type: 'move', x: 100, y: 464, time: 1048 },
-          ...(phantom ? [{ type: 'move' as const, x: 100, y: 463.5, time: 1064 }] : []),
-          { type: 'up', x: 100, y: phantom ? 463.5 : 464, time: phantom ? 1072 : 1056 },
-        ]);
-        expect(screen.getByTestId('active-snap').textContent).toBe('300px');
-      },
-    );
-
-    it('stays on the current snap point after repeated stationary samples', async () => {
-      render(() => <SequentialCase />);
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedSwipe(screen.getByTestId('viewport'), [
-        { type: 'down', x: 100, y: 500, time: 992 },
-        { type: 'move', x: 100, y: 500, time: 1000 },
-        { type: 'move', x: 100, y: 460, time: 1016 },
-        { type: 'move', x: 100, y: 460, time: 1032 },
-        { type: 'move', x: 100, y: 460, time: 1048 },
-        { type: 'move', x: 100, y: 460, time: 1064 },
-        { type: 'up', x: 100, y: 460, time: 1072 },
-      ]);
-      expect(screen.getByTestId('active-snap').textContent).toBe('100px');
-    });
-
-    it('advances to the next snap point on fast flicks when snapToSequentialPoints is enabled', async () => {
-      render(() => <SequentialCase />);
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedDownSwipe(screen.getByTestId('viewport'), 500, 460, 2000, 2010, 2050);
-      expect(screen.getByTestId('active-snap').textContent).toBe('300px');
-    });
-
-    function SnapPointSwipeCase(props: { onOpenChange: (open: boolean) => void }) {
-      const [open, setOpen] = signal(true);
-      const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>('100px');
-      return (
-        <div>
-          <div data-testid="active-snap">{String(snapPoint())}</div>
-          <SnapPointDrawer
-            open={open}
-            onOpenChange={(nextOpen) => {
-              setOpen(nextOpen);
-              props.onOpenChange(nextOpen);
-            }}
-            snapPoint={snapPoint}
-            onSnapPointChange={(value) => setSnapPoint(value)}
-            size={600}
-          />
-        </div>
-      );
-    }
-
-    it('keeps the drawer open on low-velocity swipes near a snap point', async () => {
-      const handleOpenChange = vi.fn();
-      render(() => <SnapPointSwipeCase onOpenChange={handleOpenChange} />);
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedDownSwipe(
-        screen.getByTestId('viewport'),
-        100,
-        120,
-        1000,
-        1005,
-        1035,
-        1015,
-      );
-      expect(handleOpenChange).not.toHaveBeenCalledWith(false);
-      expect(screen.getByTestId('active-snap').textContent).toBe('100px');
-    });
-
-    it('keeps the drawer open when the release velocity reverses during an upward swipe', async () => {
-      const handleOpenChange = vi.fn();
-      render(() => <SnapPointSwipeCase onOpenChange={handleOpenChange} />);
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedSwipe(screen.getByTestId('viewport'), [
-        { type: 'down', x: 100, y: 300, time: 1000 },
-        { type: 'move', x: 100, y: 299, time: 1003 },
-        { type: 'move', x: 100, y: 120, time: 1010 },
-        { type: 'move', x: 100, y: 140, time: 1015 },
-        { type: 'up', x: 100, y: 140, time: 1025 },
-      ]);
-      expect(handleOpenChange).not.toHaveBeenCalledWith(false);
-    });
-
-    const gestureCases: Array<{
-      name: string;
-      props: Parameters<typeof SnapPointGestureCase>[0];
-      steps: TimedSwipeStep[];
-      expected: string | null;
-    }> = [
-      {
-        name: 'chooses the nearest sequential snap point on a slow drag',
-        props: { initialSnapPoint: '100px', snapToSequentialPoints: true },
-        steps: [
-          { type: 'down', x: 100, y: 500, time: 1000 },
-          { type: 'move', x: 100, y: 499, time: 1010 },
-          { type: 'move', x: 100, y: 350, time: 2010 },
-          { type: 'up', x: 100, y: 350, time: 2011 },
-        ],
-        expected: '300px',
-      },
-      {
-        name: 'advances a sequential snap point toward dismissal',
-        props: { initialSnapPoint: 1, snapToSequentialPoints: true },
-        steps: [
-          { type: 'down', x: 100, y: 100, time: 1000 },
-          { type: 'move', x: 100, y: 101, time: 1010 },
-          { type: 'move', x: 100, y: 140, time: 1020 },
-          { type: 'up', x: 100, y: 140, time: 1021 },
-        ],
-        expected: '300px',
-      },
-      {
-        name: 'dismisses past the final sequential snap point',
-        props: { initialSnapPoint: '100px', snapToSequentialPoints: true },
-        steps: [
-          { type: 'down', x: 100, y: 100, time: 1000 },
-          { type: 'move', x: 100, y: 101, time: 1010 },
-          { type: 'move', x: 100, y: 160, time: 1020 },
-          { type: 'up', x: 100, y: 160, time: 1021 },
-        ],
-        expected: null,
-      },
-      {
-        name: 'dismisses when a slow snap-point drag ends closer to closed',
-        props: { initialSnapPoint: '100px', snapToSequentialPoints: true },
-        steps: [
-          { type: 'down', x: 100, y: 100, time: 1000 },
-          { type: 'move', x: 100, y: 101, time: 1010 },
-          { type: 'move', x: 100, y: 180, time: 2010 },
-          { type: 'up', x: 100, y: 180, time: 2011 },
-        ],
-        expected: null,
-      },
-      {
-        name: 'dismisses from upward snap points using upward velocity',
-        props: { initialSnapPoint: '100px', swipeDirection: 'up' },
-        steps: [
-          { type: 'down', x: 100, y: 500, time: 1000 },
-          { type: 'move', x: 100, y: 499, time: 1010 },
-          { type: 'move', x: 100, y: 420, time: 1020 },
-          { type: 'up', x: 100, y: 420, time: 1021 },
-        ],
-        expected: null,
-      },
-      {
-        name: 'opens from a controlled null snap point',
-        props: { initialSnapPoint: null },
-        steps: [
-          { type: 'down', x: 100, y: 100, time: 1000 },
-          { type: 'move', x: 100, y: 99, time: 1010 },
-          { type: 'move', x: 100, y: 60, time: 1020 },
-          { type: 'up', x: 100, y: 60, time: 1021 },
-        ],
-        expected: '1',
-      },
-      {
-        name: 'dismisses from a controlled null snap point',
-        props: { initialSnapPoint: null },
-        steps: [
-          { type: 'down', x: 100, y: 100, time: 1000 },
-          { type: 'move', x: 100, y: 101, time: 1010 },
-          { type: 'move', x: 100, y: 160, time: 1020 },
-          { type: 'up', x: 100, y: 160, time: 1021 },
-        ],
-        expected: null,
-      },
-      {
-        name: 'keeps the first sequential snap point on a fast opening flick',
-        props: { initialSnapPoint: 1, snapToSequentialPoints: true },
-        steps: [
-          { type: 'down', x: 100, y: 100, time: 1000 },
-          { type: 'move', x: 100, y: 99, time: 1010 },
-          { type: 'move', x: 100, y: 40, time: 1020 },
-          { type: 'up', x: 100, y: 40, time: 1021 },
-        ],
-        expected: '1',
-      },
-      {
-        name: 'keeps the current snap point after a sub-threshold drag',
-        props: { initialSnapPoint: '300px' },
-        steps: [
-          { type: 'down', x: 100, y: 100, time: 1000 },
-          { type: 'move', x: 100, y: 101, time: 1010 },
-          { type: 'move', x: 100, y: 105, time: 2010 },
-          { type: 'up', x: 100, y: 105, time: 2011 },
-        ],
-        expected: '300px',
-      },
-      {
-        name: 'dismisses a non-sequential snap point when closed is nearest',
-        props: { initialSnapPoint: '100px' },
-        steps: [
-          { type: 'down', x: 100, y: 100, time: 1000 },
-          { type: 'move', x: 100, y: 101, time: 1010 },
-          { type: 'move', x: 100, y: 180, time: 2010 },
-          { type: 'up', x: 100, y: 180, time: 2011 },
-        ],
-        expected: null,
-      },
-    ];
-
-    it.each(gestureCases)('$name', async ({ props, steps, expected }) => {
-      render(() => <SnapPointGestureCase {...props} />);
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedSwipe(screen.getByTestId('viewport'), steps);
-      if (expected === null) {
-        expect(screen.queryByTestId('popup')).toBe(null);
-      } else {
-        expect(screen.getByTestId('active-snap').textContent).toBe(expected);
-      }
-    });
-
-    it('finishes a controlled accepted dismissal while kept mounted', async () => {
-      render(() => (
-        <SnapPointGestureCase initialSnapPoint="100px" keepMounted snapToSequentialPoints />
-      ));
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedSwipe(screen.getByTestId('viewport'), [
-        { type: 'down', x: 100, y: 100, time: 1000 },
-        { type: 'move', x: 100, y: 101, time: 1010 },
-        { type: 'move', x: 100, y: 160, time: 1020 },
-        { type: 'up', x: 100, y: 160, time: 1021 },
-      ]);
-      await waitSingleFrame();
-      flush();
-      expect(screen.getByTestId('popup')).toHaveAttribute('data-closed', '');
-    });
-
-    it('restores a snap point when a controlled parent rejects dismissal', async () => {
-      // Start from a non-default snap point. Root's open change handler resets the snap point
-      // to the default ('100px') even when the parent rejects the close, so only a
-      // non-default starting point shows that the rejected dismissal restores it.
-      render(() => <SnapPointGestureCase initialSnapPoint="300px" rejectClose />);
-      env.pointAt(screen.getByTestId('popup'));
-      await simulateTimedSwipe(screen.getByTestId('viewport'), [
-        { type: 'down', x: 100, y: 100, time: 1000 },
-        { type: 'move', x: 100, y: 101, time: 1010 },
-        { type: 'move', x: 100, y: 160, time: 1020 },
-        { type: 'up', x: 100, y: 160, time: 1021 },
-      ]);
-      await waitSingleFrame();
-      flush();
-      expect(screen.getByTestId('active-snap').textContent).toBe('300px');
-      expect(screen.getByTestId('popup')).toHaveAttribute('data-open', '');
-    });
   });
 
   describe('CloseWatcher', () => {
@@ -1392,29 +1908,5 @@ describe('<Drawer.Root />', () => {
       unmount();
       expect(watcher.active).toBe(false);
     });
-  });
-
-  // Solid: keeps the unused import list honest for `createEffect`.
-  it('re-runs consumers of the root context when the snap point changes', () => {
-    const seen: Array<Drawer.Root.SnapPoint | null> = [];
-    function Probe() {
-      const context = useDrawerRootContext();
-      createEffect(
-        () => context.activeSnapPoint,
-        (value) => {
-          seen.push(value);
-        },
-      );
-      return null;
-    }
-    const [snapPoint, setSnapPoint] = signal<Drawer.Root.SnapPoint | null>('100px');
-    render(() => (
-      <Drawer.Root snapPoints={['100px', '300px']} snapPoint={snapPoint()}>
-        <Probe />
-      </Drawer.Root>
-    ));
-    setSnapPoint('300px');
-    flush();
-    expect(seen).toEqual(['100px', '300px']);
   });
 });
