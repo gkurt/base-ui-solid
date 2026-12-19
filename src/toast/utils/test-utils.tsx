@@ -1,6 +1,9 @@
 // Port of packages/react/src/toast/utils/test-utils.tsx
-// Solid: the list is a keyed `<For>` (upstream: `key={toastItem.id}`).
+// Solid: the list is a keyed `<For>` (upstream: `key={toastItem.id}`). Also exports the fake-clock
+// helpers the toast tests share (see below).
 import { For } from 'solid-js';
+import { afterEach, beforeEach, vi } from 'vitest';
+import { flush } from 'test-utils';
 import { Toast } from '..';
 
 /**
@@ -45,3 +48,35 @@ export function List() {
     </For>
   );
 }
+
+// Solid-only: counterparts of `createRenderer()`'s `clock` and `flushMicrotasks` from
+// `@mui/internal-test-utils`, which the toast tests share. Each step flushes Solid's queue.
+export async function flushMicrotasks() {
+  await Promise.resolve();
+  await Promise.resolve();
+  flush();
+}
+
+export const clock = {
+  tick(ms: number) {
+    vi.advanceTimersByTime(ms);
+    flush();
+  },
+  async tickAsync(ms: number) {
+    await vi.advanceTimersByTimeAsync(ms);
+    flush();
+  },
+  async runAll() {
+    await vi.runOnlyPendingTimersAsync();
+    flush();
+  },
+  withFakeTimers() {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(async () => {
+      await vi.runOnlyPendingTimersAsync();
+      vi.useRealTimers();
+    });
+  },
+};
