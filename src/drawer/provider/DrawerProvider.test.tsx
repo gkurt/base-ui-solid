@@ -1,17 +1,36 @@
 // Port of packages/react/src/drawer/provider/DrawerProvider.test.tsx
 // Solid: `setProps` becomes signals.
-// Dropped: 'releases closed drawers once they are removed' (forces V8 GC through Node internals;
-// the provider's `Set` bookkeeping is identical to upstream).
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Show } from 'solid-js';
 import { flush, render, screen } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { signal } from '../../base-utils/signal';
 import { Drawer } from '..';
 import { useDrawerProviderContext } from './DrawerProviderContext';
 
 const manualDrawer = {};
 const missingDrawer = {};
+
+// Test files don't load Node types.
+interface NodeProcess {
+  getBuiltinModule(id: 'node:v8'): { setFlagsFromString: (flags: string) => void };
+  getBuiltinModule(id: 'node:vm'): { runInNewContext: (code: string) => () => void };
+}
+
+async function collectGarbage() {
+  const nodeProcess = process as unknown as NodeProcess;
+  nodeProcess.getBuiltinModule('node:v8').setFlagsFromString('--expose-gc');
+  const gc = nodeProcess.getBuiltinModule('node:vm').runInNewContext('gc');
+
+  for (let i = 0; i < 3; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => {
+      setTimeout(resolve);
+    });
+    gc();
+  }
+}
 
 function ProviderControls() {
   const context = useDrawerProviderContext();
@@ -108,6 +127,42 @@ describe('<Drawer.Provider />', () => {
     await click('Remove registered');
     await click('Remove registered');
     expect(background).toHaveAttribute('data-inactive', '');
+  });
+
+  // Forcing GC needs V8 access through Node, so this only runs in jsdom.
+  it.skipIf(!isJSDOM)('releases closed drawers once they are removed', async () => {
+    const drawerRefs: WeakRef<object>[] = [];
+
+    function RegisterClosedDrawers() {
+      const context = useDrawerProviderContext()!;
+      return (
+        <button
+          onClick={() => {
+            for (let i = 0; i < 10; i += 1) {
+              const drawer = {};
+              drawerRefs.push(new WeakRef(drawer));
+              context.setDrawerOpen(drawer, false);
+              context.removeDrawer(drawer);
+            }
+          }}
+        >
+          Register closed drawers
+        </button>
+      );
+    }
+
+    render(() => (
+      <Drawer.Provider>
+        <RegisterClosedDrawers />
+      </Drawer.Provider>
+    ));
+
+    await click('Register closed drawers');
+    expect(drawerRefs).toHaveLength(10);
+
+    await collectGarbage();
+
+    expect(drawerRefs.filter((ref) => ref.deref() !== undefined)).toHaveLength(0);
   });
 
   it('synchronizes and restores visual state on Drawer.Indent', async () => {
