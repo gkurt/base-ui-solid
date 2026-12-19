@@ -9,7 +9,16 @@
 // - `useValueAsRef(x)` values are read with `untrack` where upstream reads `.current`.
 // - Guard refs are `{ current }` objects; the guards clear them when they unmount, as Solid never
 //   calls refs with `null`.
-import { createEffect, createMemo, onCleanup, Show, untrack } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createRoot,
+  getOwner,
+  onCleanup,
+  runWithOwner,
+  Show,
+  untrack,
+} from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { getNodeName, isHTMLElement } from '@floating-ui/utils/dom';
 import { addEventListener } from '../../../base-utils/addEventListener';
@@ -838,6 +847,10 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
   // dependency changed while the popup stayed open, so the cleanup was not a close.
   const pendingReturnFocusRef: RefObject<{ cancelled: boolean } | null> = { current: null };
 
+  // Solid: an owner disposes its children newest first, and the effect below is created before the
+  // popup content. See its cleanup.
+  const focusManagerOwner = getOwner();
+
   // Track return focus targets and restore focus on unmount/close.
   // Solid: effects re-run on every notification, while upstream's re-runs only when a dependency
   // changes. A re-run during the closing flush would cancel the pending return-focus job after it
@@ -953,7 +966,23 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
         );
       }
 
-      return () => {
+      // Solid: upstream resolves `returnFocus` in a layout-effect cleanup, before React detaches the
+      // refs inside the popup. Here the effect's own cleanup would run after the popup content's
+      // cleanups (an owner disposes its children first), so the same cleanup also runs from a child
+      // owner created now, after the content: disposal reaches it before the content.
+      let cleanedUp = false;
+      const disposeEarlyCleanup = runWithOwner(focusManagerOwner, () =>
+        createRoot((disposeRoot) => {
+          onCleanup(() => cleanup());
+          return disposeRoot;
+        }),
+      );
+
+      function cleanup() {
+        if (cleanedUp) {
+          return;
+        }
+        cleanedUp = true;
         events.off('openChange', onOpenChangeLocal);
 
         const activeEl = activeElement(doc);
@@ -1038,6 +1067,11 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
           // A cancelled return must also clear suppression before the next close.
           preventReturnFocusRef.current = false;
         });
+      }
+
+      return () => {
+        cleanup();
+        disposeEarlyCleanup?.();
       };
     },
   );

@@ -6,16 +6,30 @@
 // of a focus-trap dialog).
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createSignal, onCleanup, onSettled, Show } from 'solid-js';
+import { createSignal, Errored, onCleanup, onSettled, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { Menu } from '..';
 
 describe('<Menu.Item />', () => {
+  // Solid: the error is caught by an `Errored` boundary instead of rejecting the render call.
+  // `Menu.Item` renders `MenuItemPlain` from JSX, so without a boundary the error escapes that
+  // inner component's computation as an uncaught exception as well as failing `render`.
   it('throws when rendered outside Menu.Root', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
-      expect(() => render(() => <Menu.Item />)).toThrow(
+      render(() => (
+        <Errored
+          fallback={(error) => (
+            <span data-testid="error">
+              {String(typeof error === 'function' ? error() : error)}
+            </span>
+          )}
+        >
+          <Menu.Item />
+        </Errored>
+      ));
+      expect(screen.getByTestId('error')).toHaveTextContent(
         'MenuRootContext is missing. Menu parts must be placed within <Menu.Root>.',
       );
     } finally {

@@ -1,0 +1,16 @@
+/* Demo styles for Context Menu and Menubar (popups and items reuse menus.css). */
+.cm-area {
+  display: flex; align-items: center; justify-content: center; width: 280px; height: 140px;
+  border: 1px dashed #d1d5db; border-radius: 8px; color: #6b7280; font-size: 14px;
+  user-select: none;
+}
+.cm-area[data-popup-open] { background: #f9fafb; }
+
+.mb-bar { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid #e5e7eb; border-radius: 8px; background: #f9fafb; }
+.mb-bar[data-orientation='vertical'] { flex-direction: column; }
+.mb-trigger {
+  height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent;
+  color: #111827; font: inherit; font-size: 14px; cursor: default; user-select: none;
+}
+.mb-trigger:hover, .mb-trigger[data-popup-open] { background: #e5e7eb; }
+.mb-trigger:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }

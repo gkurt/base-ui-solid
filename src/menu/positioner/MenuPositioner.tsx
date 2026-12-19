@@ -8,7 +8,7 @@
 //   `CompositeList` from there. The positioner context forwards to its result (see the
 //   WORKAROUND below).
 // - Effects are two-phase `createEffect`s whose compute reads the dependencies.
-import { createEffect, onCleanup, onSettled, Show, untrack } from 'solid-js';
+import { createEffect, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { inertValue } from '../../base-utils/inertValue';
 import { useTimeout } from '../../base-utils/useTimeout';
@@ -37,51 +37,6 @@ import type { MenuNodeOpenChangeDetails } from '../utils/menuTreeEvents';
 import { useTriggerSwitchTransition } from '../../internals/useTriggerSwitchTransition';
 import { usePopupPositioner } from '../../utils/popups/popupPositioner';
 import { useAnchoredPopupScrollLock } from '../../utils/popups/useAnchoredPopupScrollLock';
-
-/**
- * WORKAROUND(shared bug): `usePopupPositioner` publishes `positionerElement` from the element's ref,
- * which Solid runs before the positioner's children are created. `FloatingFocusManager` derives
- * the element it focuses from `positionerElement`, so it settles on the positioner instead of the
- * popup inside it: a pointer open then focuses its own focus guard, which moves focus on to the
- * trigger's focus guard and closes the menu. Upstream sets the ref in the commit, once the popup is
- * attached. This publishes the element once the positioner's subtree has settled (as the Popover
- * port does; see PORTING.md).
- */
-function deferPositionerElement<S extends object>(store: S): S {
-  let element: HTMLElement | null = null;
-  let settled = false;
-  const target = store as S & { set(key: 'positionerElement', value: HTMLElement | null): void };
-  onSettled(() => {
-    settled = true;
-    if (element) {
-      target.set('positionerElement', element);
-    }
-  });
-  // Solid: refs are never called with `null`, so the element is cleared on unmount.
-  onCleanup(() => {
-    target.set('positionerElement', null);
-  });
-  return new Proxy(store, {
-    get(obj, key) {
-      if (key === 'useStateSetter') {
-        return (stateKey: string) => {
-          const setter = (obj as any).useStateSetter(stateKey);
-          if (stateKey !== 'positionerElement') {
-            return setter;
-          }
-          return (value: HTMLElement | null) => {
-            element = value;
-            if (settled) {
-              setter(value);
-            }
-          };
-        };
-      }
-      const value = Reflect.get(obj, key, obj);
-      return typeof value === 'function' ? value.bind(obj) : value;
-    },
-  });
-}
 
 /**
  * Positions the menu popup against the trigger.
@@ -167,7 +122,11 @@ export function MenuPositioner(componentProps: MenuPositioner.Props): JSX.Elemen
 
   const renderElement = () =>
     untrack(() => {
-      const result = usePopupPositioner(deferPositionerElement(store), componentProps, {
+      // Solid: refs are never called with `null`, so the element is cleared on unmount.
+      onCleanup(() => {
+        store.set('positionerElement', null);
+      });
+      const result = usePopupPositioner(store, componentProps, {
         get keepMounted() {
           return keepMounted();
         },
