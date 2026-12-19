@@ -1,97 +1,55 @@
 // Port of packages/react/src/popover/positioner/PopoverPositioner.test.tsx
 //
-// Solid: rewritten against `test-utils`. Upstream's positioning cases need real layout
-// (`skipIf(isJSDOM)`); the ones ported here run in jsdom against mocked layout instead (see
-// PORTING.md): the viewport size, the trigger's `getBoundingClientRect` / `getClientRects`, and the
-// positioner's (and arrow's) `offsetWidth` / `offsetHeight`, which Floating UI reads as the
-// floating element's size. Positions are read from the positioner's `transform` / `top` / `left`
-// styles, since jsdom has no layout to measure, and checks wait for Floating UI to settle. The
-// 'conformance' block (element, ref, class, style, render function) stays alongside
-// `describeConformance`; `positionerConformanceTests` (viewport: true, defaultCollisionAvoidance:
-// 'popup') runs from `test/positionerConformanceTests.tsx` (see its header for the layout stubs
-// and the dropped 'passes the same state object' case). The `Trigger` helper renders a `div`
-// (`render="div"`).
-// PopoverPositioner.spec.tsx / PopoverRoot.spec.tsx (type-level specs) are not ported.
-// Dropped:
-// - 'remains anchored if keepMounted=false' / 'keepMounted=true' (`skipIf(isJSDOM)`): they move the
-//   trigger with CSS and rely on the browser's ResizeObserver/layout to trigger an update.
-// - 'remains anchored to the trigger when closing from a tooltip trigger close'
-//   (`skipIf(isJSDOM)`): waits for `data-ending-style` of a real CSS exit animation.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Solid: rewritten against `test-utils`. `render` is wrapped so it settles like upstream's awaited
+// `render` (`act` flushes Floating UI's async position): it waits for the `positioner` test id, if
+// any, to be positioned. `setPropsAsync` becomes a signal write; `act` becomes `flush()`.
+// `positionerConformanceTests` (viewport: true, defaultCollisionAvoidance: 'popup') runs from
+// `test/positionerConformanceTests.tsx` (see its header). The `Trigger` helper renders a `div`
+// (`render="div"`). PopoverPositioner.spec.tsx / PopoverRoot.spec.tsx (type-level specs) are not
+// ported.
+import { describe, expect, it, vi } from 'vitest';
 import { createSignal, Errored } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import userEvent from '@testing-library/user-event';
+import {
+  flush,
+  isJSDOM,
+  render as renderSync,
+  screen,
+  waitFor,
+  waitForPositioned,
+  waitSingleFrame,
+} from 'test-utils';
 import { Popover } from '..';
+import { Tooltip } from '../../tooltip';
 import { DirectionProvider } from '../../direction-provider';
 import { describeConformance } from '../../../test/describeConformance';
 import { positionerConformanceTests } from '../../../test/positionerConformanceTests';
-
-type RectLike = { left: number; top: number; width: number; height: number };
-
-// These overrides are safe because each test renders fresh elements before mocking them.
-function mockClientRect(element: Element, rect: RectLike | (() => RectLike)) {
-  const read = () => {
-    const r = typeof rect === 'function' ? rect() : rect;
-    return DOMRect.fromRect({ x: r.left, y: r.top, width: r.width, height: r.height });
-  };
-  Object.defineProperty(element, 'getClientRects', {
-    configurable: true,
-    value: () => [read()],
-  });
-  Object.defineProperty(element, 'getBoundingClientRect', {
-    configurable: true,
-    value: read,
-  });
-}
-
-function setSize(element: HTMLElement, width: number, height: number) {
-  Object.defineProperty(element, 'offsetWidth', { configurable: true, value: width });
-  Object.defineProperty(element, 'offsetHeight', { configurable: true, value: height });
-  Object.defineProperty(element, 'clientWidth', { configurable: true, value: width });
-  Object.defineProperty(element, 'clientHeight', { configurable: true, value: height });
-}
-
-/**
- * A ref that gives the element a measured size (jsdom has no layout).
- */
-function sized(width: number, height: number) {
-  return (element: HTMLElement) => setSize(element, width, height);
-}
-
-/**
- * Reads the positioner's coordinates from its styles (jsdom has no layout to measure).
- */
-function getPosition(positioner: HTMLElement) {
-  const match = /translate\((-?[\d.]+)px(?:, (-?[\d.]+)px)?\)/.exec(positioner.style.transform);
-  if (match) {
-    return { x: Number(match[1]), y: Number(match[2] ?? 0) };
-  }
-  return { x: parseFloat(positioner.style.left), y: parseFloat(positioner.style.top) };
-}
-
-async function waitForPosition(positioner: HTMLElement, expected: { x?: number; y?: number }) {
-  await waitFor(() => {
-    const position = getPosition(positioner);
-    if (expected.y !== undefined) {
-      expect(position.y).toBe(expected.y);
-    }
-    if (expected.x !== undefined) {
-      expect(position.x).toBe(expected.x);
-    }
-  });
-}
 
 function Trigger(props: Popover.Trigger.Props) {
   return <Popover.Trigger {...props} render="div" nativeButton={false} />;
 }
 
-const VIEWPORT = { width: 1000, height: 800 };
+/**
+ * Renders and waits for the `positioner` test id, if rendered, to be positioned (upstream's
+ * awaited `render` flushes Floating UI's async position inside `act`).
+ */
+async function render(ui: () => JSX.Element) {
+  const result = renderSync(ui);
+  const positioner = screen.queryByTestId('positioner');
+  if (positioner) {
+    await waitForPositioned(positioner);
+    await waitSingleFrame();
+    flush();
+  }
+  return result;
+}
 
 describe('<Popover.Positioner />', () => {
   describeConformance((props) => <Popover.Positioner {...props} />, () => ({
     refInstanceof: window.HTMLDivElement,
     render(node) {
-      return render(() => (
+      return renderSync(() => (
         <Popover.Root open>
           <Popover.Trigger>Trigger</Popover.Trigger>
           <Popover.Portal>{node()}</Popover.Portal>
@@ -100,70 +58,13 @@ describe('<Popover.Positioner />', () => {
     },
   }));
 
-  beforeEach(() => {
-    globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-    Object.defineProperty(document.documentElement, 'clientWidth', {
-      configurable: true,
-      value: VIEWPORT.width,
-    });
-    Object.defineProperty(document.documentElement, 'clientHeight', {
-      configurable: true,
-      value: VIEWPORT.height,
-    });
-  });
-
-  afterEach(() => {
-    delete (document.documentElement as any).clientWidth;
-    delete (document.documentElement as any).clientHeight;
-  });
-
-  describe('conformance', () => {
-    function renderPositioner(props: Popover.Positioner.Props) {
-      return render(() => (
-        <Popover.Root open>
-          <Popover.Trigger>Trigger</Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Positioner data-testid="positioner" {...props} />
-          </Popover.Portal>
-        </Popover.Root>
-      ));
-    }
-
-    it('renders a div and forwards the ref', () => {
-      const ref = vi.fn();
-      renderPositioner({ ref });
-      const positioner = screen.getByTestId('positioner');
-      expect(positioner).toBeInstanceOf(window.HTMLDivElement);
-      expect(ref).toHaveBeenCalledWith(positioner);
-    });
-
-    it('applies `class` and `style`, including the state forms', () => {
-      renderPositioner({
-        class: (state) => (state.open ? 'is-open' : 'is-closed'),
-        style: { color: 'red' },
-      });
-      const positioner = screen.getByTestId('positioner');
-      expect(positioner).toHaveClass('is-open');
-      expect(positioner.style.color).toBe('red');
-    });
-
-    it('renders the `render` function with its props and state', () => {
-      renderPositioner({
-        render: (props, state) => <section {...props} data-state-open={String(state.open)} />,
-      });
-      const positioner = screen.getByTestId('positioner');
-      expect(positioner.tagName).toBe('SECTION');
-      expect(positioner).toHaveAttribute('data-state-open', 'true');
-    });
-  });
-
   it('throws a descriptive error when rendered outside <Popover.Portal>', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
       // Solid: the Root renders its children inside its own owner, so the error reaches the
       // nearest error boundary instead of escaping `render`.
-      render(() => (
+      renderSync(() => (
         <Errored
           fallback={(error) => (
             <span data-testid="error">{String(typeof error === 'function' ? error() : error)}</span>
@@ -184,23 +85,112 @@ describe('<Popover.Positioner />', () => {
   const popupHeight = 24;
   const anchorWidth = 72;
   const anchorHeight = 36;
+  const triggerStyle = { width: `${anchorWidth}px`, height: `${anchorHeight}px` };
+  const popupStyle = { width: `${popupWidth}px`, height: `${popupHeight}px` };
 
-  // Upstream: `skipIf(isJSDOM)`. The scroll moves the mocked anchor and dispatches the `scroll`
-  // event the browser would fire.
-  it('does not follow the anchor when its ancestor scrolls', async () => {
-    let scrollTop = 0;
-    render(() => (
+  positionerConformanceTests({
+    render: renderSync,
+    viewport: true,
+    defaultCollisionAvoidance: 'popup',
+    createComponent: (props) => (
+      <Popover.Root {...props.root}>
+        <Trigger {...props.trigger}>Trigger</Trigger>
+        <Popover.Portal>
+          <Popover.Positioner {...props.positioner}>
+            <Popover.Popup {...props.popup}>
+              {props.viewport ? <Popover.Viewport>Popup</Popover.Viewport> : 'Popup'}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    ),
+  });
+
+  it.skipIf(isJSDOM)('remains anchored if keepMounted=false', async () => {
+    const [top, setTop] = createSignal(0);
+    function App() {
+      return (
+        <Popover.Root open>
+          <Trigger
+            style={{ width: '100px', height: '100px', position: 'relative', top: `${top()}px` }}
+          >
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner">
+              <Popover.Popup style={{ width: '100px', height: '100px' }}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      );
+    }
+
+    await render(() => <App />);
+    const positioner = screen.getByTestId('positioner');
+
+    const initial = { x: 5, y: 100 };
+    const final = { x: 5, y: 200 };
+
+    expect(positioner.getBoundingClientRect()).toMatchObject(initial);
+
+    setTop(100);
+    flush();
+
+    await waitFor(() => {
+      expect(positioner.getBoundingClientRect()).not.toMatchObject(initial);
+    });
+
+    expect(positioner.getBoundingClientRect()).toMatchObject(final);
+  });
+
+  it.skipIf(isJSDOM)('remains anchored if keepMounted=true', async () => {
+    const [top, setTop] = createSignal(0);
+    function App() {
+      return (
+        <Popover.Root open>
+          <Trigger
+            style={{ width: '100px', height: '100px', position: 'relative', top: `${top()}px` }}
+          >
+            Trigger
+          </Trigger>
+          <Popover.Portal keepMounted>
+            <Popover.Positioner data-testid="positioner">
+              <Popover.Popup style={{ width: '100px', height: '100px' }}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      );
+    }
+
+    await render(() => <App />);
+    const positioner = screen.getByTestId('positioner');
+
+    const initial = { x: 5, y: 100 };
+    const final = { x: 5, y: 200 };
+
+    expect(positioner.getBoundingClientRect()).toMatchObject(initial);
+
+    setTop(100);
+    flush();
+
+    await waitFor(() => {
+      expect(positioner.getBoundingClientRect()).not.toMatchObject(initial);
+    });
+
+    expect(positioner.getBoundingClientRect()).toMatchObject(final);
+  });
+
+  it.skipIf(isJSDOM)('does not follow the anchor when its ancestor scrolls', async () => {
+    await render(() => (
       <div data-testid="scroller" style={{ height: '72px', overflow: 'auto' }}>
         <div style={{ height: '200px' }}>
           <Popover.Root open>
-            <Trigger data-testid="trigger">Trigger</Trigger>
+            <Trigger data-testid="trigger" style={triggerStyle}>
+              Trigger
+            </Trigger>
             <Popover.Portal>
-              <Popover.Positioner
-                data-testid="positioner"
-                disableAnchorTracking
-                ref={sized(popupWidth, popupHeight)}
-              >
-                <Popover.Popup>Popup</Popover.Popup>
+              <Popover.Positioner data-testid="positioner" disableAnchorTracking>
+                <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
               </Popover.Positioner>
             </Popover.Portal>
           </Popover.Root>
@@ -210,31 +200,21 @@ describe('<Popover.Positioner />', () => {
 
     const scroller = screen.getByTestId('scroller');
     const trigger = screen.getByTestId('trigger');
-    mockClientRect(trigger, () => ({
-      left: 100,
-      top: 100 - scrollTop,
-      width: anchorWidth,
-      height: anchorHeight,
-    }));
     const positioner = screen.getByTestId('positioner');
-    await waitForPosition(positioner, { y: 100 + anchorHeight });
     const initialTriggerY = trigger.getBoundingClientRect().y;
-    const initialPositionerY = getPosition(positioner).y;
+    const initialPositionerY = positioner.getBoundingClientRect().y;
 
-    scrollTop = 20;
     scroller.scrollTop = 20;
-    fireEvent.scroll(scroller);
-    await new Promise((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(resolve));
-    });
+    await waitSingleFrame();
+    await waitSingleFrame();
     flush();
 
     expect(trigger.getBoundingClientRect().y).toBe(initialTriggerY - 20);
-    expect(getPosition(positioner).y).toBe(initialPositionerY);
+    expect(positioner.getBoundingClientRect().y).toBe(initialPositionerY);
   });
 
-  // Upstream: `skipIf(isJSDOM)`; it only needs a stubbed ResizeObserver.
-  it('observes a custom anchor for keepMounted auto-updates', async () => {
+  it.skipIf(isJSDOM)('observes a custom anchor for keepMounted auto-updates', async () => {
+    const originalResizeObserver = window.ResizeObserver;
     const observedElements: Element[] = [];
 
     class TestResizeObserver {
@@ -247,9 +227,7 @@ describe('<Popover.Positioner />', () => {
       disconnect() {}
     }
 
-    // Solid: `vi.stubGlobal` instead of assigning `window.ResizeObserver` (vitest's jsdom window
-    // is not the global object the source reads `ResizeObserver` from).
-    vi.stubGlobal('ResizeObserver', TestResizeObserver);
+    window.ResizeObserver = TestResizeObserver as unknown as typeof ResizeObserver;
 
     function App() {
       const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
@@ -275,288 +253,506 @@ describe('<Popover.Positioner />', () => {
     }
 
     try {
-      render(() => <App />);
+      await render(() => <App />);
       const anchor = screen.getByTestId('custom-anchor');
 
       await waitFor(() => {
         expect(observedElements).toContain(anchor);
       });
     } finally {
-      vi.unstubAllGlobals();
+      window.ResizeObserver = originalResizeObserver;
     }
   });
 
-  // Upstream: `describe.skipIf(isJSDOM)`. The trigger rect and the positioner/arrow sizes are mocked;
-  // `margin: 50` becomes an anchor at (50, 50) and the `position: fixed` triggers their coordinates.
-  describe('transform origin', () => {
+  it.skipIf(isJSDOM)(
+    'remains anchored to the trigger when closing from a tooltip trigger close',
+    async () => {
+      const testPopover = Popover.createHandle();
+
+      function App() {
+        const [open, setOpen] = createSignal(true);
+
+        return (
+          <>
+            <Popover.Trigger
+              handle={testPopover}
+              id="trigger-1"
+              style={{ width: '100px', height: '100px' }}
+            >
+              Trigger
+            </Popover.Trigger>
+            <Popover.Root
+              handle={testPopover}
+              open={open()}
+              triggerId="trigger-1"
+              onOpenChange={(nextOpen, eventDetails) => {
+                if (!nextOpen) {
+                  eventDetails.preventUnmountOnClose();
+                }
+                setOpen(nextOpen);
+              }}
+            >
+              <Popover.Portal>
+                <Popover.Positioner data-testid="positioner">
+                  <Popover.Popup data-testid="popup" style={{ width: '160px', height: '120px' }}>
+                    <Popover.Close
+                      render={(popoverCloseProps) => (
+                        <Tooltip.Root>
+                          <Tooltip.Trigger {...(popoverCloseProps as any)}>Close</Tooltip.Trigger>
+                          <Tooltip.Portal>
+                            <Tooltip.Positioner>
+                              <Tooltip.Popup>Tooltip</Tooltip.Popup>
+                            </Tooltip.Positioner>
+                          </Tooltip.Portal>
+                        </Tooltip.Root>
+                      )}
+                    />
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          </>
+        );
+      }
+
+      const user = userEvent.setup();
+      await render(() => <App />);
+      const positioner = screen.getByTestId('positioner');
+      const initialRect = positioner.getBoundingClientRect();
+
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await waitSingleFrame();
+      await waitSingleFrame();
+      flush();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+      });
+
+      const closingRect = positioner.getBoundingClientRect();
+      expect(Math.abs(closingRect.x - initialRect.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(closingRect.y - initialRect.y)).toBeLessThanOrEqual(1);
+    },
+  );
+
+  describe.skipIf(isJSDOM)('transform origin', () => {
     function getTransformOrigin() {
       return screen.getByTestId('positioner').style.getPropertyValue('--transform-origin');
     }
 
-    function renderPopover(options: {
-      anchor?: RectLike;
-      positioner?: Popover.Positioner.Props;
-      popupSize?: { width: number; height: number };
-      popupChildren?: () => JSX.Element;
-      rtl?: boolean;
-    }) {
-      const size = options.popupSize ?? { width: popupWidth, height: popupHeight };
-      const content = () => (
+    it('points to the anchor center for center alignment', async () => {
+      await render(() => (
         <Popover.Root open>
-          <Trigger data-testid="trigger">Trigger</Trigger>
+          <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
           <Popover.Portal>
-            <Popover.Positioner
-              data-testid="positioner"
-              ref={sized(size.width, size.height)}
-              {...options.positioner}
-            >
-              <Popover.Popup>
-                {options.popupChildren?.()}
-                Popup
-              </Popover.Popup>
+            <Popover.Positioner data-testid="positioner">
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>
         </Popover.Root>
-      );
-      render(() =>
-        options.rtl ? (
-          <div dir="rtl">
-            <DirectionProvider direction="rtl">{content()}</DirectionProvider>
-          </div>
-        ) : (
-          content()
-        ),
-      );
-      const anchor = options.anchor ?? {
-        left: 50,
-        top: 50,
-        width: anchorWidth,
-        height: anchorHeight,
-      };
-      mockClientRect(screen.getByTestId('trigger'), anchor);
-      return { anchor, positioner: screen.getByTestId('positioner') };
-    }
+      ));
 
-    async function expectTransformOrigin(expected: string) {
-      await waitFor(() => {
-        expect(getTransformOrigin()).toBe(expected);
-      });
-    }
-
-    function fixedAnchor(left: number, top: number, width = anchorWidth, height = anchorHeight) {
-      return { left, top, width, height };
-    }
-
-    it('points to the anchor center for center alignment', async () => {
-      renderPopover({});
-
-      await expectTransformOrigin(`${popupWidth / 2}px 0px`);
+      expect(getTransformOrigin()).toBe(`${popupWidth / 2}px 0px`);
     });
 
     it('points to the popup start edge for start alignment', async () => {
-      renderPopover({ positioner: { align: 'start' } });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" align="start">
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await expectTransformOrigin('0% 0px');
+      expect(getTransformOrigin()).toBe('0% 0px');
     });
 
     it('points to the popup logical start edge for start alignment in RTL', async () => {
-      renderPopover({ positioner: { align: 'start', dir: 'rtl' }, rtl: true });
+      await render(() => (
+        <div dir="rtl">
+          <DirectionProvider direction="rtl">
+            <Popover.Root open>
+              <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+              <Popover.Portal>
+                <Popover.Positioner data-testid="positioner" align="start" dir="rtl">
+                  <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          </DirectionProvider>
+        </div>
+      ));
 
-      await expectTransformOrigin('100% 0px');
+      expect(getTransformOrigin()).toBe('100% 0px');
     });
 
     it('uses the floating element direction for RTL alignment', async () => {
-      renderPopover({ positioner: { align: 'start', dir: 'rtl' } });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" align="start" dir="rtl">
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await expectTransformOrigin('100% 0px');
+      expect(getTransformOrigin()).toBe('100% 0px');
     });
 
     it('points to the popup end edge for end alignment', async () => {
-      renderPopover({ positioner: { align: 'end' } });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" align="end">
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await expectTransformOrigin('100% 0px');
+      expect(getTransformOrigin()).toBe('100% 0px');
     });
 
     it('points to the popup logical end edge for end alignment in RTL', async () => {
-      renderPopover({ positioner: { align: 'end', dir: 'rtl' }, rtl: true });
+      await render(() => (
+        <div dir="rtl">
+          <DirectionProvider direction="rtl">
+            <Popover.Root open>
+              <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+              <Popover.Portal>
+                <Popover.Positioner data-testid="positioner" align="end" dir="rtl">
+                  <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          </DirectionProvider>
+        </div>
+      ));
 
-      await expectTransformOrigin('0% 0px');
+      expect(getTransformOrigin()).toBe('0% 0px');
     });
 
     it('places the side coordinate first for horizontal sides', async () => {
-      renderPopover({ positioner: { side: 'right', align: 'start' } });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" side="right" align="start">
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await expectTransformOrigin('0px 0%');
+      expect(getTransformOrigin()).toBe('0px 0%');
     });
 
     it('points to the popup end edge for horizontal end alignment', async () => {
-      renderPopover({
-        anchor: fixedAnchor(200, 50),
-        positioner: { side: 'left', align: 'end', sideOffset: 7 },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, position: 'fixed', left: '200px', top: '50px' }}>
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" side="left" align="end" sideOffset={7}>
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await expectTransformOrigin('calc(100% + 7px) 100%');
+      expect(getTransformOrigin()).toBe('calc(100% + 7px) 100%');
     });
 
     it('accounts for sideOffset', async () => {
-      renderPopover({ positioner: { align: 'start', sideOffset: 7 } });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" align="start" sideOffset={7}>
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await expectTransformOrigin('0% -7px');
+      expect(getTransformOrigin()).toBe('0% -7px');
     });
 
     it('accounts for sideOffset on top side', async () => {
-      renderPopover({
-        anchor: fixedAnchor(50, 200),
-        positioner: { align: 'start', side: 'top', sideOffset: 7 },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, position: 'fixed', left: '50px', top: '200px' }}>
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" align="start" side="top" sideOffset={7}>
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await expectTransformOrigin('0% calc(100% + 7px)');
+      expect(getTransformOrigin()).toBe('0% calc(100% + 7px)');
     });
 
     it('keeps the popup start edge as the origin with alignOffset', async () => {
       const alignOffset = 7;
-      const { anchor, positioner } = renderPopover({ positioner: { align: 'start', alignOffset } });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" align="start" alignOffset={alignOffset}>
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await waitForPosition(positioner, { x: anchor.left + alignOffset });
+      const trigger = screen.getByText('Trigger');
+      const positioner = screen.getByTestId('positioner');
+      const anchorRect = trigger.getBoundingClientRect();
+      const positionerRect = positioner.getBoundingClientRect();
+
+      expect(positionerRect.left - anchorRect.left).toBe(alignOffset);
       expect(getTransformOrigin()).toBe('0% 0px');
     });
 
     it('does not let the virtual arrow displace the popup on a narrow anchor', async () => {
-      const { anchor, positioner } = renderPopover({
-        anchor: fixedAnchor(50, 50, 2, 20),
-        positioner: { align: 'start', arrowPadding: 20 },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger
+            style={{
+              width: '2px',
+              height: '20px',
+              position: 'fixed',
+              left: '50px',
+              top: '50px',
+            }}
+          >
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" align="start" arrowPadding={20}>
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
+
+      const trigger = screen.getByText('Trigger');
+      const positioner = screen.getByTestId('positioner');
 
       // The arrow padding must not move a popup that has no arrow to keep off its corners.
-      await waitForPosition(positioner, { x: anchor.left, y: anchor.top + anchor.height });
+      expect(positioner.getBoundingClientRect().left).toBe(trigger.getBoundingClientRect().left);
       expect(getTransformOrigin()).toBe('0% 0px');
     });
 
     it('points to the flipped edge when the alignment flips', async () => {
-      const { positioner } = renderPopover({
-        anchor: fixedAnchor(VIEWPORT.width - 4 - anchorWidth, 50),
-        positioner: { align: 'start', collisionAvoidance: { align: 'flip' } },
-        popupSize: { width: 240, height: popupHeight },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, position: 'fixed', top: '50px', right: '4px' }}>
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner
+              data-testid="positioner"
+              align="start"
+              collisionAvoidance={{ align: 'flip' }}
+            >
+              <Popover.Popup style={{ ...popupStyle, width: '240px' }}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await waitFor(() => {
-        expect(positioner.getAttribute('data-align')).toBe('end');
-      });
-      await expectTransformOrigin('100% 0px');
+      const positioner = screen.getByTestId('positioner');
+
+      expect(positioner.getAttribute('data-align')).toBe('end');
+      expect(getTransformOrigin()).toBe('100% 0px');
     });
 
     it('keeps the popup start edge as the origin for a 1px cross-axis shift', async () => {
-      const { anchor, positioner } = renderPopover({
-        anchor: fixedAnchor(VIEWPORT.width - (popupWidth - 1), 50),
-        positioner: {
-          align: 'start',
-          collisionAvoidance: { align: 'shift' },
-          collisionPadding: 0,
-        },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger
+            style={{
+              ...triggerStyle,
+              position: 'fixed',
+              left: `calc(100vw - ${popupWidth - 1}px)`,
+              top: '50px',
+            }}
+          >
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner
+              data-testid="positioner"
+              align="start"
+              collisionAvoidance={{ align: 'shift' }}
+              collisionPadding={0}
+            >
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await waitForPosition(positioner, { x: anchor.left - 1 });
+      const trigger = screen.getByText('Trigger');
+      const positioner = screen.getByTestId('positioner');
+      const anchorRect = trigger.getBoundingClientRect();
+      const positionerRect = positioner.getBoundingClientRect();
+
+      expect(Math.round(positionerRect.left - anchorRect.left)).toBe(-1);
       expect(getTransformOrigin()).toBe('0% 0px');
     });
 
     it('points to the anchor center when start alignment is shifted on the cross axis', async () => {
       const shiftedPopupWidth = 240;
-      const { anchor, positioner } = renderPopover({
-        anchor: fixedAnchor(VIEWPORT.width - 10 - anchorWidth, 50),
-        positioner: { align: 'start', collisionAvoidance: { align: 'shift' } },
-        popupSize: { width: shiftedPopupWidth, height: popupHeight },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, position: 'fixed', top: '50px', right: '10px' }}>
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner
+              data-testid="positioner"
+              align="start"
+              collisionAvoidance={{ align: 'shift' }}
+            >
+              <Popover.Popup style={{ ...popupStyle, width: `${shiftedPopupWidth}px` }}>
+                Popup
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await waitFor(() => {
-        expect(positioner.style.transform).not.toBe('');
-        expect(getPosition(positioner).x).toBeLessThan(anchor.left);
-        const positionerX = getPosition(positioner).x;
-        expect(getTransformOrigin()).toBe(`${anchor.left + anchorWidth / 2 - positionerX}px 0px`);
-      });
+      const trigger = screen.getByText('Trigger');
+      const positioner = screen.getByTestId('positioner');
+      const anchorRect = trigger.getBoundingClientRect();
+      const positionerRect = positioner.getBoundingClientRect();
+
+      expect(positionerRect.left).toBeLessThan(anchorRect.left);
+      expect(getTransformOrigin()).toBe(
+        `${anchorRect.x + anchorWidth / 2 - positionerRect.x}px 0px`,
+      );
     });
 
     it('points to the anchor center when end alignment is shifted on the cross axis', async () => {
       const shiftedPopupWidth = 240;
-      const { anchor, positioner } = renderPopover({
-        anchor: fixedAnchor(10, 50),
-        positioner: { align: 'end', collisionAvoidance: { align: 'shift' } },
-        popupSize: { width: shiftedPopupWidth, height: popupHeight },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, position: 'fixed', left: '10px', top: '50px' }}>
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner
+              data-testid="positioner"
+              align="end"
+              collisionAvoidance={{ align: 'shift' }}
+            >
+              <Popover.Popup style={{ ...popupStyle, width: `${shiftedPopupWidth}px` }}>
+                Popup
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await waitFor(() => {
-        expect(positioner.style.transform).not.toBe('');
-        expect(getPosition(positioner).x + shiftedPopupWidth).toBeGreaterThan(
-          anchor.left + anchorWidth,
-        );
-        const positionerX = getPosition(positioner).x;
-        expect(getTransformOrigin()).toBe(`${anchor.left + anchorWidth / 2 - positionerX}px 0px`);
-      });
+      const trigger = screen.getByText('Trigger');
+      const positioner = screen.getByTestId('positioner');
+      const anchorRect = trigger.getBoundingClientRect();
+      const positionerRect = positioner.getBoundingClientRect();
+
+      expect(positionerRect.right).toBeGreaterThan(anchorRect.right);
+      expect(getTransformOrigin()).toBe(
+        `${anchorRect.x + anchorWidth / 2 - positionerRect.x}px 0px`,
+      );
     });
 
     it('points to the anchor center when horizontal alignment is shifted on the cross axis', async () => {
       const shiftedPopupHeight = 120;
-      const { anchor, positioner } = renderPopover({
-        anchor: fixedAnchor(50, VIEWPORT.height - 10 - anchorHeight),
-        positioner: { side: 'right', align: 'start', collisionAvoidance: { align: 'shift' } },
-        popupSize: { width: popupWidth, height: shiftedPopupHeight },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, position: 'fixed', left: '50px', bottom: '10px' }}>
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner
+              data-testid="positioner"
+              side="right"
+              align="start"
+              collisionAvoidance={{ align: 'shift' }}
+            >
+              <Popover.Popup style={{ ...popupStyle, height: `${shiftedPopupHeight}px` }}>
+                Popup
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await waitFor(() => {
-        expect(positioner.style.transform).not.toBe('');
-        expect(getPosition(positioner).y).toBeLessThan(anchor.top);
-        const positionerY = getPosition(positioner).y;
-        expect(getTransformOrigin()).toBe(`0px ${anchor.top + anchorHeight / 2 - positionerY}px`);
-      });
+      const trigger = screen.getByText('Trigger');
+      const positioner = screen.getByTestId('positioner');
+      const anchorRect = trigger.getBoundingClientRect();
+      const positionerRect = positioner.getBoundingClientRect();
+
+      expect(positionerRect.top).toBeLessThan(anchorRect.top);
+      expect(getTransformOrigin()).toBe(
+        `0px ${anchorRect.y + anchorHeight / 2 - positionerRect.y}px`,
+      );
     });
 
     it('points to the arrow when present regardless of alignment', async () => {
       const arrowSize = 10;
-      renderPopover({
-        positioner: { align: 'start' },
-        popupChildren: () => (
-          <Popover.Arrow
-            ref={sized(arrowSize, arrowSize)}
-            style={{ width: `${arrowSize}px`, height: `${arrowSize}px` }}
-          />
-        ),
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, margin: '50px' }}>Trigger</Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" align="start">
+              <Popover.Popup style={popupStyle}>
+                <Popover.Arrow style={{ width: `${arrowSize}px`, height: `${arrowSize}px` }} />
+                Popup
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
       // With start alignment the anchor's center sits half an anchor width into the popup.
-      await expectTransformOrigin(`${anchorWidth / 2}px 0px`);
+      expect(getTransformOrigin()).toBe(`${anchorWidth / 2}px 0px`);
     });
 
     it('points to the anchor center when the popup is shifted to overlap the anchor', async () => {
-      const { anchor, positioner } = renderPopover({
-        anchor: fixedAnchor(50, VIEWPORT.height - 10 - anchorHeight),
-        positioner: { collisionAvoidance: { side: 'shift' } },
-      });
+      await render(() => (
+        <Popover.Root open>
+          <Trigger style={{ ...triggerStyle, position: 'fixed', left: '50px', bottom: '10px' }}>
+            Trigger
+          </Trigger>
+          <Popover.Portal>
+            <Popover.Positioner data-testid="positioner" collisionAvoidance={{ side: 'shift' }}>
+              <Popover.Popup style={popupStyle}>Popup</Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ));
 
-      await waitFor(() => {
-        expect(positioner.style.transform).not.toBe('');
-        expect(getPosition(positioner).y).toBeLessThan(anchor.top + anchorHeight);
-        const positionerY = getPosition(positioner).y;
-        expect(getTransformOrigin()).toBe(
-          `${popupWidth / 2}px ${anchor.top + anchorHeight / 2 - positionerY}px`,
-        );
-      });
+      const trigger = screen.getByText('Trigger');
+      const positioner = screen.getByTestId('positioner');
+      const anchorRect = trigger.getBoundingClientRect();
+      const positionerRect = positioner.getBoundingClientRect();
+
+      expect(positionerRect.top).toBeLessThan(anchorRect.bottom);
+      expect(getTransformOrigin()).toBe(
+        `${popupWidth / 2}px ${anchorRect.y + anchorHeight / 2 - positionerRect.y}px`,
+      );
     });
-  });
-
-  positionerConformanceTests({
-    render,
-    viewport: true,
-    defaultCollisionAvoidance: 'popup',
-    createComponent: (props) => (
-      <Popover.Root {...props.root}>
-        <Trigger {...props.trigger}>Trigger</Trigger>
-        <Popover.Portal>
-          <Popover.Positioner {...props.positioner}>
-            <Popover.Popup {...props.popup}>
-              {props.viewport ? <Popover.Viewport>Popup</Popover.Viewport> : 'Popup'}
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>
-    ),
   });
 });
