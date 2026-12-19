@@ -3,20 +3,30 @@
 // Solid: rewritten against `test-utils`; `act(...)` becomes a call plus `flush()`, `setProps`
 // becomes signals. `detachedTriggersConformanceTests` runs from
 // test/detachedTriggersConformanceTests.tsx (see its header for the Solid deviations).
-// The `describe.skipIf(isJSDOM)` 'multiple triggers within Root' / 'multiple detached triggers'
-// cases that only need events (no layout, no CSS animations) are ported too, driven with
-// `fireEvent` instead of the real pointer.
-// Dropped:
-// - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
-// - 'handle-backed root ownership' (`skipIf(isJSDOM)`, React root rendered outside `act`).
-// - 'should reposition to a different trigger when reopened with keepMounted=true' (layout) and the
-//   four close-transition cases (CSS animations): browser-only.
+// `user` is a `userEvent.setup()` instance; `randomStringValue()` is inlined.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, Show } from 'solid-js';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { render as renderUnflushed } from '@solidjs/web';
+import {
+  fireEvent,
+  flush,
+  isJSDOM,
+  render,
+  resetBrowserPointer,
+  screen,
+  waitFor,
+} from 'test-utils';
 import { PreviewCard } from '..';
+import { OPEN_DELAY } from '../utils/constants';
 import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
+
+const CLOSE_TRANSITION_MS = 50;
+const CLOSE_TRANSITION_TIMEOUT = 300;
+
+function randomStringValue() {
+  return `r${Math.random().toString(36).slice(2)}`;
+}
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -25,8 +35,27 @@ async function flushMicrotasks() {
 }
 
 describe('<PreviewCard.Root />', () => {
+  // Tests here leave the real pointer resting on a trigger, which the next render would put a
+  // fresh trigger under, opening the card before the test interacts.
+  beforeEach(resetBrowserPointer);
+
   beforeEach(async () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+  });
+
+  detachedTriggersConformanceTests({
+    createHandle: PreviewCard.createHandle,
+    Root: PreviewCard.Root,
+    Trigger: PreviewCard.Trigger,
+    Portal: PreviewCard.Portal,
+    Positioner: PreviewCard.Positioner,
+    Popup: PreviewCard.Popup,
+    Viewport: PreviewCard.Viewport,
+    // Keeps the real browser pointer from hovering the triggers; the suite dispatches the events.
+    triggerProps: { href: '#', delay: 0, closeDelay: 0, style: { 'pointer-events': 'none' } },
+    openInteractions: ['hover', 'focus'],
+    ariaExpanded: false,
+    throwOnMissingTrigger: true,
   });
 
   describe('does not re-render inactive triggers', () => {
@@ -153,16 +182,81 @@ describe('<PreviewCard.Root />', () => {
     });
   });
 
-  describe('multiple triggers within Root', () => {
+  describe.skipIf(isJSDOM)('handle-backed root ownership', () => {
+    it('keeps a default-open root open while a detached trigger migrates after the initial commit', async () => {
+      const handle = PreviewCard.createHandle();
+      const onOpenChange = vi.fn();
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+
+      let isOpen = false;
+      let popupIsOpen = false;
+      let unexpectedErrors: unknown[][] = [];
+      let dispose: (() => void) | undefined;
+
+      try {
+        // Solid: `ReactDOMClient.createRoot(...).render` outside `act` becomes Solid's own `render`
+        // without the test-utils flush, so the browser's native scheduling decides the order.
+        dispose = renderUnflushed(
+          () => (
+            <>
+              <PreviewCard.Root
+                handle={handle}
+                defaultOpen
+                defaultTriggerId="trigger"
+                onOpenChange={onOpenChange}
+              >
+                <PreviewCard.Portal>
+                  <PreviewCard.Positioner>
+                    <PreviewCard.Popup data-testid="default-open-content">Content</PreviewCard.Popup>
+                  </PreviewCard.Positioner>
+                </PreviewCard.Portal>
+              </PreviewCard.Root>
+              <PreviewCard.Trigger handle={handle} id="trigger" href="#">
+                Trigger
+              </PreviewCard.Trigger>
+            </>
+          ),
+          container,
+        );
+
+        // Rendering outside act preserves the browser's native ordering: the queued "lost trigger"
+        // microtask runs before useSyncExternalStore's passive subscription migrates the trigger.
+        await waitFor(() => {
+          expect(screen.getByRole('link', { name: 'Trigger' })).toHaveAttribute('data-popup-open');
+        });
+
+        isOpen = handle.isOpen;
+        popupIsOpen =
+          document
+            .querySelector('[data-testid="default-open-content"]')
+            ?.hasAttribute('data-open') ?? false;
+      } finally {
+        dispose?.();
+        container.remove();
+        unexpectedErrors = consoleError.mock.calls;
+        consoleError.mockRestore();
+      }
+
+      expect(unexpectedErrors).toEqual([]);
+      expect(isOpen).toBe(true);
+      expect(popupIsOpen).toBe(true);
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe.skipIf(isJSDOM)('multiple triggers within Root', () => {
     type NumberPayload = { payload: number | undefined };
 
     it('should open the preview card immediately when hovering another trigger', async () => {
-      const popupId = 'popup-id';
+      const popupId = randomStringValue();
+      const user = userEvent.setup();
       render(() => (
         <PreviewCard.Root>
           {(arg: NumberPayload) => (
             <>
-              <button type="button" aria-label="Initial focus" />
+              <button type="button" aria-label="Initial focus" autofocus />
               <PreviewCard.Trigger href="#" delay={0} payload={1}>
                 Trigger 1
               </PreviewCard.Trigger>
@@ -185,27 +279,23 @@ describe('<PreviewCard.Root />', () => {
       const trigger1 = screen.getByRole('link', { name: 'Trigger 1' });
       const trigger2 = screen.getByRole('link', { name: 'Trigger 2' });
 
-      fireEvent.mouseEnter(trigger1);
-      fireEvent.mouseMove(trigger1);
-      await waitFor(() => {
-        expect(screen.queryByTestId(popupId)).not.toBe(null);
-      });
+      await user.hover(trigger1);
+      flush();
+      expect(screen.queryByTestId(popupId)).toBeVisible();
       expect(screen.getByTestId(popupId).textContent).toBe('Content: 1');
 
-      fireEvent.mouseLeave(trigger1, { relatedTarget: trigger2 });
-      fireEvent.mouseEnter(trigger2);
-      fireEvent.mouseMove(trigger2);
-      await flushMicrotasks();
-      expect(screen.queryByTestId(popupId)).not.toBe(null);
+      await user.hover(trigger2);
+      flush();
+      expect(screen.queryByTestId(popupId)).toBeVisible();
       expect(screen.getByTestId(popupId).textContent).toBe('Content: 2');
     });
 
     it('should open again after escape when focusing another trigger', async () => {
-      const popupId = 'popup-id';
+      const popupId = randomStringValue();
       const user = userEvent.setup();
       render(() => (
         <PreviewCard.Root>
-          <button type="button" aria-label="Initial focus" />
+          <button type="button" aria-label="Initial focus" autofocus />
           <PreviewCard.Trigger href="#" delay={0}>
             Trigger 1
           </PreviewCard.Trigger>
@@ -227,11 +317,10 @@ describe('<PreviewCard.Root />', () => {
       trigger1.focus();
       flush();
       await waitFor(() => {
-        expect(screen.queryByTestId(popupId)).not.toBe(null);
+        expect(screen.queryByTestId(popupId)).toBeVisible();
       });
 
       await user.keyboard('{Escape}');
-      flush();
       await waitFor(() => {
         expect(screen.queryByTestId(popupId)).toBe(null);
       });
@@ -239,7 +328,7 @@ describe('<PreviewCard.Root />', () => {
       trigger2.focus();
       flush();
       await waitFor(() => {
-        expect(screen.queryByTestId(popupId)).not.toBe(null);
+        expect(screen.queryByTestId(popupId)).toBeVisible();
       });
     });
 
@@ -248,7 +337,7 @@ describe('<PreviewCard.Root />', () => {
         <PreviewCard.Root>
           {(arg: NumberPayload) => (
             <>
-              <button type="button" aria-label="Initial focus" />
+              <button type="button" aria-label="Initial focus" autofocus />
               <PreviewCard.Trigger href="#" payload={1} delay={0}>
                 Trigger 1
               </PreviewCard.Trigger>
@@ -284,53 +373,49 @@ describe('<PreviewCard.Root />', () => {
       expect(screen.getByTestId('content').textContent).toBe('2');
     });
 
-    function UnmountingTriggerTest(props: {
-      showFirstTrigger: () => boolean;
-      onOpenChange?: PreviewCard.Root.Props['onOpenChange'];
-    }) {
-      return (
-        <div>
-          <PreviewCard.Root
-            defaultOpen
-            defaultTriggerId="trigger-1"
-            onOpenChange={props.onOpenChange}
-          >
-            {(arg: NumberPayload) => (
-              <>
-                <button type="button" aria-label="Initial focus" />
-                <div>
-                  <Show when={props.showFirstTrigger()}>
-                    <PreviewCard.Trigger href="#" id="trigger-1" payload={1} delay={0}>
-                      Trigger 1
-                    </PreviewCard.Trigger>
-                  </Show>
-                  <PreviewCard.Trigger href="#" id="trigger-2" payload={2} delay={0}>
-                    Trigger 2
-                  </PreviewCard.Trigger>
-                </div>
-
-                <PreviewCard.Portal>
-                  <PreviewCard.Positioner side="bottom" align="start">
-                    <PreviewCard.Popup>
-                      <span data-testid="content">{arg.payload}</span>
-                    </PreviewCard.Popup>
-                  </PreviewCard.Positioner>
-                </PreviewCard.Portal>
-              </>
-            )}
-          </PreviewCard.Root>
-        </div>
-      );
-    }
-
     it('should close when the active trigger unmounts', async () => {
-      const [showFirstTrigger, setShowFirstTrigger] = createSignal(true);
+      let removeFirstTrigger: () => void = () => {};
 
-      render(() => <UnmountingTriggerTest showFirstTrigger={showFirstTrigger} />);
+      function Test() {
+        const [showFirstTrigger, setShowFirstTrigger] = createSignal(true);
+        removeFirstTrigger = () => setShowFirstTrigger(false);
+
+        return (
+          <div style={{ padding: '50px' }}>
+            <PreviewCard.Root defaultOpen defaultTriggerId="trigger-1">
+              {(arg: NumberPayload) => (
+                <>
+                  <button type="button" aria-label="Initial focus" autofocus />
+                  <div style={{ display: 'flex', gap: '120px' }}>
+                    <Show when={showFirstTrigger()}>
+                      <PreviewCard.Trigger href="#" id="trigger-1" payload={1} delay={0}>
+                        Trigger 1
+                      </PreviewCard.Trigger>
+                    </Show>
+                    <PreviewCard.Trigger href="#" id="trigger-2" payload={2} delay={0}>
+                      Trigger 2
+                    </PreviewCard.Trigger>
+                  </div>
+
+                  <PreviewCard.Portal>
+                    <PreviewCard.Positioner side="bottom" align="start">
+                      <PreviewCard.Popup>
+                        <span data-testid="content">{arg.payload}</span>
+                      </PreviewCard.Popup>
+                    </PreviewCard.Positioner>
+                  </PreviewCard.Portal>
+                </>
+              )}
+            </PreviewCard.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
 
       expect(await screen.findByTestId('content')).toHaveTextContent('1');
 
-      setShowFirstTrigger(false);
+      removeFirstTrigger();
       flush();
 
       const trigger2 = screen.getByRole('link', { name: 'Trigger 2' });
@@ -343,7 +428,7 @@ describe('<PreviewCard.Root />', () => {
     });
 
     it('should remain open when the active trigger unmount close is canceled', async () => {
-      const [showFirstTrigger, setShowFirstTrigger] = createSignal(true);
+      let removeFirstTrigger: () => void = () => {};
       const onOpenChange = vi.fn(
         (nextOpen: boolean, details: PreviewCard.Root.ChangeEventDetails) => {
           if (!nextOpen) {
@@ -352,13 +437,46 @@ describe('<PreviewCard.Root />', () => {
         },
       );
 
-      render(() => (
-        <UnmountingTriggerTest showFirstTrigger={showFirstTrigger} onOpenChange={onOpenChange} />
-      ));
+      function Test() {
+        const [showFirstTrigger, setShowFirstTrigger] = createSignal(true);
+        removeFirstTrigger = () => setShowFirstTrigger(false);
+
+        return (
+          <div style={{ padding: '50px' }}>
+            <PreviewCard.Root defaultOpen defaultTriggerId="trigger-1" onOpenChange={onOpenChange}>
+              {(arg: NumberPayload) => (
+                <>
+                  <button type="button" aria-label="Initial focus" autofocus />
+                  <div style={{ display: 'flex', gap: '120px' }}>
+                    <Show when={showFirstTrigger()}>
+                      <PreviewCard.Trigger href="#" id="trigger-1" payload={1} delay={0}>
+                        Trigger 1
+                      </PreviewCard.Trigger>
+                    </Show>
+                    <PreviewCard.Trigger href="#" id="trigger-2" payload={2} delay={0}>
+                      Trigger 2
+                    </PreviewCard.Trigger>
+                  </div>
+
+                  <PreviewCard.Portal>
+                    <PreviewCard.Positioner side="bottom" align="start">
+                      <PreviewCard.Popup>
+                        <span data-testid="content">{arg.payload}</span>
+                      </PreviewCard.Popup>
+                    </PreviewCard.Positioner>
+                  </PreviewCard.Portal>
+                </>
+              )}
+            </PreviewCard.Root>
+          </div>
+        );
+      }
+
+      render(() => <Test />);
 
       expect(await screen.findByTestId('content')).toHaveTextContent('1');
 
-      setShowFirstTrigger(false);
+      removeFirstTrigger();
       flush();
 
       const trigger2 = screen.getByRole('link', { name: 'Trigger 2' });
@@ -375,18 +493,78 @@ describe('<PreviewCard.Root />', () => {
     });
   });
 
-  describe('multiple detached triggers', () => {
+  describe.skipIf(isJSDOM)('multiple detached triggers', () => {
     type NumberPayload = { payload: number | undefined };
+
+    it('should reposition to a different trigger when reopened with keepMounted=true', async () => {
+      const previewCardHandle = PreviewCard.createHandle();
+      const user = userEvent.setup();
+      render(() => (
+        <div style={{ margin: '50px' }}>
+          <PreviewCard.Trigger href="#" handle={previewCardHandle} delay={0}>
+            Trigger 1
+          </PreviewCard.Trigger>
+          <PreviewCard.Trigger href="#" handle={previewCardHandle} delay={0}>
+            Trigger 2
+          </PreviewCard.Trigger>
+
+          <PreviewCard.Root handle={previewCardHandle}>
+            <PreviewCard.Portal keepMounted>
+              <PreviewCard.Positioner data-testid="positioner" side="bottom" align="start">
+                <PreviewCard.Popup>Content</PreviewCard.Popup>
+              </PreviewCard.Positioner>
+            </PreviewCard.Portal>
+          </PreviewCard.Root>
+        </div>
+      ));
+
+      const trigger1 = screen.getByRole('link', { name: 'Trigger 1' });
+      const trigger2 = screen.getByRole('link', { name: 'Trigger 2' });
+      const positioner = screen.getByTestId('positioner');
+
+      await user.hover(trigger1);
+
+      await waitFor(() => {
+        expect(screen.getByText('Content')).toBeVisible();
+      });
+
+      await waitFor(() => {
+        expect(
+          Math.abs(positioner.getBoundingClientRect().left - trigger1.getBoundingClientRect().left),
+        ).toBeLessThanOrEqual(1);
+      });
+
+      await user.unhover(trigger1);
+
+      await waitFor(() => {
+        expect(positioner).toHaveAttribute('hidden');
+      });
+
+      await user.hover(trigger2);
+
+      await waitFor(() => {
+        expect(screen.getByText('Content')).toBeVisible();
+      });
+
+      await waitFor(() => {
+        expect(
+          Math.abs(positioner.getBoundingClientRect().left - trigger2.getBoundingClientRect().left),
+        ).toBeLessThanOrEqual(1);
+      });
+    });
 
     it('should close when the active detached trigger unmounts', async () => {
       const testPreviewCard = PreviewCard.createHandle<number>();
-      const [showFirstTrigger, setShowFirstTrigger] = createSignal(true);
+      let removeFirstTrigger: () => void = () => {};
 
       function Test() {
+        const [showFirstTrigger, setShowFirstTrigger] = createSignal(true);
+        removeFirstTrigger = () => setShowFirstTrigger(false);
+
         return (
-          <div>
-            <button type="button" aria-label="Initial focus" />
-            <div>
+          <div style={{ padding: '50px' }}>
+            <button type="button" aria-label="Initial focus" autofocus />
+            <div style={{ display: 'flex', gap: '120px' }}>
               <Show when={showFirstTrigger()}>
                 <PreviewCard.Trigger
                   href="#"
@@ -428,7 +606,7 @@ describe('<PreviewCard.Root />', () => {
 
       expect(await screen.findByTestId('content')).toHaveTextContent('1');
 
-      setShowFirstTrigger(false);
+      removeFirstTrigger();
       flush();
 
       const trigger2 = screen.getByRole('link', { name: 'Trigger 2' });
@@ -439,20 +617,286 @@ describe('<PreviewCard.Root />', () => {
       expect(screen.queryByRole('link', { name: 'Trigger 1' })).toBe(null);
       expect(trigger2).not.toHaveAttribute('data-popup-open');
     });
-  });
 
-  detachedTriggersConformanceTests({
-    createHandle: PreviewCard.createHandle,
-    Root: PreviewCard.Root,
-    Trigger: PreviewCard.Trigger,
-    Portal: PreviewCard.Portal,
-    Positioner: PreviewCard.Positioner,
-    Popup: PreviewCard.Popup,
-    Viewport: PreviewCard.Viewport,
-    // Keeps the real browser pointer from hovering the triggers; the suite dispatches the events.
-    triggerProps: { href: '#', delay: 0, closeDelay: 0, style: { 'pointer-events': 'none' } },
-    openInteractions: ['hover', 'focus'],
-    ariaExpanded: false,
-    throwOnMissingTrigger: true,
+    it('opens immediately when entering trigger B during trigger A close transition', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+      const testPreviewCard = PreviewCard.createHandle<number>();
+      const style = `
+        @keyframes preview-card-a-to-b-close-transition {
+          from { opacity: 1; }
+          to { opacity: 0.01; }
+        }
+        [data-testid="popup"][data-ending-style] {
+          animation: preview-card-a-to-b-close-transition ${CLOSE_TRANSITION_MS}ms linear forwards;
+        }
+      `;
+      const user = userEvent.setup();
+      render(() => (
+        <>
+          <style>{style}</style>
+          <button type="button" aria-label="Initial focus" autofocus />
+          <PreviewCard.Trigger href="#" handle={testPreviewCard} payload={1} delay={0}>
+            Trigger 1
+          </PreviewCard.Trigger>
+          <PreviewCard.Trigger href="#" handle={testPreviewCard} payload={2} delay={OPEN_DELAY}>
+            Trigger 2
+          </PreviewCard.Trigger>
+
+          <PreviewCard.Root handle={testPreviewCard}>
+            {(arg: NumberPayload) => (
+              <PreviewCard.Portal keepMounted>
+                <PreviewCard.Positioner>
+                  <PreviewCard.Popup data-testid="popup">
+                    <span data-testid="content">{arg.payload}</span>
+                  </PreviewCard.Popup>
+                </PreviewCard.Positioner>
+              </PreviewCard.Portal>
+            )}
+          </PreviewCard.Root>
+        </>
+      ));
+
+      const trigger1 = screen.getByRole('link', { name: 'Trigger 1' });
+      const trigger2 = screen.getByRole('link', { name: 'Trigger 2' });
+
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('1');
+      });
+
+      await user.unhover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+      });
+
+      await user.hover(trigger2);
+
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('content').textContent).toBe('2');
+        },
+        { timeout: 200 },
+      );
+    });
+
+    it('still respects trigger B open delay after trigger A close transition finishes', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+      const testPreviewCard = PreviewCard.createHandle<number>();
+      const style = `
+        @keyframes preview-card-a-to-b-post-close-delay {
+          from { opacity: 1; }
+          to { opacity: 0.01; }
+        }
+        [data-testid="popup"][data-ending-style] {
+          animation: preview-card-a-to-b-post-close-delay ${CLOSE_TRANSITION_MS}ms linear forwards;
+        }
+      `;
+      const user = userEvent.setup();
+      render(() => (
+        <>
+          <style>{style}</style>
+          <button type="button" aria-label="Initial focus" autofocus />
+          <PreviewCard.Trigger href="#" handle={testPreviewCard} payload={1} delay={0}>
+            Trigger 1
+          </PreviewCard.Trigger>
+          <PreviewCard.Trigger href="#" handle={testPreviewCard} payload={2} delay={OPEN_DELAY}>
+            Trigger 2
+          </PreviewCard.Trigger>
+
+          <PreviewCard.Root handle={testPreviewCard}>
+            {(arg: NumberPayload) => (
+              <PreviewCard.Portal keepMounted>
+                <PreviewCard.Positioner>
+                  <PreviewCard.Popup data-testid="popup">
+                    <span data-testid="content">{arg.payload}</span>
+                  </PreviewCard.Popup>
+                </PreviewCard.Positioner>
+              </PreviewCard.Portal>
+            )}
+          </PreviewCard.Root>
+        </>
+      ));
+
+      const trigger1 = screen.getByRole('link', { name: 'Trigger 1' });
+      const trigger2 = screen.getByRole('link', { name: 'Trigger 2' });
+
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('1');
+      });
+
+      await user.unhover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+      });
+
+      // Once close transition is done, this should behave like a normal delayed open.
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('popup')).not.toHaveAttribute('data-ending-style');
+        },
+        { timeout: CLOSE_TRANSITION_TIMEOUT },
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-closed');
+      });
+
+      await user.hover(trigger2);
+
+      // Must not open immediately once close transition has finished.
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-closed');
+        },
+        { timeout: 200 },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
+      });
+    });
+
+    it('reopens immediately when re-hovering trigger A during its close transition', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const testPreviewCard = PreviewCard.createHandle<number>();
+      const style = `
+        @keyframes preview-card-reopen-during-close {
+          from { opacity: 1; }
+          to { opacity: 0.01; }
+        }
+        [data-testid="popup"][data-ending-style] {
+          animation: preview-card-reopen-during-close ${CLOSE_TRANSITION_MS}ms linear forwards;
+        }
+      `;
+
+      const user = userEvent.setup();
+      render(() => (
+        <>
+          <style>{style}</style>
+          <button type="button" aria-label="Initial focus" autofocus />
+          <PreviewCard.Trigger href="#" handle={testPreviewCard} payload={1} delay={OPEN_DELAY}>
+            Trigger 1
+          </PreviewCard.Trigger>
+          <PreviewCard.Root handle={testPreviewCard}>
+            {(arg: NumberPayload) => (
+              <PreviewCard.Portal keepMounted>
+                <PreviewCard.Positioner>
+                  <PreviewCard.Popup data-testid="popup">
+                    <span data-testid="content">{arg.payload}</span>
+                  </PreviewCard.Popup>
+                </PreviewCard.Positioner>
+              </PreviewCard.Portal>
+            )}
+          </PreviewCard.Root>
+        </>
+      ));
+
+      const trigger1 = screen.getByRole('link', { name: 'Trigger 1' });
+
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('1');
+      });
+
+      await user.unhover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+      });
+
+      await user.hover(trigger1);
+
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
+        },
+        { timeout: 200 },
+      );
+      expect(screen.getByTestId('popup')).not.toHaveAttribute('data-closed');
+      expect(screen.getByTestId('content').textContent).toBe('1');
+    });
+
+    it('respects open delay on later same-trigger hovers after close lifecycle finishes', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+
+      const testPreviewCard = PreviewCard.createHandle<number>();
+      const style = `
+        @keyframes preview-card-reopen-during-close-delay {
+          from { opacity: 1; }
+          to { opacity: 0.01; }
+        }
+        [data-testid="popup"][data-ending-style] {
+          animation: preview-card-reopen-during-close-delay ${CLOSE_TRANSITION_MS}ms linear forwards;
+        }
+      `;
+
+      const user = userEvent.setup();
+      render(() => (
+        <>
+          <style>{style}</style>
+          <button type="button" aria-label="Initial focus" autofocus />
+          <PreviewCard.Trigger href="#" handle={testPreviewCard} payload={1} delay={OPEN_DELAY}>
+            Trigger 1
+          </PreviewCard.Trigger>
+          <PreviewCard.Root handle={testPreviewCard}>
+            {(arg: NumberPayload) => (
+              <PreviewCard.Portal keepMounted>
+                <PreviewCard.Positioner>
+                  <PreviewCard.Popup data-testid="popup">
+                    <span data-testid="content">{arg.payload}</span>
+                  </PreviewCard.Popup>
+                </PreviewCard.Positioner>
+              </PreviewCard.Portal>
+            )}
+          </PreviewCard.Root>
+        </>
+      ));
+
+      const trigger1 = screen.getByRole('link', { name: 'Trigger 1' });
+
+      // First cycle: close and immediate re-hover during close lifecycle should reopen.
+      await user.hover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('content').textContent).toBe('1');
+      });
+      await user.unhover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+      });
+      await user.hover(trigger1);
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
+        },
+        { timeout: 200 },
+      );
+      expect(screen.getByTestId('popup')).not.toHaveAttribute('data-closed');
+
+      // Second cycle: once close lifecycle has fully finished, a fresh hover must honor OPEN_DELAY.
+      await user.unhover(trigger1);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-closed');
+      });
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('popup')).not.toHaveAttribute('data-ending-style');
+        },
+        { timeout: CLOSE_TRANSITION_TIMEOUT },
+      );
+
+      await user.hover(trigger1);
+
+      // Should not reopen immediately this time.
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-closed');
+        },
+        { timeout: 200 },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).toHaveAttribute('data-open');
+      });
+    });
   });
 });
