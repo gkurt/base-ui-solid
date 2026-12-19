@@ -55,7 +55,7 @@ Same as upstream's `packages/`:
 
 ## Browsers
 
-Upstream's CI runs the unit suite in jsdom and Chromium; both are green here. `pnpm test:firefox` and `pnpm test:webkit` fail on the same upstream cases upstream itself fails in those browsers (about 175 in Firefox, 375 in WebKit), mostly because desktop Firefox has no touch events and desktop WebKit can't construct `Touch`.
+Upstream's CI runs the unit suite in jsdom and Chromium; both are green here. `pnpm test:firefox` and `pnpm test:webkit` fail on the same cases upstream itself fails in those browsers (here 173 in Firefox and 376 in WebKit, against upstream's 180 and 384), mostly because desktop Firefox has no touch events and desktop WebKit can't construct `Touch`. Timing races that are flaky upstream in Firefox can fail more often here, e.g. Popover.Trigger 'should toggle closed with Enter or Space when rendering a `<div>`' (whether the popup's initial focus lands before Shift+Tab; fails in about half of upstream's Firefox runs).
 
 ## Known issues
 
