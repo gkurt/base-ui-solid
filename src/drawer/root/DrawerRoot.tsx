@@ -239,7 +239,8 @@ export function DrawerRoot<Payload = unknown>(props: DrawerRoot.Props<Payload>):
 
   return (
     <DrawerRootContext value={contextValue}>
-      {useRenderDialogRoot('drawer', dialogRootProps)}
+      {/* Solid: a component, so the dialog root is created once (untracked) under this provider. */}
+      <DrawerDialogRoot props={dialogRootProps} />
     </DrawerRootContext>
   );
 }
@@ -411,6 +412,10 @@ function createNestedSwipeProgressStore(): NestedSwipeProgressStore {
       };
     },
   };
+}
+
+function DrawerDialogRoot<Payload>(props: { props: DialogRoot.Props<Payload> }): JSX.Element {
+  return useRenderDialogRoot('drawer', props.props);
 }
 
 function DrawerProviderReporter() {
