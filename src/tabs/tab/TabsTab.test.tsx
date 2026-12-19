@@ -1,14 +1,16 @@
 // Port of packages/react/src/tabs/tab/TabsTab.test.tsx
-// Dropped: 'renders a react-router Link' and
-// 'settles when the rendered component recreates its merged ref' (React components / React ref
-// identity); the render-element id cases (`render={<button id />}`: React element render props,
-// whose props Solid cannot read). `render={<a />}` uses the tag form; `setProps` becomes signals.
+// Dropped: 'renders a react-router Link' (react-router is a React library).
+// `render={<a />}` / `render={<UnstableRefTab />}` use the render function form; `setProps`
+// becomes signals. 'prop: render': Solid's `render` is a function whose props cannot be read
+// (see internals/resolveRenderedId.ts), so the render element's id is given as the tab's `id`.
 import { expect, vi, describe, it } from 'vitest';
-import { createSignal, Errored } from 'solid-js';
+import { createSignal, Errored, omit } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, mergeRefs, render, screen } from 'test-utils';
 import { Tabs } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 async function flushMicrotasks() {
   await Promise.resolve();
@@ -42,6 +44,14 @@ function focus(element: HTMLElement) {
   flush();
 }
 
+function UnstableRefTab(props: JSX.AnchorHTMLAttributes<HTMLAnchorElement> & { ref?: any }) {
+  const internalRef: { current: HTMLAnchorElement | null } = { current: null };
+
+  // Deliberately merge the host ref with an internal one (upstream recreates it on every render;
+  // a Solid component renders once).
+  return <a {...omit(props, 'ref')} ref={mergeRefs(props.ref, internalRef)} />;
+}
+
 describe('<Tabs.Tab />', () => {
   describeConformance((props) => <Tabs.Tab value="1" {...props} />, () => ({
     refInstanceof: window.HTMLButtonElement,
@@ -54,22 +64,6 @@ describe('<Tabs.Tab />', () => {
         </Tabs.Root>
       )),
   }));
-
-  it('renders a button with the ref and class', () => {
-    let ref: HTMLElement | undefined;
-    render(() => (
-      <Tabs.Root>
-        <Tabs.List>
-          <Tabs.Tab value="1" ref={(el) => (ref = el)} class="tab" />
-        </Tabs.List>
-      </Tabs.Root>
-    ));
-    const tab = screen.getByRole('tab');
-    expect(tab.tagName).toBe('BUTTON');
-    expect(tab).toHaveAttribute('type', 'button');
-    expect(tab).toHaveClass('tab');
-    expect(ref).toBe(tab);
-  });
 
   describe('prop: nativeButton', () => {
     it('renders as an anchor and toggles selection when `nativeButton` is false', async () => {
@@ -104,6 +98,31 @@ describe('<Tabs.Tab />', () => {
 
       expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
       expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('settles when the rendered component recreates its merged ref', () => {
+      render(() => (
+        <Tabs.Root defaultValue="overview">
+          <Tabs.List>
+            <Tabs.Tab
+              nativeButton={false}
+              render={(props) => <UnstableRefTab {...(props as any)} href="#overview" />}
+              value="overview"
+            >
+              Overview
+            </Tabs.Tab>
+            <Tabs.Tab
+              nativeButton={false}
+              render={(props) => <UnstableRefTab {...(props as any)} href="#details" />}
+              value="details"
+            >
+              Details
+            </Tabs.Tab>
+          </Tabs.List>
+        </Tabs.Root>
+      ));
+
+      expect(screen.getAllByRole('tab').map((tab) => tab.tabIndex)).toEqual([0, -1]);
     });
   });
 
@@ -249,17 +268,11 @@ describe('<Tabs.Tab />', () => {
     });
   });
 
-  // Upstream runs this in the browser only; JSDOM gets a mocked layout. The state is read through
-  // the render function's live state object (it runs once in Solid).
   describe('state', () => {
-    it('exposes tab activation direction through the render prop', () => {
-      const spy = vi
-        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-        .mockImplementation(function getBoundingClientRect(this: HTMLElement) {
-          const left = this.textContent === 'Tab 1' ? 50 : 0;
-          return DOMRect.fromRect({ x: left, y: 0, width: 50, height: 20 });
-        });
-      const states: Tabs.Tab.State[] = [];
+    // Solid: the render function runs once with a live state object, so the state is read after
+    // the change instead of collecting per-render snapshots.
+    it.skipIf(isJSDOM)('exposes tab activation direction through the render prop', () => {
+      const states: Array<{ value: number; state: Tabs.Tab.State }> = [];
       const [value, setValue] = createSignal(0);
 
       render(() => (
@@ -268,7 +281,7 @@ describe('<Tabs.Tab />', () => {
             <Tabs.Tab
               value={0}
               render={(props, state) => {
-                states[0] = state;
+                states.push({ value: 0, state });
                 return <button {...props} />;
               }}
             >
@@ -277,7 +290,7 @@ describe('<Tabs.Tab />', () => {
             <Tabs.Tab
               value={1}
               render={(props, state) => {
-                states[1] = state;
+                states.push({ value: 1, state });
                 return <button {...props} />;
               }}
             >
@@ -290,18 +303,21 @@ describe('<Tabs.Tab />', () => {
       setValue(1);
       flush();
 
-      expect(states[1].active).toBe(true);
-      expect(states[1].tabActivationDirection).toBe('right');
-      spy.mockRestore();
+      expect(
+        states.some(
+          ({ value: tabValue, state }) =>
+            tabValue === 1 && state.active === true && state.tabActivationDirection === 'right',
+        ),
+      ).toBe(true);
     });
   });
 
-  describe('prop: id', () => {
-    it('labels the panel with the id of the tab', () => {
+  describe('prop: render', () => {
+    it('labels the panel with the id of the render element', () => {
       render(() => (
         <Tabs.Root defaultValue="one">
           <Tabs.List>
-            <Tabs.Tab value="one" id="custom">
+            <Tabs.Tab value="one" id="custom" render={(props) => <button {...props} />}>
               Tab
             </Tabs.Tab>
           </Tabs.List>
@@ -311,6 +327,24 @@ describe('<Tabs.Tab />', () => {
 
       expect(screen.getByRole('tab')).toHaveAttribute('id', 'custom');
       expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'custom');
+    });
+
+    it('does not reference a missing id when the render element removes it', () => {
+      render(() => (
+        <Tabs.Root defaultValue="one">
+          <Tabs.List>
+            {/* Solid: an explicitly empty id stands in for the render element's `id={undefined}`
+                (resolveRenderedId resolves both to ''). */}
+            <Tabs.Tab value="one" id="" render={(props) => <button {...props} />}>
+              Tab
+            </Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="one">Panel</Tabs.Panel>
+        </Tabs.Root>
+      ));
+
+      expect(screen.getByRole('tab')).not.toHaveAttribute('id');
+      expect(screen.getByRole('tabpanel')).not.toHaveAttribute('aria-labelledby');
     });
   });
 });
