@@ -1,12 +1,12 @@
 // Port of packages/react/src/navigation-menu/link/NavigationMenuLink.test.tsx
 //
-// Solid: rewritten against `test-utils`. The direct 'conformance' checks (element, ref, class,
-// render function) stay alongside `describeConformance`.
-import { describe, expect, it, vi } from 'vitest';
+// Solid: rewritten against `test-utils`.
+import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { NavigationMenu } from '..';
 import { describeConformance } from '../../../test/describeConformance';
+import { isJSDOM } from '../../base-utils/testUtils';
 
 function MenuWithLink(props: { linkProps?: NavigationMenu.Link.Props }) {
   return (
@@ -45,43 +45,7 @@ describe('<NavigationMenu.Link />', () => {
     },
   }));
 
-  describe('conformance', () => {
-    function renderLink(props: NavigationMenu.Link.Props) {
-      return render(() => (
-        <NavigationMenu.Root>
-          <NavigationMenu.List>
-            <NavigationMenu.Link data-testid="link" {...props} />
-          </NavigationMenu.List>
-        </NavigationMenu.Root>
-      ));
-    }
-
-    it('renders an anchor and forwards the ref', () => {
-      const ref = vi.fn();
-      renderLink({ ref, class: 'link', style: { color: 'red' } });
-      const link = screen.getByTestId('link');
-      expect(link).toBeInstanceOf(window.HTMLAnchorElement);
-      expect(link).toHaveClass('link');
-      expect(link.style.color).toBe('red');
-      expect(ref).toHaveBeenCalledWith(link);
-    });
-
-    it('applies the state forms of `class` and the `render` function', () => {
-      renderLink({
-        active: true,
-        class: (state) => (state.active ? 'is-active' : 'is-inactive'),
-        render: (props, state) => (
-          <span {...(props as any)} data-state-active={String(state.active)} />
-        ),
-      });
-      const link = screen.getByTestId('link');
-      expect(link.tagName).toBe('SPAN');
-      expect(link).toHaveClass('is-active');
-      expect(link).toHaveAttribute('data-state-active', 'true');
-    });
-  });
-
-  describe('prop: closeOnClick', () => {
+  describe.skipIf(!isJSDOM)('prop: closeOnClick', () => {
     it('closes the menu when clicking a link when true', async () => {
       const user = userEvent.setup();
       render(() => <MenuWithLink linkProps={{ closeOnClick: true }} />);
