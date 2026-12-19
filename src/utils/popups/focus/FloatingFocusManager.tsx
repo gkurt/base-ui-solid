@@ -88,6 +88,9 @@ function getEventType(event: Event, lastInteractionType?: InteractionType): Inte
 const LIST_LIMIT = 20;
 let previouslyFocusedElements: WeakRef<Element>[] = [];
 
+// Solid: `[autofocus]` elements the focus manager has already handled (see the `autofocus` effect).
+const autoFocusSeenElements = new WeakSet<Element>();
+
 function clearDisconnectedPreviouslyFocusedElements() {
   previouslyFocusedElements = previouslyFocusedElements.filter((entry) => {
     return entry.deref()?.isConnected;
@@ -381,6 +384,31 @@ export function FloatingFocusManager(props: FloatingFocusManagerProps): JSX.Elem
         props.getInsideElements?.().filter((element): element is Element => element != null) ??
         [],
     );
+
+  // Solid: React focuses an `autoFocus` element in the commit that mounts it, before any effect
+  // below reads the active element. Solid only sets the `autofocus` attribute, which browsers
+  // ignore on inserted elements, so this first effect stands in for that commit: it focuses the
+  // popup's `[autofocus]` element once, when it is first seen while open. One mounted while the
+  // popup is closed (kept mounted, hidden) is marked as seen, as React's focus would have failed.
+  createEffect(
+    () => ({ open: open(), floatingFocusElement: floatingFocusElement() }),
+    (deps) => {
+      const focusElement = deps.floatingFocusElement;
+      if (!isHTMLElement(focusElement)) {
+        return;
+      }
+      const candidates = focusElement.querySelectorAll<HTMLElement>('[autofocus]');
+      if (!deps.open) {
+        candidates.forEach((element) => autoFocusSeenElements.add(element));
+        return;
+      }
+      const autoFocusElement = Array.from(candidates).find(
+        (element) => !autoFocusSeenElements.has(element),
+      );
+      candidates.forEach((element) => autoFocusSeenElements.add(element));
+      autoFocusElement?.focus();
+    },
+  );
 
   // Prevent Tab from escaping the modal when there are no tabbable elements.
   createEffect(
