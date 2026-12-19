@@ -221,9 +221,19 @@ export class ReactStore<
     this.derivedKeys.set(key, entry);
     // Readers that tracked the stored value before syncing started must switch to the source.
     this.touchKey(key);
+    // A Solid effect re-runs on every notification of its sources, even when `read()` returns an
+    // equal value; upstream's `useSyncedValue` effect (deps `[value]`) and `set` only notify on a
+    // change, so compare against the last value here.
+    let lastValue = untrack(read);
     createEffect(
       () => read(),
-      () => this.notifyListeners(),
+      (value) => {
+        if (Object.is(value, lastValue)) {
+          return;
+        }
+        lastValue = value;
+        this.notifyListeners();
+      },
       { defer: true },
     );
     // When the owner goes away, keep the last value and stop reading its (disposed) source.
