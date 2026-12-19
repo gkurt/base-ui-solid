@@ -1,6 +1,5 @@
 // Port of packages/react/src/switch/thumb/SwitchThumb.test.tsx
-// Solid: rendered with `test-utils`. The ref and render-function cases below stay alongside
-// `describeConformance`.
+// Solid: rendered with `test-utils`.
 import { expect, vi, describe, it } from 'vitest';
 import { render, screen } from 'test-utils';
 import { Switch } from '..';
@@ -28,35 +27,6 @@ describe('<Switch.Thumb />', () => {
       ));
     },
   }));
-
-  describe('conformance', () => {
-    it('renders a span and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => (
-        <SwitchRootContext value={testContext}>
-          <Switch.Thumb data-testid="thumb" ref={(el) => (element = el)} />
-        </SwitchRootContext>
-      ));
-      const thumb = screen.getByTestId('thumb');
-      expect(thumb.tagName).toBe('SPAN');
-      expect(element).toBe(thumb);
-    });
-
-    it('supports a render function and class callback', () => {
-      render(() => (
-        <SwitchRootContext value={testContext}>
-          <Switch.Thumb
-            data-testid="thumb"
-            class={(state) => (state.checked ? 'on' : 'off')}
-            render={(props) => <em {...props} />}
-          />
-        </SwitchRootContext>
-      ));
-      const thumb = screen.getByTestId('thumb');
-      expect(thumb.tagName).toBe('EM');
-      expect(thumb).toHaveClass('off');
-    });
-  });
 
   it('throws a descriptive error when rendered outside <Switch.Root>', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

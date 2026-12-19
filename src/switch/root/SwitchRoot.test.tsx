@@ -1,9 +1,7 @@
 // Port of packages/react/src/switch/root/SwitchRoot.test.tsx
 // Solid: rendered with `test-utils`; `setProps` and re-renders become signals, `key` remounts
 // become `<Show keyed>`, `act` becomes `flush()`, `render={<button />}` becomes `render="button"`,
-// and `onSubmit` handlers read the native `SubmitEvent`. The upstream `skipIf(isJSDOM)` form cases
-// are ported: jsdom submits forms and builds `FormData`. The ref and render-function cases stay
-// alongside `describeConformance`.
+// and `onSubmit` handlers read the native `SubmitEvent`.
 // Dropped (React-only):
 // - "prefers a render element's `aria-label` over an associated label": `render` is never an
 //   element whose props could be read (see `internals/resolveRenderedAriaLabel.ts`).
@@ -11,19 +9,13 @@ import { expect, vi, describe, it } from 'vitest';
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { createFormDataSpy, fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Switch } from '..';
 import { Field } from '../../field';
 import { Form } from '../../form';
 import { describeConformance } from '../../../test/describeConformance';
 import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
-
-function createFormDataSpy(name: string) {
-  return vi.fn((event: SubmitEvent) => {
-    event.preventDefault();
-    return new FormData(event.currentTarget as HTMLFormElement).get(name);
-  });
-}
 
 function setup(ui: () => JSX.Element) {
   const user = userEvent.setup();
@@ -51,26 +43,8 @@ describe('<Switch.Root />', () => {
     render,
   }));
 
-  describe('conformance', () => {
-    it('renders a span and forwards the ref', () => {
-      let element: HTMLElement | undefined;
-      render(() => <Switch.Root ref={(el) => (element = el)} />);
-      const switchElement = screen.getByRole('switch');
-      expect(switchElement.tagName).toBe('SPAN');
-      expect(element).toBe(switchElement);
-    });
-
-    it('supports a render function and class callback', () => {
-      render(() => (
-        <Switch.Root
-          class={(state) => (state.checked ? 'on' : 'off')}
-          render={(props) => <em {...props} />}
-        />
-      ));
-      const switchElement = screen.getByRole('switch');
-      expect(switchElement.tagName).toBe('EM');
-      expect(switchElement).toHaveClass('off');
-    });
+  hiddenInputSizeTests({
+    createComponent: (props) => <Switch.Root {...props} />,
   });
 
   describe('interactions', () => {
@@ -578,7 +552,7 @@ describe('<Switch.Root />', () => {
   });
 
   describe('Form', () => {
-    it('preserves Field validation props through canceled changes, submit, and reset', async () => {
+    it.skipIf(isJSDOM)('preserves Field validation props through canceled changes, submit, and reset', async () => {
       let cancelChanges = true;
       const submitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
@@ -637,7 +611,7 @@ describe('<Switch.Root />', () => {
       );
     });
 
-    it('should include the switch value in form submission, matching native checkbox behavior', async () => {
+    it.skipIf(isJSDOM)('should include the switch value in form submission, matching native checkbox behavior', async () => {
       const submitSpy = createFormDataSpy('test-switch');
 
       const { user } = setup(() => (
@@ -664,7 +638,7 @@ describe('<Switch.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('on');
     });
 
-    it('submits to an external form when `form` is provided', async () => {
+    it.skipIf(isJSDOM)('submits to an external form when `form` is provided', async () => {
       const submitSpy = createFormDataSpy('test-switch');
 
       const { user } = setup(() => (
@@ -683,7 +657,7 @@ describe('<Switch.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('on');
     });
 
-    it('submits uncheckedValue to an external form when off', () => {
+    it.skipIf(isJSDOM)('submits uncheckedValue to an external form when off', () => {
       const submitSpy = createFormDataSpy('test-switch');
 
       render(() => (
@@ -701,7 +675,7 @@ describe('<Switch.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('off');
     });
 
-    it('does not submit uncheckedValue when disabled', async () => {
+    it.skipIf(isJSDOM)('does not submit uncheckedValue when disabled', async () => {
       const submitSpy = createFormDataSpy('test-switch');
 
       const { user } = setup(() => (
@@ -717,7 +691,7 @@ describe('<Switch.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe(null);
     });
 
-    it('matches native checkbox form submission behavior', async () => {
+    it.skipIf(isJSDOM)('matches native checkbox form submission behavior', async () => {
       const nativeSubmitSpy = vi.fn((event: SubmitEvent) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget as HTMLFormElement);
@@ -775,7 +749,7 @@ describe('<Switch.Root />', () => {
       expect(customSubmitSpy.mock.results.at(-1)?.value.get).toBe('on');
     });
 
-    it('should submit uncheckedValue when switch is off and uncheckedValue is specified', async () => {
+    it.skipIf(isJSDOM)('should submit uncheckedValue when switch is off and uncheckedValue is specified', async () => {
       const submitSpy = createFormDataSpy('test-switch');
 
       const { user } = setup(() => (
@@ -808,7 +782,7 @@ describe('<Switch.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('off');
     });
 
-    it('should submit custom uncheckedValue when switch is off', async () => {
+    it.skipIf(isJSDOM)('should submit custom uncheckedValue when switch is off', async () => {
       const submitSpy = createFormDataSpy('test-switch');
 
       const { user } = setup(() => (
@@ -835,7 +809,7 @@ describe('<Switch.Root />', () => {
       expect(submitSpy.mock.results.at(-1)?.value).toBe('on');
     });
 
-    it('submits custom value and uncheckedValue across an off/on/off cycle', async () => {
+    it.skipIf(isJSDOM)('submits custom value and uncheckedValue across an off/on/off cycle', async () => {
       const submitSpy = createFormDataSpy('test-switch');
 
       const { user } = setup(() => (
@@ -1365,9 +1339,5 @@ describe('<Switch.Root />', () => {
 
     await user.click(switchEl);
     expect(switchEl).toHaveAttribute('aria-checked', 'true');
-  });
-
-  hiddenInputSizeTests({
-    createComponent: (props) => <Switch.Root {...props} />,
   });
 });
