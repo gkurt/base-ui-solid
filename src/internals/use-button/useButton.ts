@@ -99,7 +99,8 @@ export function useButton(parameters: UseButtonParameters = {}): UseButtonReturn
 
   createEffect(
     () => [disabled(), focusableWhenDisabledProps.disabled, isCompositeItem()],
-    () => updateDisabled(),
+    // Apply phase: read the inputs untracked (STRICT_READ_UNTRACKED).
+    () => untrack(updateDisabled),
   );
 
   const getButtonProps = (externalProps: GenericButtonProps = {}) => {

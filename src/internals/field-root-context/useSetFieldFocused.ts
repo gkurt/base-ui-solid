@@ -1,7 +1,7 @@
 // Port of packages/react/src/internals/field-root-context/useSetFieldFocused.ts
 // Solid: `disabled` is an accessor (upstream re-renders with a new value); the returned function is
 // a plain, stable function and doubles as the focus owner identity, as upstream.
-import { createEffect, type Accessor } from 'solid-js';
+import { createEffect, type Accessor, untrack } from 'solid-js';
 import { useFieldRootContext } from './FieldRootContext';
 
 /**
@@ -22,7 +22,7 @@ export function useSetFieldFocused(
   const setFieldFocused = (focused: boolean) => {
     // A disabled target can still be focused (`aria-disabled` elements stay programmatically
     // focusable), but must not publish the field's focused styling.
-    if (focused ? !disabled() : focusOwnerRef.current === setFieldFocused) {
+    if (focused ? !untrack(disabled) : focusOwnerRef.current === setFieldFocused) {
       focusOwnerRef.current = focused && setFieldFocused;
       onFocusedChange?.(focused);
       setFocused(focused);

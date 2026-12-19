@@ -78,6 +78,14 @@ A React component body runs on every render. A Solid component body runs once. S
 - A component's `ref` stays in its element props; an upstream `forwardedRef` option becomes optional.
 - Refs whose `null` call matters (e.g. `arrowRef`) take `null` explicitly, and the component calls them from `onCleanup`.
 - jsdom positioning tests stub `documentElement.clientWidth/clientHeight`, element `offsetWidth/offsetHeight` and the anchor's `getBoundingClientRect` (Floating UI measures the floating element from CSS).
+- Children of Base UI parts are read untracked (`mergeProps`): a lone conditional child (`{cond() ? <X /> : null}`) doesn't update. Use `<Show>`, or more than one child.
+- React `onChange` on text inputs becomes `onInput`; `autoFocus` becomes `autofocus` plus `focus()` in `onSettled`.
+- `useState(prop)` + `useValueChanged(prop, set)` becomes a writable derived signal over the prop.
+- A passive effect that upstream relies on running after children's layout effects defers its work with `queueMicrotask`.
+- A part that mounts and unmounts renders `<Show>` with `useRenderElement` inside it.
+- A part state built as `{ ...ctx.state, x }` becomes `merge(ctx.state, { get x() { ... } })`.
+- Solid refs are never called with `null`: hooks holding element refs check `isConnected`.
+- Composite roots move focus in a microtask: keyboard tests `await Promise.resolve(); flush()`.
 - Solid 2 `<For>` passes the item as a plain value, not an accessor.
 - `getXProps(externalProps)` helpers return a props object built with `mergeProps` (getters stay live). Call them once, not per render.
 - State objects passed to `render` / `className` / `style` are objects with getters (`get open() { return open(); }`).

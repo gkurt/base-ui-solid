@@ -115,7 +115,8 @@ export function useCompositeRoot(params: UseCompositeRootParameters) {
   const syncTabStop = () => {
     const elements = elementsRef.current;
     const highlighted = untrack(highlightedIndex);
-    const disabledIndices = params.disabledIndices;
+    // Called from effect apply phases (CompositeList map changes): read untracked.
+    const disabledIndices = untrack(() => params.disabledIndices);
 
     // An item removed in this commit stays listed until the list flushes. When it held the tab
     // stop, the flush decides where the tab stop goes.
@@ -181,8 +182,10 @@ export function useCompositeRoot(params: UseCompositeRootParameters) {
         // eligible item so a missing, hidden, or disabled replacement does not take the
         // composite out of the tab order.
         const replacement = elements[highlighted];
-        if (!replacement || isListIndexDisabled(elements, highlighted, params.disabledIndices)) {
-          onHighlightedIndexChange(getFallbackIndex(elements, params.disabledIndices));
+        // Runs in CompositeList's effect apply phase: read untracked.
+        const disabledIndices = untrack(() => params.disabledIndices);
+        if (!replacement || isListIndexDisabled(elements, highlighted, disabledIndices)) {
+          onHighlightedIndexChange(getFallbackIndex(elements, disabledIndices));
         } else {
           highlightedElementRef.current = replacement;
         }

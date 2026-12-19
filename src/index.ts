@@ -1,4 +1,5 @@
 export * from './_prototype';
+export { Button } from './button';
 export { Separator } from './separator';
 export { Toggle } from './toggle';
 export { Switch } from './switch';

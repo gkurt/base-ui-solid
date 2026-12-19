@@ -1,7 +1,7 @@
 // Port of packages/react/src/internals/field-register-control/useFieldControlRegistration.ts
 // Solid: `invalid`, `name` and `validityData` change over time, so they are getters on `params`
 // and are read lazily (never destructured). Callbacks are plain functions (already stable).
-import { createEffect, onSettled } from 'solid-js';
+import { createEffect, onSettled, untrack } from 'solid-js';
 import { getCombinedFieldValidityData } from '../../field/utils/getCombinedFieldValidityData';
 import { useFormContext } from '../form-context/FormContext';
 import type { FieldValidityData } from '../../field/root/FieldRoot';
@@ -155,7 +155,8 @@ export function useFieldControlRegistration(params: UseFieldControlRegistrationP
 
     activeFieldControlSourceRef.current = source;
     registrationRef.current = registration;
-    if (!params.name) {
+    // Runs inside useRegisterFieldControl's effect callback: read untracked.
+    if (!untrack(() => params.name)) {
       setRegisteredFieldName(registration.name);
     }
     registeredFieldIdRef.current = registration.id;
@@ -165,7 +166,7 @@ export function useFieldControlRegistration(params: UseFieldControlRegistrationP
     }
 
     captureInitialValue(registration);
-    refreshRegistration();
+    untrack(refreshRegistration);
   };
 
   return [validate, register] as const;

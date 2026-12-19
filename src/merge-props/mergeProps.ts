@@ -9,8 +9,10 @@
 // - props getters `(merged) => props` receive the props merged so far and replace them;
 // - `ref` is not merged (last wins).
 // Solid-only additions:
-// - `children` and `ref` resolve untracked. Solid reads them inside the spread's own effects, and
-//   tracking state there would recreate children or re-run refs.
+// - `ref` resolves untracked: Solid reads it inside the spread's own effects, and tracking state
+//   there would re-run refs. `children` likewise: reading it in a tracked scope would recreate the
+//   children. Known limit: a lone conditional child (`{cond() ? <X /> : null}`) doesn't update;
+//   use `<Show>` (see PORTING.md).
 // - Chained handlers keep their identity while the underlying handlers are the same, because
 //   Solid re-binds a handler whenever its identity changes.
 // - Boolean `aria-*` values become `"true"`/`"false"`: Solid 2.0 treats booleans as attribute
@@ -89,6 +91,14 @@ export function mergePropsN<T = PropsOf>(props: InputProps[]): T {
   return createMergedProxy<T>(layers);
 }
 
+// Avoids building the key list (which
+// multiplies across nested merged proxies).
+function hasKey(layers: PropsOf[], key: string) {
+  // Untracked: live layers (e.g. state attributes) read their memo in `has`, and a presence
+  // check must not subscribe whoever asks (Solid checks `'children' in props` while rendering).
+  return untrack(() => layers.some((layer) => key in layer));
+}
+
 function createMergedProxy<T>(layers: PropsOf[]): T {
   const handlerCache = new Map<string, { handlers: Function[]; fn: Function }>();
 
@@ -155,14 +165,11 @@ function createMergedProxy<T>(layers: PropsOf[]): T {
         if (key === $PROXY) {
           return true;
         }
-        if (key === 'children' || key === 'ref') {
-          return untrack(() => keys().includes(key));
-        }
-        return keys().includes(key as string);
+        return typeof key === 'string' && hasKey(layers, key);
       },
       ownKeys: () => keys(),
       getOwnPropertyDescriptor(_, key) {
-        if (typeof key === 'symbol' || !keys().includes(key)) {
+        if (typeof key === 'symbol' || !hasKey(layers, key)) {
           return undefined;
         }
         return { configurable: true, enumerable: true, get: () => read(key) };

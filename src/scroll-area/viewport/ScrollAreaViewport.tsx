@@ -1,0 +1,469 @@
+// Port of packages/react/src/scroll-area/viewport/ScrollAreaViewport.tsx
+// Solid:
+// - `computeThumbPosition` runs from effects, observers, microtasks and scroll events, so it
+//   reads the root state untracked: tracking happens in the effects that schedule it.
+// - The insertion effect that registers the CSS properties runs at setup (Solid has no
+//   insertion effects; the body runs on the client before the layout effects).
+// - The mount-only layout effects become `onSettled`.
+// - The element renders inside the provider so the children resolve the context.
+import { createEffect, omit, onCleanup, onSettled, untrack } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { platform } from '../../base-utils/platform';
+import { useTimeout } from '../../base-utils/useTimeout';
+import { clamp } from '../../base-utils/clamp';
+import { NOOP } from '../../base-utils/empty';
+import type { BaseUIComponentProps, HTMLProps } from '../../internals/types';
+import { useScrollAreaRootContext } from '../root/ScrollAreaRootContext';
+import { ScrollAreaViewportContext } from './ScrollAreaViewportContext';
+import { useRenderElement } from '../../internals/useRenderElement';
+import { useDirection } from '../../internals/direction-context/DirectionContext';
+import { getOffset } from '../utils/getOffset';
+import { MIN_THUMB_SIZE } from '../constants';
+import { styleDisableScrollbar } from '../../utils/styles';
+import { scrollAreaStateAttributesMapping } from '../root/stateAttributes';
+import type { HiddenState, ScrollAreaRootState } from '../root/ScrollAreaRoot';
+import { normalizeScrollOffset } from '../../utils/scrollEdges';
+import { getFiniteAnimations } from '../../utils/getFiniteAnimations';
+import * as ScrollAreaViewportCssVars from './ScrollAreaViewportCssVars';
+import * as ScrollAreaScrollbarCssVars from '../scrollbar/ScrollAreaScrollbarCssVars';
+
+const OVERFLOW_EDGE_VARS = [
+  ScrollAreaViewportCssVars.scrollAreaOverflowXStart,
+  ScrollAreaViewportCssVars.scrollAreaOverflowXEnd,
+  ScrollAreaViewportCssVars.scrollAreaOverflowYStart,
+  ScrollAreaViewportCssVars.scrollAreaOverflowYEnd,
+];
+
+// Module-level flag to ensure we only register the CSS properties once,
+// regardless of how many Scroll Area components are mounted.
+let scrollAreaOverflowVarsRegistered = false;
+
+/**
+ * Removes inheritance of the scroll area overflow CSS variables, which
+ * improves rendering performance in complex scroll areas with deep subtrees.
+ * Instead, each child must manually opt-in to using these properties by
+ * specifying `inherit`.
+ * See https://motion.dev/blog/web-animation-performance-tier-list
+ * under the "Improving CSS variable performance" section.
+ */
+function removeCSSVariableInheritance() {
+  if (
+    scrollAreaOverflowVarsRegistered ||
+    // With `inherits: false`, an element that opts in with `inherit` can keep a stale value in
+    // WebKit when the viewport's value changes. `<ScrollArea.Content>` stops the inheritance
+    // through a stylesheet rule instead (see `utils/styles`).
+    // See https://bugs.webkit.org/show_bug.cgi?id=325900
+    platform.engine.webkit
+  ) {
+    return;
+  }
+
+  if (typeof CSS !== 'undefined' && 'registerProperty' in CSS) {
+    OVERFLOW_EDGE_VARS.forEach((name) => {
+      try {
+        CSS.registerProperty({
+          name,
+          syntax: '<length>',
+          inherits: false,
+          initialValue: '0px',
+        });
+      } catch {
+        /* ignore already-registered */
+      }
+    });
+  }
+
+  scrollAreaOverflowVarsRegistered = true;
+}
+
+/**
+ * The actual scrollable container of the scroll area.
+ * Renders a `<div>` element.
+ *
+ * Documentation: [Base UI Scroll Area](https://base-ui.com/react/components/scroll-area)
+ */
+export function ScrollAreaViewport(componentProps: ScrollAreaViewport.Props): JSX.Element {
+  const elementProps = omit(componentProps, 'render', 'class', 'style');
+
+  const rootContext = useScrollAreaRootContext();
+  const {
+    viewportRef,
+    scrollbarYRef,
+    scrollbarXRef,
+    thumbYRef,
+    thumbXRef,
+    cornerRef,
+    setCornerSize,
+    setThumbSize,
+    setHiddenState,
+    setHasMeasuredScrollbar,
+    handleScroll,
+    setHovering,
+    setOverflowEdges,
+    viewportState,
+  } = rootContext;
+
+  const direction = useDirection();
+
+  const programmaticScrollRef = { current: true };
+  const lastMeasuredViewportMetricsRef = { current: [] as number[] };
+
+  const scrollEndTimeout = useTimeout();
+  const waitForAnimationsTimeout = useTimeout();
+
+  // Solid: reads the root state untracked (see the header).
+  const computeThumbPosition = () =>
+    untrack(() => {
+      const viewportEl = viewportRef.current;
+      if (!viewportEl) {
+        return;
+      }
+
+      if (lastMeasuredViewportMetricsRef.current.length === 0) {
+        if (typeof viewportEl.checkVisibility === 'function' && !viewportEl.checkVisibility()) {
+          return;
+        }
+        setHasMeasuredScrollbar(true);
+      }
+
+      const metrics = getViewportMetrics(viewportEl);
+      const [viewportHeight, contentHeight, viewportWidth, contentWidth] = metrics;
+      lastMeasuredViewportMetricsRef.current = metrics;
+
+      if (contentHeight === 0 || contentWidth === 0) {
+        return;
+      }
+
+      const scrollbarYEl = scrollbarYRef.current;
+      const scrollbarXEl = scrollbarXRef.current;
+      const nextHiddenState = getHiddenState(viewportEl);
+
+      // Both stay 0 when either scrollbar is hidden.
+      let nextCornerWidth = 0;
+      let nextCornerHeight = 0;
+      if (!nextHiddenState.corner) {
+        nextCornerWidth = scrollbarYEl?.offsetWidth || 0;
+        nextCornerHeight = scrollbarXEl?.offsetHeight || 0;
+      }
+
+      // Only subtract corner size from scrollbar dimensions if the corner hasn't been sized yet.
+      // Once sized, the layout will already account for it.
+      const cornerSize = rootContext.cornerSize;
+      const cornerNotYetSized = cornerSize.width === 0 && cornerSize.height === 0;
+
+      // Read both offsets before the first call writes its thumb styles; reading one afterwards
+      // would force a style recalculation on every scroll event.
+      const { scrollTop, scrollLeft } = viewportEl;
+
+      const [thumbHeight, scrollTopFromStart, scrollTopFromEnd] = computeAxis(
+        scrollTop,
+        viewportHeight,
+        contentHeight,
+        scrollbarYEl,
+        thumbYRef.current,
+        true,
+        false,
+        nextHiddenState.y,
+        cornerNotYetSized ? nextCornerHeight : 0,
+      );
+      const [thumbWidth, scrollLeftFromStart, scrollLeftFromEnd] = computeAxis(
+        scrollLeft,
+        viewportWidth,
+        contentWidth,
+        scrollbarXEl,
+        thumbXRef.current,
+        false,
+        direction() === 'rtl',
+        nextHiddenState.x,
+        cornerNotYetSized ? nextCornerWidth : 0,
+      );
+
+      // The setters below bail when the value is unchanged; otherwise a fresh object literal on
+      // every scroll frame rebuilds the root context and re-renders every scroll-area part.
+      setThumbSize((prevSize) => pickState(prevSize, { width: thumbWidth, height: thumbHeight }));
+
+      const overflowMetricsPx = [
+        scrollLeftFromStart,
+        scrollLeftFromEnd,
+        scrollTopFromStart,
+        scrollTopFromEnd,
+      ];
+
+      OVERFLOW_EDGE_VARS.forEach((cssVar, index) => {
+        viewportEl.style.setProperty(cssVar, `${overflowMetricsPx[index]}px`);
+      });
+
+      if (cornerRef.current) {
+        setCornerSize((prevSize) =>
+          pickState(prevSize, { width: nextCornerWidth, height: nextCornerHeight }),
+        );
+      }
+
+      setHiddenState((prevState) => pickState(prevState, nextHiddenState));
+
+      const overflowEdgeThreshold = rootContext.overflowEdgeThreshold;
+      setOverflowEdges((prev) =>
+        pickState(prev, {
+          xStart: !nextHiddenState.x && scrollLeftFromStart > overflowEdgeThreshold.xStart,
+          xEnd: !nextHiddenState.x && scrollLeftFromEnd > overflowEdgeThreshold.xEnd,
+          yStart: !nextHiddenState.y && scrollTopFromStart > overflowEdgeThreshold.yStart,
+          yEnd: !nextHiddenState.y && scrollTopFromEnd > overflowEdgeThreshold.yEnd,
+        }),
+      );
+    });
+
+  // Registering a property restyles the whole document. Doing it before layout effects run lets
+  // that restyle share the commit's first style recalculation instead of repeating it.
+  // Solid: no insertion effects; runs at setup (see the header).
+  removeCSSVariableInheritance();
+
+  createEffect(
+    () => [rootContext.hiddenState, direction(), rootContext.overflowEdgeThreshold] as const,
+    () => {
+      // Wait for scrollbar and thumb refs after hidden-state toggles, refresh math on direction
+      // flips, and re-evaluate overflow edges when the threshold changes.
+      queueMicrotask(computeThumbPosition);
+    },
+  );
+
+  onSettled(() => {
+    // `onMouseEnter` doesn't fire upon load, so we need to check if the viewport is already
+    // being hovered.
+    if (viewportRef.current?.matches(':hover')) {
+      setHovering(true);
+    }
+  });
+
+  onSettled(() => {
+    const viewport = viewportRef.current;
+    if (typeof ResizeObserver === 'undefined' || !viewport) {
+      return undefined;
+    }
+
+    let hasInitialized = false;
+    const resizeObserver = new ResizeObserver(() => {
+      // Avoid duplicate mount-time recompute when observer data matches what the mount
+      // scheduling pass already measured. If dimensions changed before the first observer
+      // delivery, keep the recompute so overflow transitions stay in sync.
+      if (
+        hasInitialized ||
+        getViewportMetrics(viewport).join() !== lastMeasuredViewportMetricsRef.current.join()
+      ) {
+        computeThumbPosition();
+      }
+      hasInitialized = true;
+    });
+    resizeObserver.observe(viewport);
+
+    // Wait for subtree animations to finish, then recompute thumb geometry that
+    // may have been affected by transform-based animations.
+    waitForAnimationsTimeout.start(0, () => {
+      if (typeof viewport.getAnimations !== 'function') {
+        return;
+      }
+
+      const animations = getFiniteAnimations(viewport, { subtree: true });
+      if (animations.length === 0) {
+        return;
+      }
+
+      // `allSettled` never rejects, but `computeThumbPosition` can still run against a
+      // torn-down tree once the animations resolve. Swallow instead of leaking an unhandled
+      // rejection; `void` alone would only silence the floating-promise lint.
+      // Discard fulfilled Animation values so unfinished animations cannot retain their targets.
+      Promise.allSettled(animations.map((animation) => animation.finished.then(NOOP)))
+        .then(computeThumbPosition)
+        .catch(() => {});
+    });
+
+    return () => {
+      resizeObserver.disconnect();
+      waitForAnimationsTimeout.clear();
+    };
+  });
+
+  // Solid: refs are never called with `null`; release the element when the viewport unmounts.
+  onCleanup(() => {
+    viewportRef.current = null;
+  });
+
+  function handleUserInteraction() {
+    programmaticScrollRef.current = false;
+  }
+
+  const props: HTMLProps = {
+    get 'data-id'() {
+      const rootId = rootContext.rootId;
+      return rootId ? `${rootId}-viewport` : undefined;
+    },
+    // https://accessibilityinsights.io/info-examples/web/scrollable-region-focusable/
+    // Keep non-scrollable viewports out of tab order.
+    get tabindex() {
+      const hiddenState = rootContext.hiddenState;
+      return hiddenState.x && hiddenState.y ? -1 : 0;
+    },
+    class: styleDisableScrollbar.className,
+    style: {
+      overflow: 'scroll',
+    },
+    onScroll() {
+      if (!viewportRef.current) {
+        return;
+      }
+
+      computeThumbPosition();
+
+      // WebKit consumes a touch that catches an in-flight momentum scroll or
+      // rubber-band bounce without dispatching any DOM events for the whole
+      // gesture (not even `touchstart`), so scrolls cannot be attributed to
+      // the user through events. Treat every scroll in touch modality as
+      // user-driven instead.
+      if (untrack(() => rootContext.touchModality) || !programmaticScrollRef.current) {
+        handleScroll(viewportRef.current);
+      }
+
+      // Debounce the restoration of the programmatic flag so that it only
+      // flips back to `true` once scrolling has come to a rest. This ensures
+      // that momentum scrolling (where no further user-interaction events fire)
+      // is still treated as user-driven.
+      // 100 ms without scroll events ≈ scroll end
+      // https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollend_event
+      scrollEndTimeout.start(100, () => {
+        programmaticScrollRef.current = true;
+      });
+    },
+    onWheel: handleUserInteraction,
+    onPointerMove: handleUserInteraction,
+    onPointerEnter: handleUserInteraction,
+    onKeyDown: handleUserInteraction,
+  } as HTMLProps;
+
+  // Solid: rendered inside the provider, so the children resolve the context.
+  const renderElement = () =>
+    untrack(() => {
+      return useRenderElement('div', componentProps, {
+        ref: viewportRef,
+        state: viewportState,
+        props: [props, elementProps],
+        stateAttributesMapping: scrollAreaStateAttributesMapping,
+      });
+    });
+
+  return (
+    <ScrollAreaViewportContext value={computeThumbPosition}>
+      {renderElement()}
+    </ScrollAreaViewportContext>
+  );
+}
+
+export interface ScrollAreaViewportProps extends BaseUIComponentProps<
+  'div',
+  ScrollAreaViewportState
+> {}
+
+export interface ScrollAreaViewportState extends ScrollAreaRootState {}
+
+export namespace ScrollAreaViewport {
+  export type Props = ScrollAreaViewportProps;
+  export type State = ScrollAreaViewportState;
+}
+
+function getHiddenState(viewport: HTMLElement): HiddenState {
+  const y = viewport.clientHeight >= viewport.scrollHeight;
+  const x = viewport.clientWidth >= viewport.scrollWidth;
+
+  return {
+    y,
+    x,
+    corner: y || x,
+  };
+}
+
+function getViewportMetrics(viewportEl: HTMLElement) {
+  return [
+    viewportEl.clientHeight,
+    viewportEl.scrollHeight,
+    viewportEl.clientWidth,
+    viewportEl.scrollWidth,
+  ];
+}
+
+/**
+ * Returns `prev` when `next` is shallow-equal to it so setState bails out and
+ * scroll-frame updates don't rebuild the root context.
+ */
+function pickState<T extends object>(prev: T, next: T): T {
+  for (const key in next) {
+    if (prev[key as keyof T] !== next[key as keyof T]) {
+      return next;
+    }
+  }
+
+  return prev;
+}
+
+/**
+ * Sizes and positions the thumb of one axis. Returns the thumb size followed by the scroll
+ * distances from the start and end edges, which are 0 while the axis is hidden.
+ */
+function computeAxis(
+  scroll: number,
+  viewportSize: number,
+  contentSize: number,
+  scrollbarEl: HTMLElement | null,
+  thumbEl: HTMLElement | null,
+  vertical: boolean,
+  rtl: boolean,
+  hidden: boolean,
+  cornerOffset: number,
+): [thumbSize: number, scrollFromStart: number, scrollFromEnd: number] {
+  const axis = vertical ? 'y' : 'x';
+  const trackSize = (vertical ? scrollbarEl?.offsetHeight : scrollbarEl?.offsetWidth) || 0;
+  const ratio = viewportSize / contentSize;
+  const maxScroll = Math.max(0, contentSize - viewportSize);
+  // RTL scrolls from 0 down to `-maxScroll`; measure from the inline start edge so the math is
+  // direction-agnostic, then flip the resulting thumb offset back below.
+  const scrollFromStart = rtl ? -scroll : scroll;
+  // `normalizeScrollOffset` clamps internally.
+  const fromStart = hidden ? 0 : normalizeScrollOffset(scrollFromStart, maxScroll);
+  const fromEnd = hidden ? 0 : maxScroll - fromStart;
+
+  const scrollbarOffset = getOffset(scrollbarEl, 'padding', axis);
+  const thumbOffset = getOffset(thumbEl, 'margin', axis);
+  const idealSize = (hidden ? 0 : viewportSize) - scrollbarOffset - thumbOffset;
+  const maxSize = scrollbarEl ? Math.min(trackSize - cornerOffset, idealSize) : idealSize;
+  const size = Math.max(MIN_THUMB_SIZE, maxSize * ratio);
+
+  if (scrollbarEl && thumbEl) {
+    const maxThumbOffset = trackSize - size - scrollbarOffset - thumbOffset;
+    // On overscroll (Safari rubber-band only) the thumb shrinks against the pinned edge, damped by
+    // `content / (content + overscroll)` to match native feedback.
+    const clamped = clamp(scrollFromStart, 0, maxScroll);
+    const overscroll = scrollFromStart - clamped;
+    const shrunkSize = Math.max(
+      MIN_THUMB_SIZE,
+      (size * contentSize) / (contentSize + Math.abs(overscroll)),
+    );
+
+    // The size flows through the thumb-size variable; passing an empty string removes the
+    // override, restoring the resting `var(...)` size.
+    thumbEl.style.setProperty(
+      vertical
+        ? ScrollAreaScrollbarCssVars.scrollAreaThumbHeight
+        : ScrollAreaScrollbarCssVars.scrollAreaThumbWidth,
+      overscroll ? `${shrunkSize}px` : '',
+    );
+
+    // Slide proportionally; at the end edge push down by the shrink so the thumb stays pinned to
+    // it, while a start overscroll pins to offset 0.
+    const offset =
+      (maxScroll ? (clamped / maxScroll) * maxThumbOffset : 0) +
+      (overscroll > 0 ? size - shrunkSize : 0);
+    const translate = rtl ? -offset : offset;
+    thumbEl.style.transform = vertical
+      ? `translate3d(0,${translate}px,0)`
+      : `translate3d(${translate}px,0,0)`;
+  }
+
+  return [size, fromStart, fromEnd];
+}
