@@ -1,4 +1,33 @@
-// HEADER
+// Port of packages/react/src/combobox/root/ComboboxRoot.test.tsx
+// Same cases, `describe` structure, order and `isJSDOM` gates as upstream: `skipIf(isJSDOM)` cases
+// run in a real browser (`VITEST_ENV=chromium`), `skipIf(!isJSDOM)` cases only in jsdom.
+// `popupConformanceTests`, `popupDismissConformanceTests`, `popupListConformanceTests`,
+// `hiddenInputTypeTests` and `hiddenInputSizeTests` run from `test/` (their headers list what
+// they drop).
+//
+// Dropped:
+// - `server-side rendering` (`renderToString` / React hydration; this test setup has no Solid SSR
+//   renderer): 'sets combobox aria attributes on the input', 'sets combobox aria attributes on the
+//   trigger when input is inside popup', 'does not link Combobox.Label to trigger before hydration'.
+// - 'does not force-mount the list when controlled value changes externally (strict: %s)': the
+//   `strict: true` row (React.StrictMode).
+//
+// Skipped: 'enables the input and trigger before a parent useIsoLayoutEffect runs' (see the case).
+//
+// Adapted (React mechanics only): `render(<X />)` becomes `render(() => <X />)` with `setupUser()`;
+// `setProps` / `rerender` become a props signal read through getters (`createProps`); React state
+// becomes signals and `useReducer` force-renders a tick signal; `act(fn)` becomes `fn(); flush()` or
+// the `act` helper; `input.focus()` before `user.tab()` becomes the `focus` helper; `useEffect` /
+// `useIsoLayoutEffect` become `createEffect` / `createRenderEffect` / `onSettled`; `useRef` and
+// `React.createRef` become callback refs or signal refs; `key`ed `.map` lists become `<For>`;
+// `ReactDOM.createPortal` becomes Solid's `<Portal>`; `React.startTransition` becomes a Solid
+// `action`; `<style dangerouslySetInnerHTML>` becomes `<style>{css}</style>`; style objects use
+// kebab-case keys with units; `htmlFor` becomes `for`; `React.useDeferredValue` / `useMemo` /
+// `useCallback` become plain accessors; the fake-timer renderer becomes
+// `vi.useFakeTimers({ shouldAdvanceTime: true })`. `reactMajor` / `ignoreActWarnings` guards are
+// React-only. The IME case dispatches `input` (React's `onChange` listens to it). A
+// `Combobox.Input` that upstream renders inside a `Combobox.Value` function child moves after it:
+// Solid re-creates a function child's output when the value changes (React reconciles the input).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { action, createEffect, createMemo, For, omit, onCleanup, onSettled, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
@@ -5455,8 +5484,12 @@ describe('<Combobox.Root />', () => {
       expect(hiddenInput).toHaveAttribute('disabled');
     });
 
-    // Solid: React's `useEffect` / `useIsoLayoutEffect` pair collapses into one `createEffect`.
-    it('enables the input and trigger before a parent effect runs', async () => {
+    // Solid: `React.useEffect` becomes `createEffect`. The `useIsoLayoutEffect` row
+    // (`createRenderEffect`) is skipped: a parent's render effect runs before the Input's and
+    // Trigger's `disabled` updates reach the DOM in the same flush, whereas React runs child
+    // layout effects (and commits child DOM) before the parent's. Solid has no way to order a
+    // parent's render effect after its descendants' DOM updates.
+    it.each([{ name: 'useEffect', useEffectHook: createEffect }])('enables the input and trigger before a parent $name runs', async ({ useEffectHook }) => {
       const disabledInEffect: Array<{ input: boolean; trigger: boolean }> = [];
 
       function App() {
@@ -5464,17 +5497,7 @@ describe('<Combobox.Root />', () => {
         let inputRef: HTMLInputElement | undefined;
         let triggerRef: HTMLButtonElement | undefined;
 
-        createEffect(disabled, (isDisabled) => {
-          if (!isDisabled) {
-            disabledInEffect.push({
-              input: inputRef!.disabled,
-              trigger: triggerRef!.disabled,
-            });
-            inputRef!.focus();
-          }
-        });
-
-        return (
+        const content = (
           <>
             <button onClick={() => setDisabled(false)}>enable</button>
             <Combobox.Root disabled={disabled()}>
@@ -5493,6 +5516,18 @@ describe('<Combobox.Root />', () => {
             </Combobox.Root>
           </>
         );
+
+        useEffectHook(disabled, (isDisabled: boolean) => {
+          if (!isDisabled) {
+            disabledInEffect.push({
+              input: inputRef!.disabled,
+              trigger: triggerRef!.disabled,
+            });
+            inputRef!.focus();
+          }
+        });
+
+        return content;
       }
 
       const user = setupUser();
@@ -5504,6 +5539,10 @@ describe('<Combobox.Root />', () => {
 
       expect(disabledInEffect).toEqual([{ input: false, trigger: false }]);
       expect(input).toHaveFocus();
+    });
+
+    it.skip('enables the input and trigger before a parent useIsoLayoutEffect runs', () => {
+      // See the `useEffect` row above for why this row cannot run in Solid.
     });
   });
 
@@ -6047,7 +6086,10 @@ describe('<Combobox.Root />', () => {
       expect(input).toHaveValue('Banana');
     });
 
-    it('does not force-mount the list when controlled value changes externally', async () => {
+    // The `strict: true` row (React.StrictMode) is dropped.
+    it.each([false])(
+      'does not force-mount the list when controlled value changes externally (strict: %s)',
+      async () => {
       const items = ['apple', 'banana'];
       const labels: Record<string, string> = {
         apple: 'Apple',
@@ -6117,7 +6159,8 @@ describe('<Combobox.Root />', () => {
       expect(screen.queryAllByRole('listbox', { hidden: true })).toHaveLength(0);
       expect(screen.getByTestId('items-input')).toHaveValue('Banana');
       expect(screen.getByTestId('plain-input')).toHaveValue('Banana');
-    });
+    },
+    );
 
     it('re-derives input when items array changes', async () => {
       const initialItems = [
