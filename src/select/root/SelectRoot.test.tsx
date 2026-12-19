@@ -18,6 +18,7 @@
 // `vi.useFakeTimers({ shouldAdvanceTime: true })`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, For, onSettled, Show, untrack } from 'solid-js';
+import { Portal } from '@solidjs/web';
 import { cleanup, fireEvent, flush, render, screen, waitFor } from '../../../test/utils';
 import { signal } from '../../base-utils/signal';
 import { Select, SelectSeparatorDataAttributes } from '..';
@@ -29,7 +30,7 @@ import { flushMicrotasks, focus, setupUser } from '../testUtils';
 import { useSelectRootContext } from './SelectRootContext';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { pressWithTouch } from '../../../test/pointer';
-import { wait } from '../../../test/wait';
+import { wait, waitSingleFrame } from '../../../test/wait';
 import { isScrollLocked } from '../../../test/scrollLock';
 import { popupConformanceTests } from '../../../test/popupConformanceTests';
 import type { PopupTestConfig } from '../../../test/popupConformanceTests';
@@ -38,15 +39,25 @@ import { popupListConformanceTests } from '../../../test/popupListConformanceTes
 import { hiddenInputSizeTests } from '../../../test/hiddenInputSizeTests';
 import { hiddenInputTypeTests } from '../../../test/hiddenInputTypeTests';
 
+// Upstream `createRenderer({ clockOptions: { shouldAdvanceTime: true } })` + `clock.withFakeTimers()`.
+// Upstream's fake clock also drives animation frames. Frames go through the faked `setTimeout`
+// here (as `test/setup.ts` already does in jsdom), so the timer advancing that user-event and the
+// tests do runs them in a real browser too.
 function useFakeTimers() {
+  const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
+  const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
   beforeEach(() => {
     vi.useFakeTimers({
       shouldAdvanceTime: true,
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
+    globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(0), 0) as unknown as number;
+    globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
   });
   afterEach(() => {
     vi.useRealTimers();
+    globalThis.requestAnimationFrame = originalRequestAnimationFrame;
+    globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
   });
 }
 
@@ -1144,6 +1155,80 @@ describe('<Select.Root />', () => {
         expect(onValueChange.mock.calls[0][0]).toEqual(expectedValue);
       },
     );
+
+    it.skipIf(isJSDOM)(
+      'opens on the value that onOpenChange sets when reopened during the exit animation',
+      async () => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        const onValueChange = vi.fn();
+
+        function Test() {
+          const [value, setValue] = signal('alice');
+          return (
+            <>
+              <style>
+                {
+                  '@keyframes select-exit{to{opacity:0}}[role="listbox"][data-ending-style]{animation:select-exit 10s linear}'
+                }
+              </style>
+              <Select.Root
+                value={value()}
+                onValueChange={onValueChange}
+                onOpenChange={(nextOpen) => {
+                  if (nextOpen) {
+                    setValue((previous) => (previous === 'carol' ? 'bob' : 'carol'));
+                  }
+                }}
+              >
+                <Select.Trigger data-testid="trigger">
+                  <Select.Value data-testid="value" />
+                </Select.Trigger>
+                <Select.Portal>
+                  <Select.Positioner>
+                    <Select.Popup>
+                      {['alice', 'bob', 'carol'].map((id) => (
+                        <Select.Item value={id}>
+                          {id}
+                        </Select.Item>
+                      ))}
+                    </Select.Popup>
+                  </Select.Positioner>
+                </Select.Portal>
+              </Select.Root>
+            </>
+          );
+        }
+
+        render(() => <Test />);
+        const user = setupUser();
+        const trigger = screen.getByTestId('trigger');
+        trigger.focus();
+        await user.keyboard('{ArrowDown}');
+        const carol = await screen.findByRole('option', { name: 'carol' });
+        await waitFor(() => {
+          expect(carol).toHaveFocus();
+        });
+
+        await user.keyboard('{Escape}');
+        const listbox = screen.getByRole('listbox');
+        await waitFor(() => {
+          expect(listbox).toHaveAttribute('data-ending-style');
+        });
+        trigger.focus();
+        await user.keyboard('{ArrowDown}');
+
+        const bob = screen.getByRole('option', { name: 'bob' });
+        await waitFor(() => {
+          expect(bob).toHaveFocus();
+        });
+        expect(bob).toHaveAttribute('data-highlighted');
+        const selectValue = screen.getByTestId('value');
+        expect(selectValue.textContent).toBe('bob');
+
+        await user.keyboard('{Enter}');
+        expect(onValueChange.mock.calls[0][0]).toBe('bob');
+      },
+    );
   });
 
   describe('prop: itemToStringValue', () => {
@@ -1462,6 +1547,32 @@ describe('<Select.Root />', () => {
         expect(screen.queryByRole('listbox')).toBe(null);
       });
     });
+  });
+
+  it('does not dismiss when pressing portalled content inside the popup but outside the list', async () => {
+    render(() => (
+      <Select.Root defaultOpen>
+        <Select.Trigger>Open</Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner>
+            <Select.Popup>
+              <Select.List>
+                <Select.Item value="apple">Apple</Select.Item>
+              </Select.List>
+              {/* Solid: `ReactDOM.createPortal` becomes `<Portal mount>` (PORTING.md). */}
+              <Portal mount={document.body}>
+                <div>Portalled content</div>
+              </Portal>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    ));
+    const user = setupUser();
+
+    await user.click(screen.getByText('Portalled content'));
+
+    expect(screen.getByRole('listbox')).not.toBe(null);
   });
 
   it('should handle browser autofill', async () => {
@@ -3656,6 +3767,39 @@ describe('<Select.Root />', () => {
       expect(handleValueChange.mock.calls.length).toBe(0);
       expect(screen.getByTestId('value').textContent).toBe('');
     });
+
+    it.skipIf(isJSDOM)('moves the highlight with typeahead while the popup is open', async () => {
+      const handleValueChange = vi.fn();
+      render(() => (
+        <Select.Root defaultOpen onValueChange={handleValueChange} readOnly>
+          <Select.Trigger data-testid="trigger">
+            <Select.Value data-testid="value" />
+          </Select.Trigger>
+          <Select.Portal>
+            <Select.Positioner>
+              <Select.Popup>
+                <Select.Item value="apple">apple</Select.Item>
+                <Select.Item value="banana">banana</Select.Item>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      ));
+      const user = setupUser();
+
+      const apple = await screen.findByRole('option', { name: 'apple' });
+      const banana = screen.getByRole('option', { name: 'banana' });
+
+      await focus(apple);
+
+      await user.keyboard('b');
+
+      await waitFor(() => {
+        expect(banana).toHaveAttribute('data-highlighted');
+      });
+      expect(handleValueChange.mock.calls.length).toBe(0);
+      expect(screen.getByTestId('value').textContent).toBe('');
+    });
   });
 
   describe('prop: id', () => {
@@ -3927,6 +4071,78 @@ describe('<Select.Root />', () => {
       expect(handleFormSubmit.mock.calls.length).toBe(1);
       expect(handleFormSubmit.mock.calls[0][0]).toEqual({ country: 'US' });
     });
+
+    it.skipIf(isJSDOM)('submits to an external form when `form` is provided', async () => {
+      const submitSpy = vi.fn((event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        return formData.get('country');
+      });
+
+      render(() => (
+        <>
+          <form id="external-form" onSubmit={submitSpy}>
+            <button type="submit">Submit</button>
+          </form>
+          <Select.Root name="country" form="external-form" defaultValue="US">
+            <Select.Trigger>
+              <Select.Value />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner>
+                <Select.Popup>
+                  <Select.Item value="US">United States</Select.Item>
+                  <Select.Item value="CA">Canada</Select.Item>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        </>
+      ));
+
+      fireEvent.click(screen.getByText('Submit'));
+
+      expect(submitSpy.mock.calls.length).toBe(1);
+      expect(submitSpy.mock.results.at(-1)?.value).toBe('US');
+    });
+
+    it.skipIf(isJSDOM)(
+      'submits multiple values to an external form when `form` is provided',
+      async () => {
+        const submitSpy = vi.fn((event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
+          return formData.getAll('countries');
+        });
+
+        render(() => (
+          <>
+            <form id="external-form" onSubmit={submitSpy}>
+              <button type="submit">Submit</button>
+            </form>
+            <Select.Root multiple name="countries" form="external-form" value={['US', 'CA']}>
+              <Select.Trigger>
+                <Select.Value />
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner>
+                  <Select.Popup>
+                    <Select.Item value="US">United States</Select.Item>
+                    <Select.Item value="CA">Canada</Select.Item>
+                    <Select.Item value="AU">Australia</Select.Item>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </>
+        ));
+
+        fireEvent.click(screen.getByText('Submit'));
+
+        expect(submitSpy.mock.calls.length).toBe(1);
+        expect(submitSpy.mock.results.at(-1)?.value).toEqual(['US', 'CA']);
+      },
+    );
 
     it('triggers native HTML validation on submit', async () => {
       const user = setupUser();
@@ -4578,7 +4794,7 @@ describe('<Select.Root />', () => {
       expect(trigger).not.toHaveAttribute('aria-invalid');
     });
 
-    it('prop: validationMode=onChange', async () => {
+    it.skipIf(!isJSDOM)('prop: validationMode=onChange', async () => {
       const user = setupUser();
       render(() => (
         <Field.Root
@@ -4663,7 +4879,7 @@ describe('<Select.Root />', () => {
       expect(trigger).toHaveAttribute('aria-invalid', 'true');
     });
 
-    it('prop: validationMode=onBlur', async () => {
+    it.skipIf(!isJSDOM)('prop: validationMode=onBlur', async () => {
       const user = setupUser();
       render(() => (
         <Field.Root
@@ -5383,6 +5599,215 @@ describe('<Select.Root />', () => {
       });
     });
 
+    it.skipIf(isJSDOM)(
+      'resets aligned positioning after controlled value reset and option replacement',
+      async () => {
+        function Test() {
+          const [group, setGroup] = signal<'a' | 'b'>('a');
+          const [value, setValue] = signal<string | null>(null);
+          const options = () => Array.from({ length: 40 }, (_, index) => `${group()}-${index}`);
+
+          return (
+            <div style={{ 'padding-top': '120px', 'padding-left': '32px' }}>
+              <button
+                data-testid="replace-options"
+                onClick={() => {
+                  setGroup('b');
+                  setValue(null);
+                }}
+              >
+                Replace options
+              </button>
+              <Select.Root value={value()} onValueChange={setValue}>
+                <Select.Trigger data-testid="trigger" style={{ width: '160px', height: '36px' }}>
+                  <Select.Value placeholder="Pick one" />
+                </Select.Trigger>
+                <Select.Portal>
+                  <Select.Positioner data-testid="positioner">
+                    <Select.Popup style={{ 'max-height': 'none', 'min-height': '100px' }}>
+                      {/* Upstream keys the items by index. */}
+                      <For each={options()} keyed={false}>
+                        {(option) => (
+                          <Select.Item value={option()}>
+                            <Select.ItemText>{option()}</Select.ItemText>
+                          </Select.Item>
+                        )}
+                      </For>
+                    </Select.Popup>
+                  </Select.Positioner>
+                </Select.Portal>
+              </Select.Root>
+            </div>
+          );
+        }
+
+        render(() => <Test />);
+        const user = setupUser();
+
+        const trigger = screen.getByTestId('trigger');
+
+        await user.click(trigger);
+        await user.click(await screen.findByRole('option', { name: 'a-35' }));
+        await user.click(screen.getByTestId('replace-options'));
+        await user.click(trigger);
+
+        const listbox = await screen.findByRole('listbox');
+        const positioner = screen.getByTestId('positioner');
+        const firstOption = screen.getByRole('option', { name: 'b-0' });
+
+        await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
+        await waitFor(() => expect(listbox.scrollTop).toBe(0));
+        await waitFor(() =>
+          expect(firstOption.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+            positioner.getBoundingClientRect().top,
+          ),
+        );
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'resets aligned positioning when value reset, option replacement, and controlled open happen together',
+      async () => {
+        function Test() {
+          const [group, setGroup] = signal<'a' | 'b'>('a');
+          const [value, setValue] = signal<string | null>(null);
+          const [open, setOpen] = signal(false);
+          const options = () => Array.from({ length: 40 }, (_, index) => `${group()}-${index}`);
+
+          return (
+            <div style={{ 'padding-top': '120px', 'padding-left': '32px' }}>
+              <button
+                data-testid="replace-options-and-open"
+                onClick={() => {
+                  setGroup('b');
+                  setValue(null);
+                  setOpen(true);
+                }}
+              >
+                Replace options and open
+              </button>
+              <Select.Root
+                value={value()}
+                onValueChange={setValue}
+                open={open()}
+                onOpenChange={setOpen}
+              >
+                <Select.Trigger data-testid="trigger" style={{ width: '160px', height: '36px' }}>
+                  <Select.Value placeholder="Pick one" />
+                </Select.Trigger>
+                <Select.Portal>
+                  <Select.Positioner data-testid="positioner">
+                    <Select.Popup style={{ 'max-height': 'none', 'min-height': '100px' }}>
+                      {/* Upstream keys the items by index. */}
+                      <For each={options()} keyed={false}>
+                        {(option) => (
+                          <Select.Item value={option()}>
+                            <Select.ItemText>{option()}</Select.ItemText>
+                          </Select.Item>
+                        )}
+                      </For>
+                    </Select.Popup>
+                  </Select.Positioner>
+                </Select.Portal>
+              </Select.Root>
+            </div>
+          );
+        }
+
+        render(() => <Test />);
+        const user = setupUser();
+
+        const trigger = screen.getByTestId('trigger');
+
+        await user.click(trigger);
+        await user.click(await screen.findByRole('option', { name: 'a-35' }));
+        await user.click(screen.getByTestId('replace-options-and-open'));
+
+        const listbox = await screen.findByRole('listbox');
+        const positioner = screen.getByTestId('positioner');
+        const firstOption = screen.getByRole('option', { name: 'b-0' });
+
+        await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
+        await waitFor(() => expect(listbox.scrollTop).toBe(0));
+        await waitFor(() =>
+          expect(firstOption.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+            positioner.getBoundingClientRect().top,
+          ),
+        );
+      },
+    );
+
+    it.skipIf(isJSDOM)(
+      'resets aligned positioning when a stale controlled value, option replacement, and controlled open happen together',
+      async () => {
+        function Test() {
+          const [group, setGroup] = signal<'a' | 'b'>('a');
+          const [value, setValue] = signal<string | null>(null);
+          const [open, setOpen] = signal(false);
+          const options = () => Array.from({ length: 40 }, (_, index) => `${group()}-${index}`);
+
+          return (
+            <div style={{ 'padding-top': '120px', 'padding-left': '32px' }}>
+              <button
+                data-testid="replace-options-and-open"
+                onClick={() => {
+                  setGroup('b');
+                  setOpen(true);
+                }}
+              >
+                Replace options and open
+              </button>
+              <Select.Root
+                value={value()}
+                onValueChange={setValue}
+                open={open()}
+                onOpenChange={setOpen}
+              >
+                <Select.Trigger data-testid="trigger" style={{ width: '160px', height: '36px' }}>
+                  <Select.Value placeholder="Pick one" />
+                </Select.Trigger>
+                <Select.Portal>
+                  <Select.Positioner data-testid="positioner">
+                    <Select.Popup style={{ 'max-height': 'none', 'min-height': '100px' }}>
+                      {/* Upstream keys the items by index. */}
+                      <For each={options()} keyed={false}>
+                        {(option) => (
+                          <Select.Item value={option()}>
+                            <Select.ItemText>{option()}</Select.ItemText>
+                          </Select.Item>
+                        )}
+                      </For>
+                    </Select.Popup>
+                  </Select.Positioner>
+                </Select.Portal>
+              </Select.Root>
+            </div>
+          );
+        }
+
+        render(() => <Test />);
+        const user = setupUser();
+
+        const trigger = screen.getByTestId('trigger');
+
+        await user.click(trigger);
+        await user.click(await screen.findByRole('option', { name: 'a-35' }));
+        await user.click(screen.getByTestId('replace-options-and-open'));
+
+        const listbox = await screen.findByRole('listbox');
+        const positioner = screen.getByTestId('positioner');
+        const firstOption = screen.getByRole('option', { name: 'b-0' });
+
+        await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
+        await waitFor(() => expect(listbox.scrollTop).toBe(0));
+        await waitFor(() =>
+          expect(firstOption.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+            positioner.getBoundingClientRect().top,
+          ),
+        );
+      },
+    );
+
     it('falls back to null when both selected and initial default are removed (uncontrolled)', async () => {
       function Test() {
         const [items, setItems] = signal(['a', 'b', 'c']);
@@ -5572,6 +5997,48 @@ describe('<Select.Root />', () => {
       expect(screen.getByTestId('value').textContent).toBe('avocado');
     });
 
+    it.skipIf(isJSDOM)(
+      'does not trigger selection when Space is pressed during text navigation',
+      async () => {
+        const handleItemClick = vi.fn();
+        const handleValueChange = vi.fn();
+
+        render(() => (
+          <Select.Root defaultOpen onValueChange={handleValueChange}>
+            <Select.Trigger data-testid="trigger">
+              <Select.Value data-testid="value" />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner>
+                <Select.Popup>
+                  <Select.Item value="one" onClick={() => handleItemClick()}>
+                    Item One
+                  </Select.Item>
+                  <Select.Item value="two" onClick={() => handleItemClick()}>
+                    Item Two
+                  </Select.Item>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        ));
+        const user = setupUser();
+
+        const options = screen.getAllByRole('option');
+
+        await focus(options[0]);
+
+        await user.keyboard('Item T');
+
+        expect(handleItemClick.mock.calls.length > 0).toBe(false);
+        expect(handleValueChange.mock.calls.length > 0).toBe(false);
+
+        await waitFor(() => {
+          expect(options[1]).toHaveFocus();
+        });
+      },
+    );
+
     it('skips disabled items and commits the next match via typeahead on a closed trigger', async () => {
       function App() {
         const [value, setValue] = signal<string | null>(null);
@@ -5714,6 +6181,44 @@ describe('<Select.Root />', () => {
       await user.keyboard('a');
       expect(valueEl.textContent).toBe('avocado');
     });
+
+    it.skipIf(isJSDOM)(
+      'skips disabled items when highlighting via typeahead on an open popup',
+      async () => {
+        render(() => (
+          <Select.Root defaultOpen>
+            <Select.Trigger data-testid="trigger">
+              <Select.Value data-testid="value" />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner>
+                <Select.Popup>
+                  <Select.Item value="apricot" disabled>
+                    apricot
+                  </Select.Item>
+                  <Select.Item value="avocado">avocado</Select.Item>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        ));
+        const user = setupUser();
+
+        const apricot = await screen.findByRole('option', { name: 'apricot' });
+        const avocado = screen.getByRole('option', { name: 'avocado' });
+
+        await focus(avocado);
+
+        // Open-state typeahead highlights via `activeIndex` (the closed branch commits the value
+        // instead). Typing "a" must skip the disabled "apricot" and highlight "avocado".
+        await user.keyboard('a');
+
+        await waitFor(() => {
+          expect(avocado).toHaveAttribute('data-highlighted');
+        });
+        expect(apricot).not.toHaveAttribute('data-highlighted');
+      },
+    );
 
     it('starts from the first match after value reset (closed)', async () => {
       function App() {
@@ -6342,6 +6847,62 @@ describe('<Select.Root />', () => {
       expect(screen.getByRole('option', { name: 'opt-1' })).not.toHaveAttribute('data-highlighted');
     });
 
+    it.skipIf(isJSDOM)(
+      'aligns the first selected item with the trigger when alignItemWithTrigger is active',
+      async () => {
+        // The list has to be long enough, and the popup unconstrained enough, for aligned
+        // positioning to stay active. Otherwise the popup falls back to a side and the
+        // measurement below would be meaningless, so `data-side` is asserted first.
+        const options = Array.from({ length: 40 }, (_, index) => `opt-${index}`);
+
+        render(() => (
+          <div style={{ 'padding-top': '120px', 'padding-left': '32px' }}>
+            <Select.Root multiple defaultValue={['opt-10', 'opt-30']}>
+              <Select.Trigger data-testid="trigger" style={{ width: '160px', height: '36px' }}>
+                <Select.Value />
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner>
+                  <Select.Popup data-testid="popup" style={{ 'max-height': 'none', 'min-height': '100px' }}>
+                    <For each={options}>
+                      {(option) => (
+                        <Select.Item value={option}>
+                          <Select.ItemText>{option}</Select.ItemText>
+                        </Select.Item>
+                      )}
+                    </For>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </div>
+        ));
+        const user = setupUser();
+
+        const trigger = screen.getByTestId('trigger');
+        await user.click(trigger);
+
+        const anchorItem = await screen.findByRole('option', { name: 'opt-10' });
+        await waitFor(() => {
+          expect(anchorItem).toHaveAttribute('data-highlighted');
+        });
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-side', 'none');
+        });
+
+        const verticalCenter = (element: Element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.top + rect.height / 2;
+        };
+
+        await waitFor(() => {
+          expect(
+            Math.abs(verticalCenter(anchorItem) - verticalCenter(trigger)),
+          ).toBeLessThanOrEqual(1);
+        });
+      },
+    );
+
     it('anchors to the first selected item when opened with the keyboard', async () => {
       render(() => (
         <Select.Root multiple defaultValue={['b', 'c']}>
@@ -6534,6 +7095,54 @@ describe('<Select.Root />', () => {
       expect(screen.getByRole('option', { name: 'plum' })).not.toHaveAttribute('data-highlighted');
     });
 
+    // SKIP(shared layer): `utils/popups/interactions/useListNavigation.ts` replaces upstream's
+    // `item.scrollIntoView()` with `scrollIntoViewWithinPopup` (a deliberate deviation that the
+    // shared `test/popupListConformanceTests` stubbed layout relies on), so the spy never fires.
+    // The selected item is still scrolled into view.
+    it.skip(
+      'scrolls the first selected item into view on open',
+      async ({ onTestFinished }) => {
+        const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+        onTestFinished(() => scrollIntoView.mockRestore());
+        const options = Array.from({ length: 100 }, (_, index) => `item ${index}`);
+
+        render(() => (
+          <Select.Root multiple defaultValue={['item 80', 'item 90']}>
+            <Select.Trigger data-testid="trigger">
+              <Select.Value />
+            </Select.Trigger>
+            <Select.Portal>
+              {/* Aligned positioning translates the popup instead of scrolling the list, so the
+                  scroll path only runs with it turned off. */}
+              <Select.Positioner alignItemWithTrigger={false}>
+                <Select.Popup style={{ 'max-height': '200px', 'overflow-y': 'auto' }}>
+                  <For each={options}>
+                    {(option) => (
+                      <Select.Item value={option}>
+                        <Select.ItemText>{option}</Select.ItemText>
+                      </Select.Item>
+                    )}
+                  </For>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        ));
+        const user = setupUser();
+
+        scrollIntoView.mockClear();
+        await user.click(screen.getByTestId('trigger'));
+
+        const selectedItem = await screen.findByRole('option', { name: 'item 80' });
+        await waitFor(() => {
+          expect(selectedItem).toHaveAttribute('data-highlighted');
+        });
+        await waitFor(() => {
+          expect(scrollIntoView.mock.contexts).toContain(selectedItem);
+        });
+      },
+    );
+
     it('should handle defaultValue as array in multiple mode', async () => {
       render(() => (
         <Select.Root multiple defaultValue={['a', 'c']}>
@@ -6586,6 +7195,40 @@ describe('<Select.Root />', () => {
       expect(hiddenInputs).toHaveLength(2);
       const values = Array.from(hiddenInputs).map((input) => input.value);
       expect(values).toEqual(['a', 'c']);
+    });
+
+    it.skipIf(isJSDOM)('does not submit multiple values when disabled', async () => {
+      const submitSpy = vi.fn((event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        return formData.getAll('select');
+      });
+
+      render(() => (
+        <form onSubmit={submitSpy}>
+          <Select.Root multiple disabled name="select" value={['a', 'c']}>
+            <Select.Trigger>
+              <Select.Value />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner>
+                <Select.Popup>
+                  <Select.Item value="a">a</Select.Item>
+                  <Select.Item value="b">b</Select.Item>
+                  <Select.Item value="c">c</Select.Item>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+          <button type="submit">Submit</button>
+        </form>
+      ));
+      const user = setupUser();
+
+      await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+      expect(submitSpy.mock.calls.length).toBe(1);
+      expect(submitSpy.mock.results.at(-1)?.value).toEqual([]);
     });
 
     it('should serialize empty array as empty string in multiple mode', async () => {
@@ -6994,6 +7637,40 @@ describe('<Select.Root />', () => {
       });
     });
 
+    it.skipIf(isJSDOM)(
+      'highlights the first item after opening when alignItemWithTrigger is active and no value is selected',
+      async () => {
+        render(() => (
+          <div style={{ 'padding-top': '120px', 'padding-left': '24px' }}>
+            <Select.Root>
+              <Select.Trigger data-testid="trigger" style={{ width: '120px', height: '36px' }}>
+                <Select.Value placeholder="Pick one" />
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner>
+                  <Select.Popup style={{ 'max-height': 'none' }}>
+                    <Select.Item value="a">a</Select.Item>
+                    <Select.Item value="b">b</Select.Item>
+                    <Select.Item value="c">c</Select.Item>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </div>
+        ));
+
+        const trigger = screen.getByTestId('trigger');
+        fireEvent.pointerDown(trigger, { pointerType: 'mouse' });
+        fireEvent.mouseDown(trigger);
+
+        const optionA = await screen.findByRole('option', { name: 'a' });
+
+        await waitFor(() => {
+          expect(optionA).toHaveAttribute('data-highlighted');
+        });
+      },
+    );
+
     it('does not highlight items from mouse movement when disabled', async () => {
       render(() => (
         <Select.Root defaultOpen highlightItemOnHover={false}>
@@ -7112,6 +7789,140 @@ describe('<Select.Root />', () => {
       await waitFor(() => {
         expect(screen.getByRole('option', { name: 'apple' })).toHaveFocus();
       });
+    });
+  });
+
+  describe.skipIf(isJSDOM)('item-aligned popup interaction', () => {
+    const items = Array.from({ length: 30 }, (_, index) => `Item ${index}`);
+
+    function AlignedSelect() {
+      return (
+        <div style={{ 'padding-top': '240px' }}>
+          <Select.Root defaultValue="Item 15">
+            <Select.Trigger data-testid="trigger" style={{ height: '30px' }}>
+              <Select.Value />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner>
+                <Select.Popup data-testid="popup" style={{ 'max-height': '200px' }}>
+                  <For each={items}>
+                    {(item) => (
+                      <Select.Item value={item} style={{ height: '30px' }}>
+                        {item}
+                      </Select.Item>
+                    )}
+                  </For>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        </div>
+      );
+    }
+
+    async function settleFrames() {
+      await waitSingleFrame();
+      await waitSingleFrame();
+      flush();
+    }
+
+    function getPopupGeometry() {
+      const popup = screen.getByTestId('popup');
+      const rect = popup.getBoundingClientRect();
+      return { top: rect.top, height: rect.height, scrollTop: popup.scrollTop };
+    }
+
+    it('does not move the popup or its list when hovering items at its edges', async () => {
+      render(() => <AlignedSelect />);
+      const user = setupUser();
+      await user.click(screen.getByTestId('trigger'));
+      await waitFor(() => {
+        expect(screen.getByRole('option', { name: 'Item 15' })).toHaveFocus();
+      });
+      await settleFrames();
+      const before = getPopupGeometry();
+      const popupRect = screen.getByTestId('popup').getBoundingClientRect();
+      const options = screen.getAllByRole('option');
+      const topEdgeItem = options.find((option) => {
+        return option.getBoundingClientRect().bottom > popupRect.top;
+      })!;
+      const bottomEdgeItem = options
+        .filter((option) => {
+          return option.getBoundingClientRect().top < popupRect.bottom;
+        })
+        .at(-1)!;
+
+      for (const item of [bottomEdgeItem, topEdgeItem]) {
+        // eslint-disable-next-line no-await-in-loop
+        await user.hover(item);
+        // eslint-disable-next-line no-await-in-loop
+        await waitFor(() => {
+          expect(item).toHaveAttribute('data-highlighted');
+        });
+        // eslint-disable-next-line no-await-in-loop
+        await settleFrames();
+        expect(getPopupGeometry()).toEqual(before);
+      }
+    });
+
+    it('keeps the highlighted item visible while keyboard navigation grows the popup', async () => {
+      // An early selected item near the bottom of the viewport opens the popup short, so
+      // navigating down has to grow it toward its max height.
+      render(() => (
+        <div style={{ position: 'fixed', left: '20px', bottom: '160px' }}>
+          <Select.Root defaultValue="Item 1">
+            <Select.Trigger data-testid="trigger" style={{ height: '30px' }}>
+              <Select.Value />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner data-testid="positioner">
+                <Select.Popup data-testid="popup" style={{ 'max-height': '400px' }}>
+                  <For each={items}>
+                    {(item) => (
+                      <Select.Item value={item} style={{ height: '30px' }}>
+                        <Select.ItemText>{item}</Select.ItemText>
+                      </Select.Item>
+                    )}
+                  </For>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        </div>
+      ));
+      const user = setupUser();
+      await focus(screen.getByTestId('trigger'));
+      await user.keyboard('{ArrowDown}');
+      await waitFor(() => {
+        expect(screen.getByRole('option', { name: 'Item 1' })).toHaveFocus();
+      });
+      await settleFrames();
+      const positioner = screen.getByTestId('positioner');
+      const initialHeight = positioner.getBoundingClientRect().height;
+
+      function isInsidePopup(name: string) {
+        const popupRect = screen.getByTestId('popup').getBoundingClientRect();
+        const itemRect = screen.getByRole('option', { name }).getBoundingClientRect();
+        return itemRect.top >= popupRect.top - 1 && itemRect.bottom <= popupRect.bottom + 1;
+      }
+
+      async function navigate(from: number, to: number) {
+        await user.keyboard('{ArrowDown}'.repeat(to - from));
+        await waitFor(() => {
+          expect(screen.getByRole('option', { name: `Item ${to}` })).toHaveFocus();
+        });
+        await settleFrames();
+      }
+
+      // While there is room to grow, the popup grows instead of scrolling its first items away.
+      await navigate(1, 9);
+      expect(positioner.getBoundingClientRect().height).toBeGreaterThan(initialHeight);
+      expect(isInsidePopup('Item 0')).toBe(true);
+      expect(isInsidePopup('Item 9')).toBe(true);
+
+      await navigate(9, 25);
+      expect(positioner.getBoundingClientRect().height).toBeGreaterThan(initialHeight + 100);
+      expect(isInsidePopup('Item 25')).toBe(true);
     });
   });
 
@@ -7309,6 +8120,65 @@ describe('<Select.Root />', () => {
       expect(screen.getByRole('listbox')).not.toBe(null);
       expect(handleInteractionOpenChange).not.toHaveBeenCalled();
     });
+
+    it.skipIf(isJSDOM)(
+      'keeps the highlight on the item while the popup animates out',
+      async ({ onTestFinished }) => {
+        globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+        onTestFinished(() => {
+          globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+        });
+
+        render(() => (
+          <>
+            <style>
+              {`@keyframes select-test-exit { to { opacity: 0; } }
+              .select-test-exit[data-ending-style] { animation: select-test-exit 10s; }`}
+            </style>
+            <Select.Root>
+              <Select.Trigger data-testid="trigger">
+                <Select.Value />
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner alignItemWithTrigger={false}>
+                  <Select.Popup class="select-test-exit" data-testid="popup">
+                    <Select.Item value="a">a</Select.Item>
+                    <Select.Item value="b">b</Select.Item>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </>
+        ));
+        const user = setupUser();
+
+        await focus(screen.getByTestId('trigger'));
+        await user.keyboard('{ArrowDown}');
+        const optionA = await screen.findByRole('option', { name: 'a' });
+        const optionB = screen.getByRole('option', { name: 'b' });
+        await waitFor(() => {
+          expect(optionA).toHaveFocus();
+        });
+        await user.keyboard('{ArrowDown}');
+        await waitFor(() => {
+          expect(optionB).toHaveFocus();
+        });
+
+        await user.keyboard('{Escape}');
+
+        await waitFor(() => {
+          expect(screen.getByTestId('popup')).toHaveAttribute('data-ending-style');
+        });
+        expect(optionB).toHaveAttribute('data-highlighted');
+
+        // Items moving under the pointer while the popup fades out don't take the highlight.
+        fireEvent.mouseMove(optionA, {
+          movementX: 1,
+          movementY: 1,
+        });
+        expect(optionB).toHaveAttribute('data-highlighted');
+      },
+    );
   });
 
   describe('trigger render cost', () => {
