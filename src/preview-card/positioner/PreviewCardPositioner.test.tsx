@@ -747,7 +747,7 @@ describe('<PreviewCard.Positioner />', () => {
             <PreviewCard.Trigger
               delay={0}
               data-testid="trigger"
-              tabIndex={0}
+              tabindex={0}
               style={multilineTriggerStyle}
             >
               This is a long text that will wrap across multiple lines in the trigger element
@@ -813,7 +813,7 @@ describe('<PreviewCard.Positioner />', () => {
                 delay={0}
                 data-testid="trigger"
                 id="trigger"
-                tabIndex={0}
+                tabindex={0}
                 style={multilineTriggerStyle}
               >
                 This is a long text that will wrap across multiple lines in the trigger element

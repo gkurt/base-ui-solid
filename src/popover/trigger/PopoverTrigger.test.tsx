@@ -450,7 +450,7 @@ describe('<Popover.Trigger />', () => {
         <div>
           <button data-testid="before">Before</button>
           <Popover.Root>
-            <Popover.Trigger openOnHover delay={0} tabIndex={tabIndex}>
+            <Popover.Trigger openOnHover delay={0} tabindex={tabIndex}>
               Toggle
             </Popover.Trigger>
             <Popover.Portal>
