@@ -300,6 +300,14 @@ export function ToastViewport(componentProps: ToastViewport.Props): JSX.Element 
     </Show>
   );
 
+  // Solid-only: empty text nodes that always follow the children and the viewport element. When
+  // the guards mount, Solid's `reconcileArrays` keeps `[...children, anchor]` as a run and inserts
+  // the leading guard ahead of it. Without them a lone toast (or the viewport) is replaced by the
+  // guard and re-inserted (where `moveBefore` is missing: jsdom, Firefox, Safari), which drops
+  // focus a viewport `onFocusIn` handler just moved into it. Same fix as `PopoverTrigger`.
+  const childrenGuardAnchor = document.createTextNode('');
+  const elementGuardAnchor = document.createTextNode('');
+
   const element = useRenderElement<ToastViewportState, HTMLElement, 'div'>('div', componentProps, {
     ref: [store.setViewport],
     state,
@@ -312,6 +320,7 @@ export function ToastViewport(componentProps: ToastViewport.Props): JSX.Element 
             <>
               {focusGuard()}
               {componentProps.children}
+              {childrenGuardAnchor}
               {focusGuard()}
             </>
           );
@@ -324,6 +333,7 @@ export function ToastViewport(componentProps: ToastViewport.Props): JSX.Element 
     <>
       {focusGuard()}
       {element}
+      {elementGuardAnchor}
       <Show when={!focused() && highPriorityToasts().length > 0}>
         <div style={visuallyHidden}>
           <For each={highPriorityToasts()} keyed={(toast) => toast.id}>
