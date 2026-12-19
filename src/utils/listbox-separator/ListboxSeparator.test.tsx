@@ -1,7 +1,12 @@
 // Port of packages/react/src/utils/listbox-separator/ListboxSeparator.test.tsx (rewritten for
-// Solid rendering). The Autocomplete/Combobox/Select wrapper cases wait for those components.
+// Solid rendering). `describeConformance` is replaced by the ref case; the wrapper rows render
+// the separator from a function, as JSX elements can't be passed around before rendering.
 import { expect, describe, it } from 'vitest';
+import type { JSX } from '@solidjs/web';
 import { render, screen } from 'test-utils';
+import { Autocomplete } from '../../autocomplete';
+import { Combobox } from '../../combobox';
+import { Select } from '../../select';
 import { ListboxSeparator } from './ListboxSeparator';
 
 describe('<ListboxSeparator />', () => {
@@ -31,5 +36,20 @@ describe('<ListboxSeparator />', () => {
         expect(separator).not.toHaveAttribute('aria-orientation');
       },
     );
+  });
+
+  describe.each<[string, () => JSX.Element]>([
+    ['Autocomplete.Separator', () => <Autocomplete.Separator data-testid="separator" />],
+    ['Combobox.Separator', () => <Combobox.Separator data-testid="separator" />],
+    ['Select.Separator', () => <Select.Separator data-testid="separator" />],
+  ])('%s', (_, separator) => {
+    it('exposes the listbox separator behavior', () => {
+      render(separator);
+
+      const element = screen.getByTestId('separator');
+      expect(element).toHaveAttribute('role', 'presentation');
+      expect(element).toHaveAttribute('data-orientation', 'horizontal');
+      expect(element).not.toHaveAttribute('aria-orientation');
+    });
   });
 });

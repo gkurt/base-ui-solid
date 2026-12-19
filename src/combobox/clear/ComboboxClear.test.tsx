@@ -1,8 +1,6 @@
 // Port of packages/react/src/combobox/clear/ComboboxClear.test.tsx
 // Dropped:
 // - `describeConformance` (React conformance suite).
-// - 'renders and clears the typed value in no-selection mode': uses `Autocomplete`, which isn't
-//   ported yet.
 // - `animations` describe (2 cases): `skipIf(isJSDOM)`, needs real CSS transitions.
 // Adapted: `key`ed `.map` lists become `<For>`, `className` becomes `class`, and
 // `BASE_UI_ANIMATIONS_DISABLED` is set in `beforeEach` (upstream's renderer does it).
@@ -10,6 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { For } from 'solid-js';
 import { fireEvent, render, screen, waitFor } from 'test-utils';
 import { Combobox } from '..';
+import { Autocomplete } from '../../autocomplete';
 import { setupUser } from '../testUtils';
 
 describe('<Combobox.Clear />', () => {
@@ -36,6 +35,24 @@ describe('<Combobox.Clear />', () => {
     ));
 
     expect(screen.queryByTestId('clear')).toBe(null);
+  });
+
+  it('renders and clears the typed value in no-selection mode', async () => {
+    const user = setupUser();
+    render(() => (
+      <Autocomplete.Root defaultValue="apple">
+        <Autocomplete.Input />
+        <Autocomplete.Clear data-testid="clear" />
+      </Autocomplete.Root>
+    ));
+
+    const input = screen.getByRole<HTMLInputElement>('combobox');
+    expect(input.value).toBe('apple');
+
+    await user.click(screen.getByTestId('clear'));
+
+    expect(input.value).toBe('');
+    expect(input).toHaveFocus();
   });
 
   it('renders and clears chips in multiple mode', async () => {

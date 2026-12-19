@@ -1,9 +1,9 @@
 // Port of packages/react/src/index.ts
-// Solid: only the ported components are exported. Not ported yet: autocomplete.
 // As upstream, `unstable-use-media-query` is not re-exported here: upstream ships it only as the
 // `@base-ui/react/unstable-use-media-query` subpath (import it from `./unstable-use-media-query`).
 export * from './accordion';
 export * from './alert-dialog';
+export * from './autocomplete';
 export * from './avatar';
 export * from './button';
 export * from './checkbox';

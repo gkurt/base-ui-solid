@@ -1,6 +1,4 @@
 // Port of packages/react/src/combobox/store.test.tsx
-// - `Autocomplete` is not ported yet; `Autocomplete.Root` is `AriaCombobox` with
-//   `selectionMode="none"` over the Combobox parts, so the fixtures render that directly.
 // - `setProps` becomes signals read through prop getters; `React.memo` probes become effects.
 // - The earliest-command probe dispatches from `onSettled` instead of its ref (see the case).
 // Dropped: 'keeps form value ownership across hydration' (SSR / hydration).
@@ -10,7 +8,7 @@ import type { JSX } from '@solidjs/web';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../base-utils/signal';
 import { Combobox } from '.';
-import { AriaCombobox } from './root/AriaCombobox';
+import { Autocomplete } from '../autocomplete';
 import { useComboboxRootContext } from './root/ComboboxRootContext';
 import type { ComboboxStore } from './store';
 import { setupUser } from './testUtils';
@@ -43,25 +41,20 @@ describe('combobox store synchronization', () => {
     withPopupInput?: boolean;
   }) {
     return (
-      <AriaCombobox
-        selectionMode="none"
-        items={['alpha', 'beta']}
-        inline={props.inline}
-        name="search"
-      >
+      <Autocomplete.Root items={['alpha', 'beta']} inline={props.inline} name="search">
         <StoreProbe storeRef={props.storeRef} />
         {props.children}
-        <Combobox.Trigger data-testid="trigger" />
-        <Combobox.Portal keepMounted>
-          <Combobox.Positioner>
-            <Combobox.Popup>
+        <Autocomplete.Trigger data-testid="trigger" />
+        <Autocomplete.Portal keepMounted>
+          <Autocomplete.Positioner>
+            <Autocomplete.Popup>
               <Show when={props.withPopupInput ?? true}>
-                <Combobox.Input data-testid="popup-input" />
+                <Autocomplete.Input data-testid="popup-input" />
               </Show>
-            </Combobox.Popup>
-          </Combobox.Positioner>
-        </Combobox.Portal>
-      </AriaCombobox>
+            </Autocomplete.Popup>
+          </Autocomplete.Positioner>
+        </Autocomplete.Portal>
+      </Autocomplete.Root>
     );
   }
 
@@ -148,7 +141,7 @@ describe('combobox store synchronization', () => {
         }
       });
       return (
-        <Combobox.Trigger
+        <Autocomplete.Trigger
           data-testid="trigger"
           ref={(element: HTMLElement) => {
             trigger = element;
@@ -158,16 +151,16 @@ describe('combobox store synchronization', () => {
     }
 
     render(() => (
-      <AriaCombobox selectionMode="none" items={['alpha', 'beta']} onOpenChange={handleOpenChange}>
+      <Autocomplete.Root items={['alpha', 'beta']} onOpenChange={handleOpenChange}>
         <EarliestCommandProbe />
-        <Combobox.Portal>
-          <Combobox.Positioner>
-            <Combobox.Popup>
-              <Combobox.Input />
-            </Combobox.Popup>
-          </Combobox.Positioner>
-        </Combobox.Portal>
-      </AriaCombobox>
+        <Autocomplete.Portal>
+          <Autocomplete.Positioner>
+            <Autocomplete.Popup>
+              <Autocomplete.Input />
+            </Autocomplete.Popup>
+          </Autocomplete.Positioner>
+        </Autocomplete.Portal>
+      </Autocomplete.Root>
     ));
 
     expect(dispatched).toBe(true);

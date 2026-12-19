@@ -1,11 +1,10 @@
 // Port of packages/react/src/combobox/list/ComboboxList.test.tsx
 // Dropped:
 // - `describeConformance` (React conformance suite).
-// - 'sets aria-readonly on the Autocomplete listbox when the root is readOnly': Autocomplete is
-//   not ported yet.
 import { expect, vi, describe, it } from 'vitest';
 import { render, screen } from '../../../test/utils';
 import { Combobox } from '..';
+import { Autocomplete } from '../../autocomplete';
 import { act, setupUser } from '../testUtils';
 
 function SingleItem(props: { rootProps?: Record<string, any>; input?: boolean }) {
@@ -69,6 +68,24 @@ describe('<Combobox.List />', () => {
     render(() => <SingleItem />);
 
     expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-readonly');
+  });
+
+  it('sets aria-readonly on the Autocomplete listbox when the root is readOnly', () => {
+    render(() => (
+      <Autocomplete.Root readOnly defaultOpen>
+        <Autocomplete.Portal>
+          <Autocomplete.Positioner>
+            <Autocomplete.Popup>
+              <Autocomplete.List>
+                <Autocomplete.Item value="a">a</Autocomplete.Item>
+              </Autocomplete.List>
+            </Autocomplete.Popup>
+          </Autocomplete.Positioner>
+        </Autocomplete.Portal>
+      </Autocomplete.Root>
+    ));
+
+    expect(screen.getByRole('listbox')).toHaveAttribute('aria-readonly', 'true');
   });
 
   it('does not prevent Enter when no item is highlighted', async () => {
