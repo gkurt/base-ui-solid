@@ -19,6 +19,7 @@ export * from './menu';
 export * from './merge-props';
 export * from './meter';
 export * from './number-field';
+export * from './otp-field';
 export * from './password-field';
 export * from './popover';
 export * from './preview-card';
