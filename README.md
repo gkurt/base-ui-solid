@@ -19,14 +19,14 @@ Ported from Base UI at `37df60d` (2026-12-18). Each file starts with `// Port of
 
 ## Status
 
-| Group | Ported | Not yet |
-| --- | --- | --- |
-| Basics | Button, Separator, Toggle, Collapsible, DirectionProvider, `useRender`, `mergeProps` | CSPProvider |
-| Forms | Field, Input, Fieldset, Form, Checkbox, CheckboxGroup, Radio, RadioGroup, Switch, ToggleGroup, Slider, NumberField | OTPField, PasswordField |
-| Layout | Accordion, Tabs, Progress, Meter, Avatar, Toolbar, ScrollArea | NavigationMenu, Menubar |
-| Overlays | Dialog, AlertDialog, Popover, PreviewCard, Tooltip, Menu, Select (handles, detached triggers, payloads, viewports, safe polygon) | Drawer, ContextMenu, Toast, Combobox, Autocomplete, Listbox, the filter parts of Menu and Select (need `filter-dropdown`) |
+| Group | Ported |
+| --- | --- |
+| Basics | Button, Separator, Toggle, Collapsible, DirectionProvider, CSPProvider, `useRender`, `mergeProps`, `unstable-use-media-query` (subpath only, as upstream) |
+| Forms | Field, Input, Fieldset, Form, Checkbox, CheckboxGroup, Radio, RadioGroup, Switch, ToggleGroup, Slider, NumberField, OTPField, PasswordField (`PasswordFieldPreview`) |
+| Layout | Accordion, Tabs, Progress, Meter, Avatar, Toolbar, ScrollArea, NavigationMenu, Menubar |
+| Overlays | Dialog, AlertDialog, Drawer, Popover, PreviewCard, Tooltip, Toast, Menu, ContextMenu, Select (handles, detached triggers, payloads, viewports, safe polygon, filtering via `filter-dropdown`), Listbox (`ListboxPreview`), Combobox |
 
-Not ported anywhere: SSR/hydration (and React-only helpers such as `PrehydrationScript`). Each test file's header lists the upstream cases it dropped and why.
+Not yet: Autocomplete. Not ported anywhere: SSR/hydration (and React-only helpers such as `PrehydrationScript`). Each test file's header lists the upstream cases it dropped and why.
 
 ## Layout
 
@@ -51,19 +51,20 @@ Same as upstream's `packages/`:
 
 ## Known issues
 
-Shared-layer bugs, each worked around or skipped where it shows (see the test file headers):
+Each is commented where it shows, and skipped tests say why in the test file:
 
-- `usePopupPositioner` publishes `positionerElement` from its ref, before the positioner's children exist; Menu, Select and Popover publish it in `onSettled` instead.
-- `useClick`, `useFocus` and `useTriggerFocusGuards` take a fixed store; triggers re-create them per store in a memo.
-- FloatingFocusManager resolves `finalFocus` after the popup content's own cleanup has cleared its refs (2 Popover tests).
-- A controlled `open: false` reaches the popup store from an effect, so a parent effect reacting to it sees the stale state (3 Popover tests).
-- `useDismiss` closes a parent when a press starts in a separately portaled child and ends outside (4 Popover tests).
-- `useAnchorPositioning` never starts `autoUpdate` for a `keepMounted` popup whose floating element appears later (1 Popover test).
+- `useClick`, `useFocus`, `useTriggerFocusGuards`, `useDismiss` and `useHoverPopupInteraction` take a fixed store; triggers (and `NavigationMenu.List`) re-create them per store in a memo.
+- `useDismiss` treats presses in popup-tree descendants as inside (standing in for React's portal event propagation), but not other portaled content: a press on a nested Dialog's backdrop closes an enclosing Popover (1 Popover test).
 - Which detached trigger claims an already-open popup follows effect order, not tree order.
-- `test/setup.ts` lacks upstream's rAF → `setTimeout` replacement.
+- Select: a close that lands in the same settle as the mount leaves no hidden listbox (upstream keeps it through return focus), and one SelectItem close case without `Select.Popup` is not traced yet (2 tests).
+- Listbox: reordering items around the focused one blurs it, since Solid's keyed `For` moves both nodes of a swap (1 test).
+- Text controls that mirror a value (NumberField.Input, OTPField.Input, Combobox and filter inputs) write the DOM value themselves, since Solid has no controlled inputs.
+- Toast `title`/`description` should be strings or other primitives: a DOM node moves into the hidden alert region the viewport renders for high-priority toasts.
+- Drawer.VirtualKeyboardProvider's iOS/WebKit reveal-scroll and smooth-scroll paths are untested in jsdom.
 
-Solid dev diagnostics the playground still shows, all from upstream's two-pass layout-effect patterns that React tolerates:
+Solid dev diagnostics the playground can still show, from upstream's two-pass layout-effect patterns that React tolerates:
 
-- Field controls (Checkbox, Input, ...) push `filled`/`dirty` into FieldRoot from an effect (`EFFECT_RELAY_TEAR`). The fix is the registered-source pattern Avatar and Tabs use.
-- `useListNavigation` sets the highlighted index on open from an effect that reads it (Menu, Select: `EFFECT_WRITES_OWN_SOURCE`).
-- Select's align-item-with-trigger fallback turns itself off from the effect that reads it, which then re-runs for the non-aligned layout.
+- `useListNavigation` sets the highlighted index from an effect that reads it (Menu, Select, filterable menus: `EFFECT_WRITES_OWN_SOURCE` / `EFFECT_RELAY_TEAR`).
+- Select's align-item-with-trigger fallback turns itself off from the effect that reads it.
+- `useAnchorPositioning` with `lazyFlip` (Combobox) writes `mountPlacement` from the effect that reads it when the popup flips.
+- Callbacks upstream fires after commit (e.g. `onValueComplete`) run in an effect, so a signal the app writes in them is relayed one flush late.

@@ -2,7 +2,7 @@
 
 These are the conventions every ported file follows. The aim: put an upstream file and its port side by side and read them line for line. Keep upstream's names, order, comments, JSDoc and dev warnings. Only change what Solid forces.
 
-Upstream clone: `C:\Users\Krtgo\AppData\Local\Temp\claude\s\571278889145\scratchpad\baseui-ref` (commit in README).
+Upstream: a local clone of `mui/base-ui` checked out at the commit in README (`git clone https://github.com/mui/base-ui && git checkout <commit>`).
 Solid 2.0 reference: `node_modules/solid-js/CHEATSHEET.md` and `node_modules/solid-js/skills/`.
 
 ## Files
@@ -115,6 +115,20 @@ A React component body runs on every render. A Solid component body runs once. S
 
 Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupStore`'s pattern: a store that overrides `setState` calls `this.resolveSyncedKeys(newState)` and reads the previous state from `this.committedState` (see `value-popup/ValuePopupStore.ts`). Hooks that take a store accept a `Pick` of the `ReactStore` members they use (a class with private members makes TypeScript reject subclass stores with more state). Seeding a store from props at setup uses `untrack`. Context values from providers are static: put changing values behind getters.
 
+- A Solid effect re-runs on every notification, even when its compute returns an equal value. A port of a "when X changes" render-time update compares against the previous value itself.
+- React ignores DOM events fired during its commit (e.g. focus moved by an unmount cleanup); Solid delivers them. Handlers that would react to such focus need a guard.
+- Upstream code that relies on a child's layout effect running before the parent's may need `queueMicrotask` (e.g. CompositeList refreshing `elementsRef` before the owner reads it).
+- An owner disposes its children newest first, after its own effects were created: a cleanup that must run before the content's cleanups (React's layout cleanup) goes on a child owner created after the content (`runWithOwner(owner, () => createRoot(...))`, see `FloatingFocusManager`).
+- A control whose state FieldRoot shows (`filled`) registers it as a source (`registerFilledSource`) instead of pushing it from an effect.
+- A hook that writes signals must not be called inside a provider's JSX children (it re-runs on its own writes): render it in a child component.
+- Reading a conditional JSX prop getter from a ref callback, or from a store commit a ref triggers, throws `PRIMITIVE_IN_EFFECT_CALLBACK`: memoize root values a store syncs.
+- Solid's spread assigns `value` on every change, which moves the caret: controlled text inputs write it only when it differs.
+- A JSX `ref` after a spread loses to the spread's own `ref`; merge it with `mergeProps(props, { ref })`. `useMergedRefs` calls a replaced ref with `null`.
+- A hook whose interaction store changes while it stays mounted (NavigationMenu's positioner) receives it as a getter; `useAnchorPositioning` / `useBaseUIFloating` read it lazily.
+- `useSwipeDismiss` returns `swiping`/`dragDismissed` as getters and `pointerProps`/`touchProps` as live props; `style={swipe.getDragStyles()}` tracks the swiping state, not the drag offset, which the hook writes imperatively.
+- Upstream decides whether to render Toast's Title/Description/Action by inspecting React children; here a part renders when its resolved children are renderable or `render` is a function.
+- A fragment holding one element plus `<Show>` siblings can re-insert the element when they mount and drop its focus: put an empty text node next to it (PopoverTrigger, Toast viewport).
+
 ## Testing
 
 - Shared test helpers live in `test/` (upstream: `packages/react/test`).
@@ -128,6 +142,12 @@ Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupS
 - React's synthetic `preventDefault` on focus/blur has no native equivalent (native focus events can't be cancelled); tests that rely on it are dropped.
 - Upstream `skipIf(isJSDOM)` layout tests usually run here with stubbed `getBoundingClientRect` (and a minimal `Touch` polyfill for touch tests).
 - In test components strip `ref` with `omit`, not destructuring (STRICT_READ_UNTRACKED). Pass `which` explicitly in key events that rely on it.
+- `test/setup.ts` mirrors upstream's `setupVitest`: animations disabled, log-once and animation-frame state reset after each test, and rAF replaced by `setTimeout` (with real ids, so `cancelAnimationFrame` works).
+- A component that throws when its root context is missing is tested inside an `<Errored>` boundary; without one the error also escapes the inner component's computation as an uncaught exception.
+- Native `mouseenter`/`mouseleave` don't bubble, and React's `onPointerLeave` comes from `pointerout`: fire them on the element that has the handler.
+- jsdom touch tests can use plain touch-point objects with `fireEvent.touchStart/Move`; scroll-container gating runs with stubbed scroll and client sizes.
+- jsdom rejects `new PointerEvent(type, { view: window })` under vitest; tests whose code dispatches one replace `window.PointerEvent` with a subclass that drops `view`.
+- Moving a focused node in a keyed `<For>` blurs it, and Solid's swap moves both nodes, so upstream tests that reorder around the focused item can differ.
 
 ## useRenderElement
 
