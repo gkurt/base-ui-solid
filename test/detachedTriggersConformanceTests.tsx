@@ -124,10 +124,7 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersTestCon
       const popup = () => (
         <Popup data-testid="popup">
           <Show when={props.withViewport && Viewport} fallback={content()}>
-            {(ViewportPart) => {
-              const ViewportComponent = ViewportPart();
-              return <ViewportComponent>{content()}</ViewportComponent>;
-            }}
+            {Viewport && <Viewport>{content()}</Viewport>}
           </Show>
           {Close && <Close>Close popup</Close>}
         </Popup>

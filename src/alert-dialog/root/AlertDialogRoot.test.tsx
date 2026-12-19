@@ -1,8 +1,8 @@
 // Port of packages/react/src/alert-dialog/root/AlertDialogRoot.test.tsx
-// Dropped: `popupConformanceTests`, `popupDismissConformanceTests` and
-// `detachedTriggersConformanceTests` (shared harnesses not ported; the alert-dialog specific
-// dismissal cases are covered below), and 'does not re-render inactive detached triggers when the
-// popup opens and closes' (React render counts; Solid components run once).
+// Dropped: `popupConformanceTests` and `popupDismissConformanceTests` (shared harnesses not ported;
+// the alert-dialog specific dismissal cases are covered below), and 'does not re-render inactive
+// detached triggers when the popup opens and closes' (React render counts; Solid components run
+// once). `detachedTriggersConformanceTests` runs from test/detachedTriggersConformanceTests.tsx.
 // Solid: `useState` becomes signals, `act` becomes `flush`.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';

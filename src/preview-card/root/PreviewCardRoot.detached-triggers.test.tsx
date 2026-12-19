@@ -1,26 +1,21 @@
 // Port of packages/react/src/preview-card/root/PreviewCardRoot.detached-triggers.test.tsx
 //
 // Solid: rewritten against `test-utils`; `act(...)` becomes a call plus `flush()`, `setProps`
-// becomes signals. `detachedTriggersConformanceTests` (test/detachedTriggersConformanceTests.tsx)
-// is ported inline as the 'detached triggers conformance' block for the cases that run in jsdom.
+// becomes signals. `detachedTriggersConformanceTests` runs from
+// test/detachedTriggersConformanceTests.tsx (see its header for the Solid deviations).
 // The `describe.skipIf(isJSDOM)` 'multiple triggers within Root' / 'multiple detached triggers'
 // cases that only need events (no layout, no CSS animations) are ported too, driven with
 // `fireEvent` instead of the real pointer.
 // Dropped:
-// - `beforeEach(resetBrowserPointer)` and the `pointer-events: none` trigger style: browser-only.
-// - conformance 'multiple triggers' (`skipIf(isJSDOM)`; payload / active-trigger switching is
-//   covered by the ported jsdom cases below) and 'reparenting' (`skipIf(isJSDOM)`).
-// - 'resolves a trigger still registered to the previous root during a transient overlap': relies
-//   on React committing two keyed Roots and a layout effect in one commit.
+// - `beforeEach(resetBrowserPointer)`: browser-only (real pointer).
 // - 'handle-backed root ownership' (`skipIf(isJSDOM)`, React root rendered outside `act`).
 // - 'should reposition to a different trigger when reopened with keepMounted=true' (layout) and the
 //   four close-transition cases (CSS animations): browser-only.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { PreviewCard } from '..';
-import type { PreviewCardHandle } from '../store/PreviewCardHandle';
 import { detachedTriggersConformanceTests } from '../../../test/detachedTriggersConformanceTests';
 
 async function flushMicrotasks() {
@@ -32,233 +27,6 @@ async function flushMicrotasks() {
 describe('<PreviewCard.Root />', () => {
   beforeEach(async () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
-  });
-
-  describe('detached triggers conformance', () => {
-    const triggerProps = { href: '#', delay: 0, closeDelay: 0 };
-
-    function Fixture(props: {
-      handle: PreviewCardHandle<unknown>;
-      triggerCount?: number;
-      rootMounted?: boolean;
-      rootFirst?: boolean;
-      triggerDelay?: number;
-    }) {
-      const triggers = () => (
-        <For each={Array.from({ length: props.triggerCount ?? 2 }, (_, index) => index + 1)}>
-          {(number) => (
-            <PreviewCard.Trigger
-              {...triggerProps}
-              delay={props.triggerDelay ?? 0}
-              handle={props.handle}
-              id={`trigger-${number}`}
-              data-testid={`trigger-${number}`}
-              payload={number}
-            >
-              {`Trigger ${number}`}
-            </PreviewCard.Trigger>
-          )}
-        </For>
-      );
-
-      const root = () => (
-        <Show when={props.rootMounted ?? true}>
-          <PreviewCard.Root handle={props.handle}>
-            {(arg: { payload: unknown }) => (
-              <>
-                <span data-testid="root-payload">
-                  {arg.payload === undefined ? 'No payload' : String(arg.payload)}
-                </span>
-                <PreviewCard.Portal>
-                  <PreviewCard.Positioner data-testid="positioner">
-                    <PreviewCard.Popup data-testid="popup">
-                      <span data-testid="content">{String(arg.payload)}</span>
-                    </PreviewCard.Popup>
-                  </PreviewCard.Positioner>
-                </PreviewCard.Portal>
-              </>
-            )}
-          </PreviewCard.Root>
-        </Show>
-      );
-
-      return props.rootFirst ? (
-        <>
-          {root()}
-          {triggers()}
-        </>
-      ) : (
-        <>
-          {triggers()}
-          {root()}
-        </>
-      );
-    }
-
-    function getTrigger(number: number) {
-      return screen.getByTestId(`trigger-${number}`);
-    }
-
-    async function waitForPopupOpen() {
-      await waitFor(() => {
-        expect(screen.getByTestId('popup')).not.toBe(null);
-      });
-    }
-
-    async function waitForPopupClosed() {
-      await waitFor(() => {
-        expect(screen.queryByTestId('popup')).toBe(null);
-      });
-    }
-
-    async function waitForContent(text: string) {
-      await waitFor(() => {
-        expect(screen.getByTestId('content').textContent).toBe(text);
-      });
-    }
-
-    function expectActiveTrigger(activeNumber: number | null, triggerCount = 2) {
-      for (let number = 1; number <= triggerCount; number += 1) {
-        const trigger = getTrigger(number);
-        if (number === activeNumber) {
-          expect(trigger).toHaveAttribute('data-popup-open');
-        } else {
-          expect(trigger).not.toHaveAttribute('data-popup-open');
-        }
-      }
-    }
-
-    function countWarnings(consoleWarn: { mock: { calls: unknown[][] } }, text: string) {
-      return consoleWarn.mock.calls.filter(
-        ([message]) => typeof message === 'string' && message.includes(text),
-      ).length;
-    }
-
-    describe('detached triggers', () => {
-      describe('imperative actions on the handle', () => {
-        it('opens by trigger id with its payload and closes', async () => {
-          const handle = PreviewCard.createHandle();
-          render(() => <Fixture handle={handle} />);
-
-          expect(screen.queryByTestId('popup')).toBe(null);
-          expect(handle.isOpen).toBe(false);
-
-          handle.open('trigger-2');
-          flush();
-          await waitForContent('2');
-          expect(handle.isOpen).toBe(true);
-          expectActiveTrigger(2);
-
-          handle.close();
-          flush();
-          await waitForPopupClosed();
-          expect(handle.isOpen).toBe(false);
-          expectActiveTrigger(null);
-        });
-
-        it('throws when opened with an unregistered trigger id', async () => {
-          const handle = PreviewCard.createHandle();
-          render(() => <Fixture handle={handle} />);
-
-          expect(() => handle.open('missing')).toThrow(
-            'was called with the trigger id "missing", but no matching trigger is registered',
-          );
-          expect(handle.isOpen).toBe(false);
-        });
-      });
-
-      describe('root ownership', () => {
-        it('ignores imperative calls while no root is attached and follows the root across remounts', async () => {
-          const handle = PreviewCard.createHandle();
-          const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-          const [rootMounted, setRootMounted] = createSignal(true);
-
-          try {
-            handle.open('trigger-1');
-            handle.close();
-            expect(handle.isOpen).toBe(false);
-            expect(countWarnings(consoleWarn, 'no root using this handle is mounted')).toBe(2);
-
-            render(() => <Fixture handle={handle} rootMounted={rootMounted()} />);
-            expect(screen.queryByTestId('popup')).toBe(null);
-            expect(screen.getByTestId('root-payload').textContent).toBe('No payload');
-
-            handle.open('trigger-1');
-            flush();
-            await waitForContent('1');
-            expect(handle.isOpen).toBe(true);
-
-            // Unmounting the root while open detaches it from the handle.
-            setRootMounted(false);
-            flush();
-            expect(handle.isOpen).toBe(false);
-            expect(screen.queryByTestId('popup')).toBe(null);
-
-            consoleWarn.mockClear();
-            handle.open('trigger-1');
-            handle.close();
-            expect(handle.isOpen).toBe(false);
-            expect(countWarnings(consoleWarn, 'no root using this handle is mounted')).toBe(2);
-
-            // A remounted root starts closed, without the previous payload, and is controllable.
-            setRootMounted(true);
-            flush();
-            expect(screen.queryByTestId('popup')).toBe(null);
-            expect(screen.getByTestId('root-payload').textContent).toBe('No payload');
-
-            handle.open('trigger-2');
-            flush();
-            await waitForContent('2');
-            expect(handle.isOpen).toBe(true);
-          } finally {
-            consoleWarn.mockRestore();
-          }
-        });
-
-        it('drops a hover open pending when the root mounts and opens on the next hover', async () => {
-          const delay = 50;
-          const [rootMounted, setRootMounted] = createSignal(false);
-          const handle = PreviewCard.createHandle();
-          render(() => (
-            <Fixture
-              handle={handle}
-              rootMounted={rootMounted()}
-              triggerDelay={delay}
-            />
-          ));
-          const trigger = getTrigger(1);
-
-          fireEvent.mouseEnter(trigger);
-          fireEvent.mouseMove(trigger);
-          setRootMounted(true);
-          flush();
-
-          await new Promise((resolve) => {
-            setTimeout(resolve, delay * 2);
-          });
-          flush();
-          expect(screen.queryByTestId('popup')).toBe(null);
-
-          fireEvent.mouseLeave(trigger);
-          fireEvent.mouseEnter(trigger);
-          fireEvent.mouseMove(trigger);
-          await waitForContent('1');
-          expectActiveTrigger(1);
-        });
-
-        it('registers a detached trigger declared after the root', async () => {
-          const handle = PreviewCard.createHandle();
-          render(() => <Fixture handle={handle} rootFirst />);
-
-          const trigger = getTrigger(2);
-          fireEvent.mouseEnter(trigger);
-          fireEvent.mouseMove(trigger);
-          await waitForContent('2');
-          await waitForPopupOpen();
-          expectActiveTrigger(2);
-        });
-      });
-    });
   });
 
   describe('does not re-render inactive triggers', () => {
