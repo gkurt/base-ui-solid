@@ -323,14 +323,14 @@ export function MenuRootInternal<Payload>(props: MenuRootInternalProps<Payload>)
 
   onCleanup(store.context.allowTouchToCloseTimeout.disposeEffect());
 
-  createEffect(
-    () => [open(), hoverEnabled()] as const,
-    ([isOpen, isHoverEnabled]) => {
-      if (!isOpen && !isHoverEnabled) {
-        store.set('hoverEnabled', true);
-      }
-    },
-  );
+  // Solid: `MenuStore.setState` keeps hover enabled while closed, so this only applies to a close
+  // through the `open` prop. It tracks `open` alone and reads `hoverEnabled` when it runs, so it
+  // doesn't re-run on its own write (EFFECT_WRITES_OWN_SOURCE).
+  createEffect(open, (isOpen) => {
+    if (!isOpen && !store.state.hoverEnabled) {
+      store.set('hoverEnabled', true);
+    }
+  });
 
   onSettled(() => store.subscribeToParentMenu());
 

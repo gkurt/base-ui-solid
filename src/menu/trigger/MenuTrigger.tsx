@@ -12,6 +12,7 @@ import {
   children,
   createEffect,
   createRoot,
+  createSignal,
   getOwner,
   omit,
   onCleanup,
@@ -26,7 +27,6 @@ import { ownerDocument } from '../../base-utils/owner';
 import { EMPTY_OBJECT } from '../../base-utils/empty';
 import { contains, getTarget } from '../../base-utils/shadowDom';
 import { createLiveProps } from '../../base-utils/createLiveProps';
-import { signal } from '../../base-utils/signal';
 import { safePolygon } from '../../utils/popups/interactions/safePolygon';
 import { useClick } from '../../utils/popups/interactions/useClick';
 import { usePopupTree, usePopupParentNodeId } from '../../utils/popups/tree/PopupTree';
@@ -476,21 +476,36 @@ export namespace MenuTrigger {
  */
 function useStickIfOpen(open: Accessor<boolean>, openReason: Accessor<string | null>) {
   const stickIfOpenTimeout = useTimeout();
-  const [stickIfOpen, setStickIfOpen] = signal(false);
+  // Solid: the writes upstream's layout effect makes when `open` or `openReason` change are a
+  // writable derived signal, so readers see them in the same flush (EFFECT_RELAY_TEAR); the effect
+  // only runs the timeout, whose write lands later as upstream's does.
+  const [stickIfOpen, setStickIfOpen] = createSignal<boolean>(
+    (prev) => {
+      if (open() && openReason() === REASONS.triggerHover) {
+        return true;
+      }
+      if (!open()) {
+        return false;
+      }
+      return prev ?? false;
+    },
+    { ownedWrite: true },
+  );
 
-  createEffect(open, (isOpen) => {
-    if (isOpen && openReason() === REASONS.triggerHover) {
-      // Only allow "patient" clicks to close the menu if it's open.
-      // If they clicked within 500ms of the menu opening, keep it open.
-      setStickIfOpen(true);
-      stickIfOpenTimeout.start(PATIENT_CLICK_THRESHOLD, () => {
-        setStickIfOpen(false);
-      });
-    } else if (!isOpen) {
-      stickIfOpenTimeout.clear();
-      setStickIfOpen(false);
-    }
-  });
+  createEffect(
+    () => [open(), openReason()] as const,
+    ([isOpen, reason]) => {
+      if (isOpen && reason === REASONS.triggerHover) {
+        // Only allow "patient" clicks to close the menu if it's open.
+        // If they clicked within 500ms of the menu opening, keep it open.
+        stickIfOpenTimeout.start(PATIENT_CLICK_THRESHOLD, () => {
+          setStickIfOpen(false);
+        });
+      } else if (!isOpen) {
+        stickIfOpenTimeout.clear();
+      }
+    },
+  );
 
   return stickIfOpen;
 }

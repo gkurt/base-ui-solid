@@ -232,6 +232,32 @@ export class MenuStore<Payload> extends BasePopupStore<
   }
 
   /**
+   * Solid: MenuRoot re-enables hover from a layout effect whenever the menu is closed
+   * (`if (!open && !hoverEnabled) set('hoverEnabled', true)`). As an effect that reads the key it
+   * writes, it re-ran on its own write (EFFECT_WRITES_OWN_SOURCE) and its readers ran twice per
+   * close. The same rule is applied here, where the state is written: a closed menu keeps hover
+   * enabled. The effect still covers a close through the `open` prop, which doesn't pass here.
+   */
+  override setState(newState: Readonly<State<Payload>>): void {
+    let next = newState;
+    if (!popupStoreSelectors.open(next)) {
+      if (!next.hoverEnabled) {
+        next = { ...next, hoverEnabled: true };
+      }
+      // Solid: likewise, `useListNavigation` resets `activeIndex` from a layout effect once the
+      // menu closes (`onNavigate` → `setActiveIndex(null, 'none')`), so the items read the close
+      // and the reset a flush apart. A close written here resets it with the same reason, and the
+      // effect's write then changes nothing.
+      if (popupStoreSelectors.open(this.state) && next.activeIndex !== null) {
+        this.context.highlightReason = REASONS.none;
+        this.context.highlightEvent = undefined;
+        next = { ...next, activeIndex: null };
+      }
+    }
+    super.setState(next);
+  }
+
+  /**
    * Registers the menu's node in the popup tree its location names, and moves the same node
    * whenever the location changes, so its snapshot follows it.
    * @returns A function that removes the node and stops following the location.
