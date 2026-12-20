@@ -3,9 +3,9 @@
 // Solid: runs once. `props` is read lazily (pass getters for values that change), and the store
 // reads are accessors. The handlers read the options when they run (upstream's stable callbacks).
 // The document listener effect is a two-phase effect on the values upstream lists as dependencies,
-// and the `[]`-deps effects become `onSettled`. The reference and floating props are built once; the
-// returned props object follows `enabled` (`createLiveProps`). Events are native, so
-// `event.nativeEvent` is the event itself.
+// and the unmount-only cleanup effect becomes `onSettled`. The reference and floating props are
+// built once; the returned props object follows `enabled` (`createLiveProps`). Events are native,
+// so `event.nativeEvent` is the event itself.
 //
 // Solid has no capture-phase event props (`onClickCapture`, ...; see `solid-js` CHEATSHEET). The
 // floating props' capture handlers are instead native capture listeners on the popup's positioner
@@ -16,7 +16,14 @@
 // `isTargetInNestedPortal`) and for content a Solid `<Portal>` renders from inside the floating
 // element (`isInSolidPortalTree`). Presses inside floating elements opened later are still owned by their
 // layer (see `pressLayers`).
-import { createEffect, createMemo, onSettled } from 'solid-js';
+//
+// The store may be an accessor: NavigationMenu.List passes the active trigger's store, which
+// changes (upstream re-runs the hook with the new store). The handlers read the current store when
+// they run (upstream's stable callbacks), and the effects that list `store`, `storeContext` or
+// `events` (or state read from the store) as deps track `store()`, so they tear down and subscribe
+// again on the new store. The refs, timeouts and `layer` are hook-level, so they survive the switch
+// as upstream's do.
+import { createEffect, createMemo, onSettled, untrack, type Accessor } from 'solid-js';
 import { addEventListener } from '../../../base-utils/addEventListener';
 import { mergeCleanups } from '../../../base-utils/mergeCleanups';
 import { ownerDocument } from '../../../base-utils/owner';
@@ -130,20 +137,23 @@ export interface UseDismissProps {
  * Solid: `props` is read lazily. Returns a live props object.
  */
 export function useDismiss(
-  store: PopupInteractionStore,
+  storeParam: PopupInteractionStore | Accessor<PopupInteractionStore>,
   props: UseDismissProps = {},
 ): ElementProps {
+  // Solid: see the file header.
+  const store =
+    typeof storeParam === 'function' ? storeParam : (): PopupInteractionStore => storeParam;
   const enabled = () => props.enabled ?? true;
   const escapeKey = () => props.escapeKey ?? true;
   const referencePress = () => props.referencePress;
   const bubbles = () => props.bubbles;
 
-  const open = store.useState('open');
-  const positionerElement = store.useState('positionerElement');
-  const storeContext = store.context;
-  const { events } = storeContext;
+  const open = () => store().select('open');
+  const positionerElement = () => store().select('positionerElement');
+  // Read by the handlers, which can run in an effect's cleanup (`clearInsideReactTree`).
+  const storeContext = () => untrack(store).context;
 
-  const tree = store.useState('popupTree');
+  const tree = () => store().select('popupTree');
   const outsidePress = (event: MouseEvent | TouchEvent) =>
     (props.outsidePress ?? alwaysTrue)(event);
   const getOutsidePressEventProp = () => props.outsidePressEvent ?? 'sloppy';
@@ -181,13 +191,13 @@ export function useDismiss(
 
   const clearInsideReactTree = () => {
     clearInsideReactTreeTimeout.clear();
-    storeContext.insideReactTree = false;
+    storeContext().insideReactTree = false;
   };
 
   const isEventWithinOwnElements = (event: Event) => {
     return (
-      isEventTargetWithin(event, store.select('positionerElement')) ||
-      isEventTargetWithin(event, store.select('anchorElement'))
+      isEventTargetWithin(event, store().select('positionerElement')) ||
+      isEventTargetWithin(event, store().select('anchorElement'))
     );
   };
 
@@ -196,7 +206,7 @@ export function useDismiss(
       return;
     }
 
-    store.setOpen(false, createChangeEventDetails(REASONS.triggerPress, event));
+    store().setOpen(false, createChangeEventDetails(REASONS.triggerPress, event));
   };
 
   const closeOnEscapeKeyDown = (event: KeyboardEvent) => {
@@ -219,14 +229,14 @@ export function useDismiss(
 
     if (
       !escapeKeyBubblesValue &&
-      tree()?.hasBlockingChild(store.select('popupNodeId'), 'escapeKeyBubbles')
+      tree()?.hasBlockingChild(store().select('popupNodeId'), 'escapeKeyBubbles')
     ) {
       return;
     }
 
     const eventDetails = createChangeEventDetails(REASONS.escapeKey, native as KeyboardEvent);
 
-    store.setOpen(false, eventDetails);
+    store().setOpen(false, eventDetails);
 
     if (!eventDetails.isCanceled) {
       event.preventDefault();
@@ -253,7 +263,7 @@ export function useDismiss(
   });
 
   const markInsideReactTree = () => {
-    storeContext.insideReactTree = true;
+    storeContext().insideReactTree = true;
     clearInsideReactTreeTimeout.start(0, clearInsideReactTree);
   };
 
@@ -266,7 +276,7 @@ export function useDismiss(
 
     // Only treat presses that start within the floating DOM subtree as inside.
     // This avoids suppressing parent dismissal when interacting with nested portals.
-    if (!contains(store.select('positionerElement'), target)) {
+    if (!contains(store().select('positionerElement'), target)) {
       return;
     }
 
@@ -292,20 +302,23 @@ export function useDismiss(
 
   // A same-batch close+reopen never renders `open === false`, so only `openchange` can
   // observe that session boundary. The effect below covers controlled flips.
-  onSettled(() => {
-    function handleOpenChange(details: FloatingUIOpenChangeDetails) {
-      // Only the closing half ends the session: `setOpen(true)` on an already-open
-      // element (hovering an inactive trigger) must not drop a press mid-gesture.
-      if (!details.open) {
-        sawPressWhileOpenRef.current = false;
+  createEffect(
+    () => store().context.events,
+    (currentEvents) => {
+      function handleOpenChange(details: FloatingUIOpenChangeDetails) {
+        // Only the closing half ends the session: `setOpen(true)` on an already-open
+        // element (hovering an inactive trigger) must not drop a press mid-gesture.
+        if (!details.open) {
+          sawPressWhileOpenRef.current = false;
+        }
       }
-    }
 
-    events.on('openChange', handleOpenChange);
-    return () => {
-      events.off('openChange', handleOpenChange);
-    };
-  });
+      currentEvents.on('openChange', handleOpenChange);
+      return () => {
+        currentEvents.off('openChange', handleOpenChange);
+      };
+    },
+  );
 
   // Not cleared in the listener effect's cleanup, which can run mid-press when a dependency
   // changes. In a closed shadow root, the marker is the only inside-press signal.
@@ -322,6 +335,7 @@ export function useDismiss(
         outsidePressBubbles(),
         layer(),
         tree(),
+        store(),
       ] as const,
     ([
       positionerElementValue,
@@ -332,7 +346,9 @@ export function useDismiss(
       outsidePressBubblesValue,
       layerValue,
       treeValue,
+      currentStore,
     ]) => {
+      const currentStoreContext = currentStore.context;
       if (!openValue || !enabledValue) {
         // Reset in the effect body, not the cleanup, which also runs when a dependency
         // changes mid-gesture.
@@ -345,8 +361,8 @@ export function useDismiss(
         return clearInsideReactTree;
       }
 
-      storeContext.escapeKeyBubbles = escapeKeyBubblesValue;
-      storeContext.outsidePressBubbles = outsidePressBubblesValue;
+      currentStoreContext.escapeKeyBubbles = escapeKeyBubblesValue;
+      currentStoreContext.outsidePressBubbles = outsidePressBubblesValue;
 
       const preventedPressSuppressionTimeout = new Timeout();
       const doc = ownerDocument(positionerElementValue);
@@ -410,7 +426,7 @@ export function useDismiss(
         return (
           isEventWithinOwnElements(event) ||
           treeValue
-            ?.descendants(store.select('popupNodeId'))
+            ?.descendants(currentStore.select('popupNodeId'))
             .some((node) => isEventTargetWithin(event, node.context?.elements.floating))
         );
       }
@@ -427,7 +443,7 @@ export function useDismiss(
           return;
         }
 
-        if (storeContext.insideReactTree) {
+        if (currentStoreContext.insideReactTree) {
           clearInsideReactTree();
           return;
         }
@@ -442,11 +458,11 @@ export function useDismiss(
         const markers = Array.from(
           (isShadowRoot(targetRoot)
             ? targetRoot
-            : ownerDocument(store.select('positionerElement'))
+            : ownerDocument(currentStore.select('positionerElement'))
           ).querySelectorAll(inertSelector),
         );
 
-        const triggers = store.context.triggerElements;
+        const triggers = currentStoreContext.triggerElements;
 
         // If another trigger is clicked, don't close the floating element.
         if (
@@ -472,7 +488,7 @@ export function useDismiss(
           isElement(target) &&
           !isRootElement(target) &&
           // Clicked on a direct ancestor (e.g. FloatingOverlay).
-          !contains(target, store.select('positionerElement')) &&
+          !contains(target, currentStore.select('positionerElement')) &&
           // If the target root element contains none of the markers, then the
           // element was injected after the floating element rendered.
           markers.every((marker) => !contains(targetRootAncestor, marker))
@@ -544,11 +560,13 @@ export function useDismiss(
           return;
         }
 
-        if (treeValue?.hasBlockingChild(store.select('popupNodeId'), 'outsidePressBubbles')) {
+        if (
+          treeValue?.hasBlockingChild(currentStore.select('popupNodeId'), 'outsidePressBubbles')
+        ) {
           return;
         }
 
-        store.setOpen(false, createChangeEventDetails(REASONS.outsidePress, event));
+        currentStore.setOpen(false, createChangeEventDetails(REASONS.outsidePress, event));
         clearInsideReactTree();
       }
 
@@ -556,7 +574,7 @@ export function useDismiss(
         if (
           getOutsidePressEvent() !== 'sloppy' ||
           event.pointerType === 'touch' ||
-          !store.select('open') ||
+          !currentStore.select('open') ||
           isEventWithinOwnElements(event)
         ) {
           return;
@@ -568,7 +586,7 @@ export function useDismiss(
       function handleTouchStart(event: TouchEvent) {
         if (
           getOutsidePressEvent() !== 'sloppy' ||
-          !store.select('open') ||
+          !currentStore.select('open') ||
           isEventWithinOwnElements(event)
         ) {
           return;
@@ -753,7 +771,7 @@ export function useDismiss(
       // Recorded in the capture phase, so every open floating element has claimed the press before
       // the target-phase `closeOnPressOutside` checks run.
       function recordPressLayer(event: Event) {
-        if (isEventTargetWithin(event, store.select('positionerElement'))) {
+        if (isEventTargetWithin(event, currentStore.select('positionerElement'))) {
           pressLayers.set(event, Math.max(pressLayers.get(event) ?? 0, layerValue));
         }
       }
@@ -831,7 +849,7 @@ export function useDismiss(
           const target = getTarget(event) as Element | null;
           if (
             !contains(positionerElementValue, target) &&
-            (tree()?.descendantContains(store.select('popupNodeId'), target, true) ||
+            (tree()?.descendantContains(store().select('popupNodeId'), target, true) ||
               isTargetInNestedPortal(getPortalNode(positionerElementValue), target) ||
               isInSolidPortalTree(positionerElementValue, target))
           ) {
