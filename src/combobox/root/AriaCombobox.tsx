@@ -1850,6 +1850,11 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     validation.inputRef,
     hiddenInputElementRef,
   );
+  // Solid: React calls the ref with `null` on unmount, which clears `validation.inputRef`
+  // (outside a Field, the module-level default every control shares). Solid never does.
+  onCleanup(() => {
+    (hiddenInputRef as ((instance: HTMLInputElement | null) => void) | null)?.(null);
+  });
 
   const itemsContextValue: ComboboxDerivedItemsContext = {
     get hasItems() {

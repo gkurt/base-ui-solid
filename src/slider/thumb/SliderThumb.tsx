@@ -559,6 +559,11 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
     validation.inputRef,
     untrack(() => componentProps.inputRef),
   );
+  // Solid: React calls the ref with `null` on unmount, which clears `validation.inputRef`
+  // (outside a Field, the module-level default every control shares). Solid never does.
+  onCleanup(() => {
+    (mergedInputRef as ((instance: HTMLInputElement | null) => void) | null)?.(null);
+  });
 
   const thumbState: SliderThumbState = merge(state, {
     get disabled() {
