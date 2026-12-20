@@ -2,12 +2,10 @@
 //
 // Solid: `open` is an accessor and `openMethod` is returned as one. The trigger props are built once
 // (their handlers are already stable).
-import { untrack, type Accessor } from 'solid-js';
+import { createSignal, type Accessor } from 'solid-js';
 import type { InteractionType } from '../../../base-utils/useEnhancedClickHandler';
 import { useEnhancedClickHandler } from '../../../base-utils/useEnhancedClickHandler';
 import { platform } from '../../../base-utils/platform';
-import { signal } from '../../../base-utils/signal';
-import { useValueChanged } from '../../../internals/useValueChanged';
 
 export function useOpenMethodTriggerProps(
   open: boolean | (() => boolean),
@@ -42,18 +40,18 @@ export function useOpenMethodTriggerProps(
  * @returns Solid: `openMethod` is an accessor.
  */
 export function useOpenInteractionType(open: Accessor<boolean>) {
-  const [openMethod, setOpenMethod] = signal<InteractionType | null>(null);
+  // Solid: upstream resets `openMethod` from a layout effect (`useValueChanged`) when `open` turns
+  // false. As an effect, the reset landed a flush after `open`, so readers of both (positioning,
+  // scroll lock) ran twice per close (EFFECT_RELAY_TEAR). A writable derived signal applies it in
+  // the same flush: it recomputes only when `open` changes, and a trigger's write holds until then.
+  const [openMethod, setOpenMethod] = createSignal<InteractionType | null>(
+    (prev) => (open() ? (prev ?? null) : null),
+    { ownedWrite: true },
+  );
 
   const triggerProps = useOpenMethodTriggerProps(open, (interactionType) =>
     setOpenMethod(interactionType),
   );
-
-  useValueChanged(open, (previousOpen) => {
-    // Solid: runs in the effect's apply phase.
-    if (previousOpen && !untrack(open)) {
-      setOpenMethod(null);
-    }
-  });
 
   return {
     openMethod,
