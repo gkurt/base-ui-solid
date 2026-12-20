@@ -15,7 +15,7 @@
 // - `ReactDOM.flushSync(() => setData(data))` becomes `setData(data); flush()`.
 import { computePosition } from '@floating-ui/dom';
 import type { ComputePositionConfig, ComputePositionReturn } from '@floating-ui/dom';
-import { createEffect, flush, onCleanup, untrack } from 'solid-js';
+import { createEffect, createSignal, flush, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { signal } from '../../../base-utils/signal';
 import type { ReferenceType, UsePositionFloatingReturn, UsePositionOptions } from '../types';
@@ -33,15 +33,29 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
   const strategy = () => options.strategy ?? 'absolute';
   const transform = () => options.transform ?? true;
 
-  const [data, setData] = signal<Data>(
-    untrack(() => ({
-      x: 0,
-      y: 0,
-      strategy: strategy(),
-      placement: placement(),
-      middlewareData: {},
-      isPositioned: false,
-    })),
+  const initialData: Data = untrack(() => ({
+    x: 0,
+    y: 0,
+    strategy: strategy(),
+    placement: placement(),
+    middlewareData: {},
+    isPositioned: false,
+  }));
+  let dataRef: Data = initialData;
+  // Solid: react-dom clears `isPositioned` from a layout effect once `open` is `false`. As an
+  // effect, the write landed a flush after `open`, so readers of both ran twice per close
+  // (EFFECT_RELAY_TEAR). The data is a writable derived signal instead: it recomputes when `open`
+  // changes and applies the same reset, and `computePosition` results write it as before.
+  const [data, setData] = createSignal<Data>(
+    (prev) => {
+      const current = prev ?? initialData;
+      if (options.open === false && current.isPositioned) {
+        dataRef = { ...current, isPositioned: false };
+        return dataRef;
+      }
+      return current;
+    },
+    { ownedWrite: true },
   );
 
   const [_reference, _setReference] = signal<RT | null>(null);
@@ -49,7 +63,6 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
 
   const referenceRef: { current: RT | null } = { current: null };
   const floatingRef: { current: HTMLElement | null } = { current: null };
-  let dataRef: Data = untrack(data);
 
   const setReference = (node: RT | null) => {
     if (node !== referenceRef.current) {
@@ -105,16 +118,6 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
       }
     });
   };
-
-  createEffect(
-    () => options.open,
-    (open) => {
-      if (open === false && dataRef.isPositioned) {
-        dataRef = { ...dataRef, isPositioned: false };
-        setData(dataRef);
-      }
-    },
-  );
 
   createEffect(
     () => ({
