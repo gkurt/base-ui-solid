@@ -1,12 +1,10 @@
 // Port of packages/react/src/filter-dropdown/root/useFilterDropdownCloseQuery.ts
 //
-// Solid: the parameters are getters and the result is an accessor. The layout effect is a
-// two-phase `createEffect` over `open`, `mounted` and `value`. Upstream also re-runs it when
-// `closeQuery` changes; a plain mirror of it is read instead (an effect can't write a signal its
-// compute reads), and the close that unmounts in the same flush settles at once, as upstream's
-// re-run would. The unmount cleanup is an `onCleanup`.
-import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
-import { signal } from '../../base-utils/signal';
+// Solid: the parameters are getters and the result is an accessor. `closeQuery` is a memo over
+// `open` and `mounted` (see below), and the layout effect, a two-phase `createEffect` over the same
+// two, only settles the pending reset. A close that unmounts in the same flush settles at once, as
+// upstream's re-run would. The unmount cleanup is an `onCleanup`.
+import { createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
 import type { FilterDropdownRoot } from './FilterDropdownRootContext';
@@ -27,10 +25,6 @@ interface UseFilterDropdownCloseQueryParameters {
 export function useFilterDropdownCloseQuery(
   parameters: UseFilterDropdownCloseQueryParameters,
 ): Accessor<string> {
-  const [closeQuery, setCloseQuery] = signal<string | null>(null);
-  // Solid: the latest written `closeQuery`.
-  let currentCloseQuery: string | null = null;
-
   const previousOpenRef = { current: untrack(() => parameters.open) };
   const pendingResetRef = { current: false };
 
@@ -41,26 +35,41 @@ export function useFilterDropdownCloseQuery(
     }
   };
 
-  function writeCloseQuery(next: string | null) {
-    currentCloseQuery = next;
-    setCloseQuery(next);
-  }
+  // Solid: upstream keeps `closeQuery` in state that its layout effect sets when the popup closes
+  // and clears once it reopens or unmounts. Set from an effect, it reached readers a flush after
+  // `open`, and the effect re-ran on its own `onValueChange` write (EFFECT_RELAY_TEAR,
+  // EFFECT_WRITES_OWN_SOURCE). It is derived from `open` and `mounted` here, taking the value the
+  // popup closed with; the effect only settles the pending reset and tracks `open` and `mounted`.
+  let memoPreviousOpen = previousOpenRef.current;
+  const closeQuery = createMemo<string | null>((prev) => {
+    const open = parameters.open;
+    const mounted = parameters.mounted;
+    const wasOpen = memoPreviousOpen;
+    memoPreviousOpen = open;
+    if (open || !mounted) {
+      return null;
+    }
+    if (wasOpen) {
+      const value = untrack(() => parameters.value);
+      if (value !== '') {
+        return value;
+      }
+    }
+    return prev ?? null;
+  });
 
   createEffect(
-    () => [parameters.open, parameters.mounted, parameters.value] as const,
-    ([open, mounted, value]) => {
+    () => [parameters.open, parameters.mounted] as const,
+    ([open, mounted]) => {
       const wasOpen = previousOpenRef.current;
       previousOpenRef.current = open;
-      if (wasOpen && !open && value !== '') {
+      if (wasOpen && !open && untrack(() => parameters.value) !== '') {
         pendingResetRef.current = true;
-        writeCloseQuery(value);
         if (!mounted) {
-          writeCloseQuery(null);
           settlePendingReset();
         }
-      } else if ((open || !mounted) && currentCloseQuery !== null) {
+      } else if ((open || !mounted) && pendingResetRef.current) {
         // A reopen that interrupts the exit never unmounts, so it settles the pending reset too.
-        writeCloseQuery(null);
         settlePendingReset();
       }
     },
