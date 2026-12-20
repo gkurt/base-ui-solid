@@ -461,13 +461,16 @@ export function useListNavigation(
 
   // Sync `activeIndex` to be the focused item while the floating element is
   // open.
+  // Solid: `activeIndex` is read only while open, since a closed run ignores it. The effect above
+  // resets it a flush after the close, which would otherwise re-run this one for nothing
+  // (EFFECT_RELAY_TEAR).
   createEffect(
     () =>
       [
         enabled(),
         open(),
         positionerElement(),
-        activeIndex(),
+        open() ? activeIndex() : null,
         nested(),
         triggerOrientation(),
         rtl(),
