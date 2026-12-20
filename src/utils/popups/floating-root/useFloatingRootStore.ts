@@ -1,16 +1,16 @@
 // Port of packages/react/src/utils/popups/floating-root/useFloatingRootStore.ts
 //
 // Solid: runs once at setup. `options` is read lazily, so pass getters for values that change.
-// The layout effect that syncs the open state and elements stays an effect: a key left `undefined`
-// keeps whatever positioning wrote to the store (see `clearPositioning`), which a derived key could
-// not do. `onOpenChange` is assigned through `useContextCallback` instead of during render.
-import { createEffect, untrack } from 'solid-js';
+// The layout effect that syncs the open state and elements becomes
+// `store.useSyncedValuesOnChange`: the keys are derived, and a key left `undefined` or written by
+// positioning (see `clearPositioning`) keeps the stored value until the options change.
+// `onOpenChange` is assigned through `useContextCallback` instead of during render.
+import { untrack } from 'solid-js';
 import { useId } from '../../../base-utils/useId';
 import { PopupTriggerMap } from '../popupTriggerMap';
 import type { BaseUIChangeEventDetails } from '../../../internals/createBaseUIEventDetails';
 import { usePopupParentNodeId, usePopupTree } from '../tree/PopupTree';
 import { FloatingRootStore } from './FloatingRootStore';
-import type { FloatingRootState as State } from './FloatingRootStore';
 
 /**
  * What `useFloatingRootStore` syncs into its store.
@@ -74,29 +74,18 @@ export function useFloatingRootStore(options: UseFloatingRootStoreOptions): Floa
       }),
   );
 
-  createEffect(
+  // Solid: upstream syncs these from a layout effect when they change. A Solid effect would write
+  // them a flush after the sources changed, so readers of both (the interaction hooks read
+  // `positionerElement` from the store and the owner's own state) ran twice per change. The keys
+  // are derived instead; a write such as `clearPositioning` still holds until they change again.
+  store.useSyncedValuesOnChange(
+    ['open', 'defaultPopupId', 'anchorElement', 'positionerElement'],
     () => ({
       open: options.open ?? false,
       defaultPopupId: defaultPopupId(),
-      anchor: options.elements?.anchor,
+      anchorElement: options.elements?.anchor,
       positionerElement: options.elements?.positionerElement,
     }),
-    ({ open, defaultPopupId: popupId, anchor, positionerElement }) => {
-      const valuesToSync = { open, defaultPopupId: popupId } as Pick<
-        State,
-        'open' | 'defaultPopupId' | 'anchorElement' | 'positionerElement'
-      >;
-
-      if (anchor !== undefined) {
-        valuesToSync.anchorElement = anchor;
-      }
-
-      if (positionerElement !== undefined) {
-        valuesToSync.positionerElement = positionerElement;
-      }
-
-      store.update(valuesToSync);
-    },
   );
 
   store.useSyncedValues({
