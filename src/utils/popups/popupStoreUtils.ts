@@ -181,15 +181,20 @@ export function useTriggerDataForwarding<
     },
   );
 
+  // Solid: the store and the updates are only read while this trigger has the popup mounted, the
+  // only time they are applied.
   createEffect(
-    () => [isMountedByThisTrigger(), store(), { ...stateUpdates }] as const,
+    () =>
+      isMountedByThisTrigger()
+        ? ([true, store(), { ...stateUpdates }] as const)
+        : ([false, undefined, undefined] as const),
     ([isMounted, currentStore, updates]) => {
       if (isMounted) {
         const changes = {
           activeTriggerElement: triggerElementRef.current,
           ...updates,
         } as Pick<Readonly<State>, Key | 'activeTriggerElement'>;
-        currentStore.update(changes);
+        currentStore!.update(changes);
       }
     },
   );

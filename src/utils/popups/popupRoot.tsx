@@ -445,9 +445,41 @@ export function useImplicitActiveTrigger<State extends PopupStoreState<unknown>>
     closeOnActiveTriggerUnmount?: boolean | undefined;
   } = {},
 ) {
+  const open = store.useState('open');
+  // Solid-only: until the popup first opens, the reconciliation below would only reset values that
+  // are still at their initial state, so it's created when `open` first turns `true`, under an
+  // owner made now. A popup created open has it from the start.
+  if (untrack(open)) {
+    createImplicitActiveTriggerSync(store, options, open);
+    return;
+  }
+  const scope = createRoot(() => getOwner());
+  let created = false;
+  createEffect(
+    () => {
+      if (!created && open()) {
+        created = true;
+        untrack(() =>
+          runWithOwner(scope, () => createImplicitActiveTriggerSync(store, options, open)),
+        );
+      }
+      return created;
+    },
+    () => {},
+  );
+}
+
+function createImplicitActiveTriggerSync<State extends PopupStoreState<unknown>>(
+  store: PopupTriggerDataStore<State> & {
+    setOpen(open: boolean, eventDetails: BaseUIChangeEventDetails<typeof REASONS.none>): void;
+  },
+  options: {
+    closeOnActiveTriggerUnmount?: boolean | undefined;
+  },
+  open: Accessor<boolean>,
+) {
   // Distinguishes a trigger that unmounted from a new active trigger that has not hydrated yet.
   const resolvedActiveTriggerIdRef: { current: string | null } = { current: null };
-  const open = store.useState('open');
   const storeTriggerCount = store.useState('triggerCount');
   // Solid: the effect below writes `triggerCount` itself (reset while closed, reconciled on open).
   // React re-renders once more for that write; Solid would re-run the effect because of its own
