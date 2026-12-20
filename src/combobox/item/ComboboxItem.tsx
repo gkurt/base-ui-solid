@@ -10,7 +10,7 @@
 // - `ReactDOM.flushSync(fn)` becomes `fn(); flush()`.
 // - The context holds an accessor, and the element renders inside the provider so
 //   `Combobox.ItemIndicator` resolves it.
-import { createEffect, flush, omit, untrack } from 'solid-js';
+import { createMemo, createEffect, flush, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import {
   useComboboxRootContext,
@@ -72,8 +72,10 @@ function ComboboxItemInner(props: ComboboxItemInnerProps): JSX.Element {
   const index = () => componentProps.index ?? indexFromFilter?.() ?? listItem.index();
   const hasRegistered = () => index() !== -1;
 
-  const highlighted = () => store.select('isActive', index());
-  const matchesSelectedValue = () => store.select('isSelected', itemValue());
+  // Solid: memos, so a change of the selected index or value only updates the items whose result
+  // changes (upstream's `useStore` compares each item's selected value before re-rendering it).
+  const highlighted = createMemo(() => store.select('isActive', index()));
+  const matchesSelectedValue = createMemo(() => store.select('isSelected', itemValue()));
 
   const itemRef: { current: HTMLDivElement | null } = { current: null };
 

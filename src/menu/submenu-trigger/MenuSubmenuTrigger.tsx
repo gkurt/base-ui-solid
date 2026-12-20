@@ -8,7 +8,7 @@
 // - The dev check for a disabled rendered element runs when `disabled` changes (upstream: after
 //   every commit).
 // - Events are native: `event.nativeEvent` is the event itself.
-import { createEffect, omit, onCleanup, Show, untrack } from 'solid-js';
+import { createMemo, createEffect, omit, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isElementDisabled } from '../../base-utils/isElementDisabled';
 import { warn } from '../../base-utils/warn';
@@ -168,7 +168,9 @@ function MenuSubmenuTriggerPlain(componentProps: MenuSubmenuTrigger.Props): JSX.
   }
 
   const itemProps = createLiveProps(() => parentMenuStore.select('itemProps'));
-  const highlighted = () => parentMenuStore.select('isActive', listItem.index());
+  // Solid: a memo, so a change of the active index only updates the items whose result changes
+  // (upstream's `useStore` compares each item's selected value before re-rendering it).
+  const highlighted = createMemo(() => parentMenuStore.select('isActive', listItem.index()));
 
   const { getItemProps, itemRef } = useMenuItem({
     closeOnClick: false,

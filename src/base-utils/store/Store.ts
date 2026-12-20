@@ -206,13 +206,36 @@ export class Store<State> {
   }
 
   /**
+   * @internal Solid: a plain copy of `state` as it reads now (synced keys included), untracked.
+   * Equal to `{ ...store.state }` without going through the proxy's traps for every key.
+   */
+  copyState(): State {
+    const raw = this.raw as Record<PropertyKey, unknown>;
+    if (this.derivedKeys.size === 0) {
+      return { ...raw } as State;
+    }
+    const copy: Record<PropertyKey, unknown> = {};
+    untrack(() => {
+      for (const key of Reflect.ownKeys(raw)) {
+        copy[key] = this.readKey(key);
+      }
+    });
+    return copy as State;
+  }
+
+  /** @internal Solid: whether the stored state has `key` (without listing every key). */
+  hasRawKey(key: PropertyKey): boolean {
+    return Object.prototype.hasOwnProperty.call(this.raw, key);
+  }
+
+  /**
    * Solid: a write to a key synced with `useSyncedValuesOnChange` holds until its deps change
    * again. `written` tells which of `changes`' keys the write sets.
    */
   private holdWrittenKeys(changes: object, written: (key: PropertyKey) => boolean) {
-    for (const key of Reflect.ownKeys(changes)) {
-      const derived = this.derivedKeys.get(key);
-      if (derived?.token && written(key)) {
+    // Walks the (few) synced keys rather than every key of `changes`, which is often a whole state.
+    for (const [key, derived] of this.derivedKeys) {
+      if (derived.token && Object.prototype.hasOwnProperty.call(changes, key) && written(key)) {
         derived.writtenUnder = { token: untrack(derived.token) };
         // The stored value may already equal the write while the key read its source.
         this.touchKey(key);
@@ -264,7 +287,7 @@ function createStateProxy(store: Store<object>, initialState: object): object {
         return store.readKey(key);
       },
       has(_, key) {
-        return store.rawKeys().includes(key);
+        return store.hasRawKey(key);
       },
       ownKeys(target) {
         if (frozen) {
@@ -276,7 +299,7 @@ function createStateProxy(store: Store<object>, initialState: object): object {
         if (frozen) {
           return Reflect.getOwnPropertyDescriptor(target, key);
         }
-        if (!store.rawKeys().includes(key)) {
+        if (!store.hasRawKey(key)) {
           return undefined;
         }
         return { configurable: true, enumerable: true, writable: false, value: store.readKey(key) };

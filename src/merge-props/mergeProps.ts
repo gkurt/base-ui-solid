@@ -15,7 +15,10 @@
 //   Solid re-binds a handler whenever its identity changes.
 // - Boolean `aria-*` values become `"true"`/`"false"`: Solid 2.0 treats booleans as attribute
 //   presence.
-import { $PROXY, untrack } from 'solid-js';
+// - A merged proxy passed to another merge contributes its layers instead of itself, so reads
+//   don't recurse through nested proxies (each `key in proxy` would walk the inner layers again).
+//   The result is the same: the merge rules are associative.
+import { $PROXY, getObserver, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { mergeObjects } from '../base-utils/mergeObjects';
 import type { BaseUIEvent } from '../internals/types';
@@ -25,6 +28,9 @@ type PropsOf = Record<string, any>;
 type InputProps = PropsOf | ((otherProps: any) => PropsOf) | undefined | null;
 
 const EMPTY_PROPS = {};
+
+// Solid: the layers of each merged proxy, so a later merge can flatten it (see the header).
+const mergedLayers = new WeakMap<object, PropsOf[]>();
 
 /* eslint-disable id-denylist */
 /**
@@ -81,12 +87,23 @@ export function mergePropsN<T = PropsOf>(props: InputProps[]): T {
     if (isPropsGetter(inputProps)) {
       const previous = layers.length === 0 ? EMPTY_PROPS : createMergedProxy<PropsOf>(layers);
       // Getter-returned handlers intentionally keep their existing semantics.
-      layers = [inputProps(previous) ?? EMPTY_PROPS];
+      const result = inputProps(previous) ?? EMPTY_PROPS;
+      layers = [];
+      pushLayer(layers, result);
     } else {
-      layers.push(inputProps);
+      pushLayer(layers, inputProps);
     }
   }
   return createMergedProxy<T>(layers);
+}
+
+function pushLayer(layers: PropsOf[], inputProps: PropsOf) {
+  const nested = mergedLayers.get(inputProps);
+  if (nested) {
+    layers.push(...nested);
+  } else {
+    layers.push(inputProps);
+  }
 }
 
 // Avoids building the key list (which
@@ -94,16 +111,46 @@ export function mergePropsN<T = PropsOf>(props: InputProps[]): T {
 function hasKey(layers: PropsOf[], key: string) {
   // Untracked: live layers (e.g. state attributes) read their memo in `has`, and a presence
   // check must not subscribe whoever asks (Solid checks `'children' in props` while rendering).
-  return untrack(() => layers.some((layer) => key in layer));
+  return getObserver() === null ? someLayerHas(layers, key) : untrack(() => someLayerHas(layers, key));
+}
+
+function someLayerHas(layers: PropsOf[], key: string) {
+  for (let i = 0; i < layers.length; i += 1) {
+    if (key in layers[i]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Own string keys of a layer. Proxies (Solid props, live props) list them with `ownKeys` alone,
+ * as Solid's own spread does: `Object.keys` would also ask each key's descriptor.
+ */
+function layerKeys(layer: PropsOf): string[] {
+  if ((layer as any)[$PROXY] === undefined) {
+    return Object.keys(layer);
+  }
+  const keys = Reflect.ownKeys(layer);
+  const result: string[] = [];
+  for (let i = 0; i < keys.length; i += 1) {
+    if (typeof keys[i] === 'string') {
+      result.push(keys[i] as string);
+    }
+  }
+  return result;
 }
 
 function createMergedProxy<T>(layers: PropsOf[]): T {
   const handlerCache = new Map<string, { handlers: Function[]; fn: Function }>();
 
   const keys = () => {
+    if (layers.length === 1) {
+      return layerKeys(layers[0]);
+    }
     const set = new Set<string>();
     for (const layer of layers) {
-      for (const key of Object.keys(layer)) {
+      for (const key of layerKeys(layer)) {
         set.add(key);
       }
     }
@@ -178,6 +225,7 @@ function createMergedProxy<T>(layers: PropsOf[]): T {
       set: () => true,
     },
   );
+  mergedLayers.set(proxy, layers);
   return proxy as T;
 }
 

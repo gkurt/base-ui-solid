@@ -426,7 +426,7 @@ export abstract class BasePopupStore<
    * `this.state` as the previous state in `setState`; here a synced key can already hold its next
    * value there (see the file header).
    */
-  protected committedState: Readonly<State> = { ...this.state };
+  protected committedState: Readonly<State> = this.copyState();
 
   // Solid-only: set while `setState` runs, so `notifyListeners` can tell a commit from a change of
   // a synced key.
@@ -488,7 +488,7 @@ export abstract class BasePopupStore<
       super.notifyListeners();
       return;
     }
-    this.setState({ ...this.state });
+    this.setState(this.copyState());
   }
 
   /**

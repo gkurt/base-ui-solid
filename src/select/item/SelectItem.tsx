@@ -70,9 +70,11 @@ export function SelectItemPlain(componentProps: SelectItemPlainProps): JSX.Eleme
   const isItemEqualToValue = () => itemRoot().isItemEqualToValue;
   const disabled = () => selectDisabled() || (componentProps.disabled ?? false);
   const index = listItem.index;
-  const highlighted = () => store.select('isActive', index());
-  const activeWhileOpen = () => store.select('isActiveWhileOpen', index());
-  const selected = () => store.select('isSelected', itemValue());
+  // Solid: memos, so a change of the selected index or value only updates the items whose result
+  // changes (upstream's `useStore` compares each item's selected value before re-rendering it).
+  const highlighted = createMemo(() => store.select('isActive', index()));
+  const activeWhileOpen = createMemo(() => store.select('isActiveWhileOpen', index()));
+  const selected = createMemo(() => store.select('isSelected', itemValue()));
 
   const itemRef: { current: HTMLElement | null } = { current: null };
 

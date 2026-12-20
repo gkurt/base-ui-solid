@@ -11,7 +11,7 @@
 //   new refs (calling the replaced ones with `null`), as upstream does across rerenders. Most
 //   conditional parts are wrapped in `<Show>` by their caller instead.
 import { createEffect, createMemo, onCleanup, runWithOwner, untrack } from 'solid-js';
-import { createLiveProps } from '../base-utils/createLiveProps';
+import { createLiveProps, shallowEqualRecords } from '../base-utils/createLiveProps';
 import { dynamic, type JSX } from '@solidjs/web';
 import { detachObjectRefs, useMergedRefs, useMergedRefsN } from '../base-utils/useMergedRefs';
 import { warn } from '../base-utils/warn';
@@ -60,8 +60,11 @@ export function useRenderElement<
     : ((value) => () => value)(params.ref);
 
   // Solid: the state attributes' key set changes with the state, so they are a live props object.
-  const stateProps = createLiveProps(() =>
-    getStateAttributesProps(state, params.stateAttributesMapping),
+  // An equal set of attributes (e.g. a list item whose `highlighted` didn't change) keeps the
+  // element's props as they are.
+  const stateProps = createLiveProps(
+    () => getStateAttributesProps(state, params.stateAttributesMapping),
+    { equals: shallowEqualRecords },
   );
   const mergedProps = props
     ? mergePropsN<Record<string, any>>([stateProps, ...resolveRenderFunctionProps(props)])
