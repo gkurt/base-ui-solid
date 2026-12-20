@@ -2,7 +2,7 @@
 // Solid: the element is rendered inside `<Show>` while mounted (upstream: `enabled`), and its ref
 // is cleared when it unmounts. The component's `ref` stays in the element props, which attach
 // before `indicatorRef`, as upstream's `[forwardedRef, indicatorRef]`.
-import { merge, omit, onCleanup, Show, untrack } from 'solid-js';
+import { isStatic, merge, omit, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useCheckboxRootContext } from '../root/CheckboxRootContext';
 import { useRenderElement } from '../../internals/useRenderElement';
@@ -14,6 +14,9 @@ import { useTransitionStatus } from '../../internals/useTransitionStatus';
 import type { TransitionStatus } from '../../internals/useTransitionStatus';
 import type { StateAttributesMapping } from '../../internals/getStateAttributesProps';
 import { transitionStatusMapping } from '../../internals/stateAttributesMapping';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 
 /**
  * Indicates whether the checkbox is ticked.
@@ -60,12 +63,49 @@ export function CheckboxIndicator(componentProps: CheckboxIndicator.Props): JSX.
     ...transitionStatusMapping,
   };
 
+  // Solid-only (prototype): without a `render` prop, the element is rendered with each prop bound
+  // directly (see `CheckboxRoot`).
+  const fastPath =
+    isStatic(componentProps, 'render') && untrack(() => componentProps.render) === undefined;
+  const userProps = fastPath ? omit(elementProps, 'ref') : elementProps;
+
   return (
     <Show when={(componentProps.keepMounted ?? false) || mounted()}>
       {(_mounted) => {
         onCleanup(() => {
           indicatorRef.current = null;
         });
+
+        if (fastPath) {
+          const ref = useMergedRefs<HTMLSpanElement>(
+            untrack(() => componentProps.ref) as any,
+            indicatorRef,
+          );
+          const indeterminate = () => state.indeterminate;
+          const valid = () => state.valid;
+          return (
+            <span
+              data-checked={!indeterminate() && state.checked ? '' : undefined}
+              data-unchecked={!indeterminate() && !state.checked ? '' : undefined}
+              data-indeterminate={indeterminate() ? '' : undefined}
+              data-disabled={state.disabled ? '' : undefined}
+              data-readonly={state.readOnly ? '' : undefined}
+              data-required={state.required ? '' : undefined}
+              data-valid={valid() === true ? '' : undefined}
+              data-invalid={valid() === false ? '' : undefined}
+              data-touched={state.touched ? '' : undefined}
+              data-dirty={state.dirty ? '' : undefined}
+              data-filled={state.filled ? '' : undefined}
+              data-focused={state.focused ? '' : undefined}
+              data-starting-style={state.transitionStatus === 'starting' ? '' : undefined}
+              data-ending-style={state.transitionStatus === 'ending' ? '' : undefined}
+              class={resolveClassName(componentProps.class as any, state)}
+              style={resolveStyle(componentProps.style as any, state)}
+              ref={ref!}
+              {...(userProps as JSX.HTMLAttributes<HTMLSpanElement>)}
+            />
+          );
+        }
 
         return useRenderElement('span', componentProps, {
           ref: indicatorRef,
