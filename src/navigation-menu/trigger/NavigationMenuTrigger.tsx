@@ -170,6 +170,11 @@ export function NavigationMenuTrigger(componentProps: NavigationMenuTrigger.Prop
   const hoverIntent = getHoverIntent(floatingRootStore);
   const shouldBlockSafePolygonPointerEvents = () => pointerType() !== 'touch';
 
+  // Solid: upstream's passive effect also restores outside pointer events when the menu opens,
+  // which in React runs a commit before the List's layout effect blocks them for the new store.
+  // Here the List's effect runs first in the same flush (the store is derived, see
+  // `registerTriggerStore`), so the restore is only registered while open. Nothing blocks them
+  // while the menu is closed, so the open-time restore had nothing to undo.
   createEffect(
     () => rootContext.open,
     (open) => {
@@ -177,6 +182,7 @@ export function NavigationMenuTrigger(componentProps: NavigationMenuTrigger.Prop
         floatingRootStore.context.openEvent = undefined;
         hoverIntent.reset();
         hoverIntent.cancelPendingOpen();
+        return undefined;
       }
 
       return hoverIntent.restoreOutsidePointerEvents;
@@ -254,11 +260,14 @@ export function NavigationMenuTrigger(componentProps: NavigationMenuTrigger.Prop
     hoverProps,
   );
 
+  // Solid: the Root derives `floatingRootStore` from its value and the registered trigger stores
+  // (see `registerTriggerStore`); upstream's layout effect sets it while this item is active.
+  onCleanup(rootContext.registerTriggerStore({ value: itemValue, store: floatingRootStore }));
+
   createEffect(
     () => [isActiveItem(), triggerElement()] as const,
     ([active, element]) => {
       if (active) {
-        rootContext.setFloatingRootStore(floatingRootStore);
         rootContext.prevTriggerElementRef.current = element;
       }
     },

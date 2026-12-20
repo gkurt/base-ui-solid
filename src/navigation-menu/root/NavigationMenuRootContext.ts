@@ -31,6 +31,12 @@ export interface NavigationMenuRootContext<Value = any> {
   setActivationDirection: SetState<'left' | 'right' | 'up' | 'down' | null>;
   floatingRootStore: FloatingRootStore | undefined;
   setFloatingRootStore: SetState<FloatingRootStore | undefined>;
+  /**
+   * Solid-only: registers a trigger's interaction store under its item value, so the Root derives
+   * `floatingRootStore` from the active value (upstream's trigger sets it from a layout effect).
+   * Returns the unregister function.
+   */
+  registerTriggerStore: (entry: NavigationMenuTriggerStoreEntry) => () => void;
   currentContentRef: RefObject<HTMLDivElement | null>;
   nested: boolean;
   rootRef: RefObject<HTMLDivElement | null>;
@@ -78,3 +84,12 @@ function useNavigationMenuTreeContext(): string | undefined {
 }
 
 export { useNavigationMenuRootContext, useNavigationMenuTreeContext };
+
+/**
+ * Solid-only: a trigger's interaction store and the value of its item (see
+ * `registerTriggerStore`).
+ */
+export interface NavigationMenuTriggerStoreEntry {
+  value: () => unknown;
+  store: FloatingRootStore;
+}

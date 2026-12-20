@@ -9,7 +9,7 @@
 //   a context and renders its own element), and the tree is built through functions so
 //   `PopupTree`'s context is in place when the parts below it set up.
 // - The component's `ref` stays in its element props.
-import { createEffect, createMemo, omit, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isHTMLElement } from '@floating-ui/utils/dom';
 import { useControlled } from '../../base-utils/useControlled';
@@ -25,6 +25,7 @@ import {
 import type { FloatingRootStore } from '../../utils/popups/floating-root/FloatingRootStore';
 import { useRenderElement } from '../../internals/useRenderElement';
 import {
+  type NavigationMenuTriggerStoreEntry,
   NavigationMenuRootContext,
   NavigationMenuTreeContext,
   useNavigationMenuRootContext,
@@ -97,8 +98,35 @@ export function NavigationMenuRoot<Value = any>(
   const [viewportTargetElement, setViewportTargetElement] = signal<HTMLElement | null>(null);
   const [activationDirection, setActivationDirection] =
     signal<NavigationMenuRootContext['activationDirection']>(null);
-  const [floatingRootStore, setFloatingRootStore] = signal<FloatingRootStore | undefined>(
-    undefined,
+  // Solid: upstream's active trigger writes its store here from a layout effect. Read a flush
+  // after `value`, it made readers of both (the List's interaction hooks) run twice per change.
+  // Triggers register their store instead, and the active one is derived from `value`. It's a
+  // writable derived signal: closing writes `undefined`, which holds until `value` changes, and a
+  // closed menu keeps the last store, as upstream's state does.
+  const triggerStores = new Set<NavigationMenuTriggerStoreEntry>();
+  const [triggerStoresVersion, setTriggerStoresVersion] = signal(0);
+  const registerTriggerStore = (entry: NavigationMenuTriggerStoreEntry) => {
+    triggerStores.add(entry);
+    setTriggerStoresVersion((version) => version + 1);
+    return () => {
+      triggerStores.delete(entry);
+      setTriggerStoresVersion((version) => version + 1);
+    };
+  };
+  const [floatingRootStore, setFloatingRootStore] = createSignal<FloatingRootStore | undefined>(
+    (prev) => {
+      triggerStoresVersion();
+      if (open()) {
+        const currentValue = value();
+        for (const entry of triggerStores) {
+          if (entry.value() === currentValue) {
+            return entry.store;
+          }
+        }
+      }
+      return prev;
+    },
+    { ownedWrite: true },
   );
   const [viewportInert, setViewportInert] = signal(false);
 
@@ -276,6 +304,7 @@ export function NavigationMenuRoot<Value = any>(
       return floatingRootStore();
     },
     setFloatingRootStore,
+    registerTriggerStore,
     currentContentRef,
     nested,
     rootRef,

@@ -1,16 +1,15 @@
 // Port of packages/react/src/navigation-menu/content/NavigationMenuContent.tsx
 //
 // Solid: runs once.
-// - The render-phase resets become reactive code: `setMounted(false)` once the popup unmounts is an
-//   effect on the popup's `mounted`, and the `hasMountedInPortal` latch is a writable derived
-//   signal.
+// - The render-phase resets become reactive code: `setMounted(false)` once the popup unmounts is
+//   applied by `useTransitionStatus` itself (its `forceUnmounted` parameter), and the
+//   `hasMountedInPortal` latch is a writable derived signal.
 // - `ReactDOM.createPortal` becomes `<Portal mount>`; the early returns become `<Switch>`.
 // - Container `onFocus` / `onBlur` (React's bubbling events) become `onFocusIn` / `onFocusOut`.
 // - The content ref is cleared when the portaled content unmounts (Solid never calls refs with
 //   `null`). The component's `ref` stays in its element props.
 import {
   createEffect,
-  createMemo,
   createSignal,
   Match,
   omit,
@@ -72,25 +71,16 @@ export function NavigationMenuContent(componentProps: NavigationMenuContent.Prop
 
   const [focusInside, setFocusInside] = signal(false);
 
-  const {
-    mounted: transitionMounted,
-    setMounted,
-    transitionStatus,
-  } = useTransitionStatus(open);
-  // Solid: upstream resets `mounted` during render once the popup unmounts, so nothing reads the
-  // stale value. Readers use this memo, which applies the reset at once; the effect below still
-  // resets the internal state so the next open re-enters via `transitionStatus="starting"`.
-  const mounted = createMemo(() => transitionMounted() && rootContext.mounted);
-
   // If the popup unmounts before the content's exit animation completes, reset the internal
   // mounted state so the next open can re-enter via `transitionStatus="starting"`.
-  createEffect(
-    () => rootContext.mounted,
-    (popupMounted) => {
-      if (!popupMounted && untrack(transitionMounted)) {
-        setMounted(false);
-      }
-    },
+  // Solid: upstream resets it during render (`if (mounted && !popupMounted) setMounted(false)`);
+  // the hook applies it in the same flush as its own adjustments (`forceUnmounted`).
+  const { mounted, setMounted, transitionStatus } = useTransitionStatus(
+    open,
+    false,
+    false,
+    undefined,
+    () => !rootContext.mounted,
   );
 
   useOpenChangeComplete({
