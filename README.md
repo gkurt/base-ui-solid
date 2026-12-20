@@ -71,9 +71,9 @@ Each is commented where it shows, and skipped tests say why in the test file:
 - Native focus/blur events aren't cancelable, so a handler's `preventDefault()` leaves `defaultPrevented` false where React's synthetic events set it (2 NumberField and 2 OTPField cases).
 - Solid delegates events through `composedPath()`, so a touch whose path is only `window` never reaches the handler (1 Drawer case); a component body runs once, so cases that swap refs or parents on re-render don't apply (3 cases).
 
-Solid dev diagnostics the playground can still show, from upstream's two-pass layout-effect patterns that React tolerates:
+Solid dev diagnostics the playground can still show, from upstream patterns that report a change after commit:
 
-- Menu keyboard navigation occasionally logs `EFFECT_WRITES_OWN_SOURCE` for `store.activeIndex` from `useListNavigation`'s sync effect. Seen once in a real browser after mixed pointer and keyboard use; not reproduced since, nor in jsdom.
-- `MenuRoot` re-enables `hoverEnabled` from an effect that reads it (`EFFECT_WRITES_OWN_SOURCE`, seen with Menubar submenus).
-- Relay tears (`EFFECT_RELAY_TEAR`) where a store element key is synced from an effect: `useFloatingRootStore`'s `positionerElement` (NavigationMenu), `FloatingFocusManager`'s `anchorElement` (filterable Select), and NavigationMenu.Content's transition status.
-- Callbacks upstream fires after commit (e.g. `onValueComplete`) run in an effect, so a signal the app writes in them is relayed one flush late.
+- Field: a control reports a value change to its `Field.Root` (dirty state, validation) from upstream's layout effect (`useValueChanged`), so `Field.Label` and `Field.Description`, which also read the value-derived `filled` state, render twice per change (`EFFECT_RELAY_TEAR`, warns after a few changes, e.g. toggling the Field checkbox or typing in an OTPField). Deriving the dirty and validity state from every control's value would redesign `FieldRoot`.
+- Callbacks upstream fires after commit (e.g. `OTPField`'s `onValueComplete`) run in an effect, so a signal the app writes in them is one flush behind the value. The OTPField demo's description line, which shows both, logs `EFFECT_RELAY_TEAR` after a few completions.
+
+Other relays only show as `info`-level findings (not printed to the console), e.g. effects that emit popup-tree events or reconcile triggers when a popup opens.
