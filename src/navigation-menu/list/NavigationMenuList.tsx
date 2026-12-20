@@ -1,13 +1,13 @@
 // Port of packages/react/src/navigation-menu/list/NavigationMenuList.tsx
 //
 // Solid: runs once.
-// - WORKAROUND(shared bug): `useHoverPopupInteraction` and `useDismiss` take a fixed store, but the
-//   List's store is the active trigger's, which changes (upstream re-runs their effects with it).
-//   They are re-created under a memo whenever the store changes, which disposes the previous ones.
+// - `store` is an accessor: the List's store is the active trigger's, which changes. Upstream
+//   re-runs `useHoverPopupInteraction` and `useDismiss` with the new store; here both take the
+//   accessor and follow it.
 // - The dismiss context holds an accessor of the dismiss props.
 // - The element is created inside the dismiss provider (see PORTING.md). `className` is `class`,
 //   and the component's `ref` stays in its element props.
-import { createMemo, omit, untrack, type Accessor } from 'solid-js';
+import { omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createLiveProps } from '../../base-utils/createLiveProps';
 import { EMPTY_OBJECT } from '../../base-utils/empty';
@@ -23,16 +23,6 @@ import { getEmptyRootStore } from '../../utils/popups/floating-root/getEmptyRoot
 import type { FloatingRootStore } from '../../utils/popups/floating-root/FloatingRootStore';
 import type { ElementProps } from '../../utils/popups/types';
 import { useRenderElement } from '../../internals/useRenderElement';
-
-/**
- * Solid: see the file header.
- */
-function useWithStore<S, R>(store: Accessor<S>, hook: (store: S) => R): Accessor<R> {
-  return createMemo(() => {
-    const currentStore = store();
-    return untrack(() => hook(currentStore));
-  });
-}
 
 /**
  * Contains a list of navigation menu items.
@@ -56,30 +46,28 @@ export function NavigationMenuList(componentProps: NavigationMenuList.Props): JS
     rootContext.viewportElement != null ||
     rootContext.value == null;
 
-  const dismiss = useWithStore(store, (currentStore) => {
-    useHoverPopupInteraction(currentStore, {
-      get enabled() {
-        return Boolean(rootContext.floatingRootStore) && hoverInteractionsEnabled();
-      },
-      get closeDelay() {
-        return rootContext.closeDelay;
-      },
-    });
+  useHoverPopupInteraction(store, {
+    get enabled() {
+      return Boolean(rootContext.floatingRootStore) && hoverInteractionsEnabled();
+    },
+    get closeDelay() {
+      return rootContext.closeDelay;
+    },
+  });
 
-    return useDismiss(currentStore, {
-      get enabled() {
-        return interactionsEnabled();
-      },
-      outsidePressEvent: 'intentional',
-      outsidePress(event) {
-        const target = getTarget(event) as HTMLElement | null;
-        return closest(target, `[${NAVIGATION_MENU_TRIGGER_IDENTIFIER}]`) === null;
-      },
-    });
+  const dismiss = useDismiss(store, {
+    get enabled() {
+      return interactionsEnabled();
+    },
+    outsidePressEvent: 'intentional',
+    outsidePress(event) {
+      const target = getTarget(event) as HTMLElement | null;
+      return closest(target, `[${NAVIGATION_MENU_TRIGGER_IDENTIFIER}]`) === null;
+    },
   });
 
   const dismissProps = (): ElementProps | undefined =>
-    rootContext.floatingRootStore ? dismiss() : undefined;
+    rootContext.floatingRootStore ? dismiss : undefined;
 
   const state: NavigationMenuListState = {
     get open() {
