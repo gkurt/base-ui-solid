@@ -1,6 +1,8 @@
 // Port of packages/react/src/internals/labelable-provider/LabelableProvider.tsx
 // Solid: state lives in signals; the context value exposes the changing fields as getters.
 // `getDescriptionProps` returns live props (built with `mergeProps`) instead of a copy.
+// `messageIds` also includes the ids registered with the Solid-only `registerMessageId`.
+import { createMemo, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
 import { mergeProps } from '../../merge-props';
@@ -14,7 +16,30 @@ export const LabelableProvider = function LabelableProvider(props: LabelableProv
 
   const [controlIdState, setControlIdState] = signal<string | null | undefined>(defaultId);
   const [labelId, setLabelId] = signal<string | undefined>();
-  const [messageIds, setMessageIds] = signal<string[]>([]);
+  const [messageIdsState, setMessageIds] = signal<string[]>([]);
+  // Solid-only: messages register their id as a source (see `registerMessageId` in
+  // `LabelableContext`) and the ids are derived from the registrations, in registration order,
+  // after any set with `setMessageIds`.
+  const [messageSources, setMessageSources] = signal<Accessor<string | undefined>[]>([]);
+  const messageIds = createMemo(
+    () => {
+      const ids = messageIdsState().slice();
+      for (const source of messageSources()) {
+        const id = source();
+        if (id) {
+          ids.push(id);
+        }
+      }
+      return ids;
+    },
+    { equals: (a, b) => a.length === b.length && a.every((id, index) => id === b[index]) },
+  );
+  const registerMessageId = (source: Accessor<string | undefined>) => {
+    setMessageSources((sources) => [...sources, source]);
+    return () => {
+      setMessageSources((sources) => sources.filter((item) => item !== source));
+    };
+  };
 
   // `undefined` only survives until the React 17 fallback id is assigned. Do not use `??`:
   // `null` deliberately suppresses `htmlFor`.
@@ -93,6 +118,7 @@ export const LabelableProvider = function LabelableProvider(props: LabelableProv
       return messageIds();
     },
     setMessageIds,
+    registerMessageId,
     getDescriptionProps,
   };
 

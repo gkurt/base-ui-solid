@@ -28,6 +28,13 @@ export interface LabelableContext {
    */
   messageIds: string[];
   setMessageIds: Dispatch<SetStateAction<string[]>>;
+  /**
+   * Solid-only: adds the id `source` returns to `messageIds` while it is defined, until the
+   * returned function unregisters it. Upstream's `useFieldMessageId` adds the id from a layout
+   * effect; as an effect, the ids landed a flush after the message rendered, so the control's
+   * `aria-describedby` ran twice (EFFECT_RELAY_TEAR).
+   */
+  registerMessageId: (source: () => string | undefined) => () => void;
   getDescriptionProps: (externalProps: HTMLProps) => HTMLProps;
 }
 
@@ -43,6 +50,7 @@ export const LabelableContext = createContext<LabelableContext>({
   setLabelId: NOOP,
   messageIds: [],
   setMessageIds: NOOP,
+  registerMessageId: () => NOOP,
   getDescriptionProps: (externalProps: HTMLProps) => externalProps,
 });
 
