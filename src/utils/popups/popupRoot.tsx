@@ -7,13 +7,24 @@
 // - The props only seed the store (read once, untracked); controlled props are synced through
 //   accessors (`useControlledProp`), and layout effects become two-phase effects.
 // - `React.useImperativeHandle` becomes an effect that assigns `actionsRef.current`.
-import { createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createRoot,
+  getObserver,
+  getOwner,
+  onCleanup,
+  runWithOwner,
+  untrack,
+  type Accessor,
+} from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { ReactStore } from '../../base-utils/store';
 import type { InteractionType } from '../../base-utils/useEnhancedClickHandler';
 import { useId } from '../../base-utils/useId';
 import { usePopupParentNodeId, usePopupTree } from './tree/PopupTree';
 import { useUnmountAfterClose } from '../../internals/useUnmountAfterClose';
+import type { TransitionStatus } from '../../internals/useTransitionStatus';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
@@ -371,8 +382,8 @@ function usePopupRootStore<Store extends PopupRootStore>(
   })();
 
   store.useSyncedValue('defaultPopupId', defaultPopupId);
-  // Solid: context values are read once, at setup, so these never change.
-  store.useSyncedValues({ popupTree, popupNodeId, popupParentNodeId });
+  // Solid: context values are read once, at setup, so these never change: the `update` above is
+  // all upstream's `useSyncedValues` would do.
 
   return store;
 }
@@ -628,34 +639,76 @@ function useOpenStateTransitions<State extends PopupStoreState<unknown>>(
 
   const preventUnmountingOnClose = store.useState('preventUnmountingOnClose');
 
-  const { mounted, transitionStatus, forceUnmount } = useUnmountAfterClose({
-    get open() {
-      return open();
-    },
-    ref: popupRef,
-    // The popup part writes its element to the store as it attaches.
-    subscribeToAttach: store.subscribe,
-    get preventUnmountOnClose() {
-      return preventUnmountingOnClose();
-    },
-    setPreventUnmountOnClose: (preventUnmountOnClose) =>
-      store.set('preventUnmountingOnClose', preventUnmountOnClose),
-    animateInitialOpen,
-    onUnmount() {
-      // Solid: effects run in creation order, so an effect created before this one (such as a
-      // parent's reacting to the same `open` change) can unmount the popup before the effect above
-      // applies the prop. React runs the Root's layout effect first. Only a prop that effect hasn't
-      // applied yet is applied here: re-applying an already applied `false` would drop a request
-      // made since (a trigger press during the exit), which `resetOnUnmount` must keep.
-      const currentOpenProp = untrack(openProp);
-      if (appliedOpenProp === undefined || appliedOpenProp.value !== currentOpenProp) {
-        appliedOpenProp = { value: currentOpenProp };
-        store.applyOpenProp(currentOpenProp);
+  const createTransitions = (animate: boolean | undefined) =>
+    useUnmountAfterClose({
+      get open() {
+        return open();
+      },
+      ref: popupRef,
+      // The popup part writes its element to the store as it attaches.
+      subscribeToAttach: store.subscribe,
+      get preventUnmountOnClose() {
+        return preventUnmountingOnClose();
+      },
+      setPreventUnmountOnClose: (preventUnmountOnClose) =>
+        store.set('preventUnmountingOnClose', preventUnmountOnClose),
+      animateInitialOpen: animate,
+      onUnmount() {
+        // Solid: effects run in creation order, so an effect created before this one (such as
+        // a parent's reacting to the same `open` change) can unmount the popup before the effect
+        // above applies the prop. React runs the Root's layout effect first. Only a prop that
+        // effect hasn't applied yet is applied here: re-applying an already applied `false` would
+        // drop a request made since (a trigger press during the exit), which `resetOnUnmount`
+        // must keep.
+        const currentOpenProp = untrack(openProp);
+        if (appliedOpenProp === undefined || appliedOpenProp.value !== currentOpenProp) {
+          appliedOpenProp = { value: currentOpenProp };
+          store.applyOpenProp(currentOpenProp);
+        }
+        store.resetOnUnmount();
+        store.context.onOpenChangeComplete?.(false);
+      },
+    });
+
+  // Solid-only: a popup that has never opened has nothing to transition or unmount, so the hooks
+  // above are created the first time `mounted` or `transitionStatus` is read while open, under an
+  // owner made now (created later on the Root's own owner, they would attach to an ancestor of
+  // the code reading them). Until then the popup reads as unmounted and idle, which is what they
+  // report while closed. A popup created open has them from the start.
+  let transitions: ReturnType<typeof useUnmountAfterClose> | undefined;
+  let scope: ReturnType<typeof getOwner> = null;
+  if (untrack(open)) {
+    transitions = createTransitions(animateInitialOpen);
+  } else {
+    scope = createRoot(() => getOwner());
+  }
+  // `null` while they're not created yet and the popup is open, but the read is untracked (a
+  // handler, a store write from a ref callback, where Solid forbids creating effects). Such a read
+  // gets what the hooks would report as they're created by an open transition.
+  const getTransitions = () => {
+    if (transitions === undefined) {
+      if (!open()) {
+        return undefined;
       }
-      store.resetOnUnmount();
-      store.context.onOpenChangeComplete?.(false);
-    },
-  });
+      if (getObserver() == null) {
+        return null;
+      }
+      // Created by an open transition, so it plays its enter transition.
+      transitions = untrack(() => runWithOwner(scope, () => createTransitions(true)));
+    }
+    return transitions;
+  };
+  const mounted = () => {
+    const current = getTransitions();
+    return current === null ? true : (current?.mounted() ?? false);
+  };
+  const transitionStatus = (): TransitionStatus => {
+    const current = getTransitions();
+    return current === null ? 'starting' : current?.transitionStatus();
+  };
+  const forceUnmount = () => {
+    transitions?.forceUnmount();
+  };
 
   // Seed the Root-owned store before parts subscribe, matching the hook's initial mounted state.
   // Otherwise, an initially open Root looks like a reopen until the layout effect syncs the store.
