@@ -53,6 +53,7 @@ import { PATIENT_CLICK_THRESHOLD } from '../../internals/constants';
 import { FocusGuard } from '../../utils/popups/focus/FocusGuard';
 import { getMenuTreeEvents } from '../utils/menuTreeEvents';
 import { createMenuStoreView } from '../utils/createMenuStoreView';
+import { useSelection } from '../../base-utils/store/useStore';
 
 const NO_PARENT: MenuParent = { type: undefined };
 
@@ -98,10 +99,13 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
 
   const thisTriggerId = useBaseUiId(() => componentProps.id as string | undefined);
 
-  const isTriggerActive = () => store().select('isTriggerActive', thisTriggerId()) as boolean;
-  const isOpenedByThisTrigger = () =>
-    store().select('isOpenedByTrigger', thisTriggerId()) as boolean;
-  const controlsId = () => store().select('triggerControlsId', thisTriggerId());
+  const isTriggerActive = useSelection(
+    () => store().select('isTriggerActive', thisTriggerId()) as boolean,
+  );
+  const isOpenedByThisTrigger = useSelection(
+    () => store().select('isOpenedByTrigger', thisTriggerId()) as boolean,
+  );
+  const controlsId = useSelection(() => store().select('triggerControlsId', thisTriggerId()));
 
   const triggerElementRef: { current: HTMLElement | null } = { current: null };
 

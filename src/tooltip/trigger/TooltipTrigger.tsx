@@ -35,6 +35,7 @@ import type { PopupInteractionStore } from '../../utils/popups/types';
 import * as TooltipTriggerDataAttributes from './TooltipTriggerDataAttributes';
 
 import { OPEN_DELAY } from '../utils/constants';
+import { useSelection } from '../../base-utils/store/useStore';
 
 const TOOLTIP_TRIGGER_IDENTIFIER = 'data-base-ui-tooltip-trigger';
 
@@ -77,8 +78,10 @@ export function TooltipTrigger<Payload>(componentProps: TooltipTrigger.Props<Pay
   }
 
   const thisTriggerId = useBaseUiId(() => componentProps.id as string | undefined);
-  const isTriggerActive = () => store().select('isTriggerActive', thisTriggerId());
-  const isOpenedByThisTrigger = () => store().select('isOpenedByTrigger', thisTriggerId());
+  const isTriggerActive = useSelection(() => store().select('isTriggerActive', thisTriggerId()));
+  const isOpenedByThisTrigger = useSelection(
+    () => store().select('isOpenedByTrigger', thisTriggerId()),
+  );
 
   const triggerElementRef: { current: Element | null } = { current: null };
 

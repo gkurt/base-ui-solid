@@ -42,6 +42,7 @@ import {
 import { getElementTransform } from '../../utils/getElementTransform';
 import * as ToastRootCssVars from './ToastRootCssVars';
 import * as ToastRootDataAttributes from './ToastRootDataAttributes';
+import { useSelection } from '../../base-utils/store/useStore';
 
 export const toastRootStateAttributesMapping: StateAttributesMapping<ToastRootState> = {
   ...transitionStatusMapping,
@@ -105,9 +106,9 @@ export function ToastRoot(componentProps: ToastRoot.Props): JSX.Element {
   const activePointerIdRef = { current: null as number | null };
   const dragAbortControllerRef = { current: null as AbortController | null };
 
-  const domIndex = () => store.select('toastIndex', toast().id);
-  const visibleIndex = () => store.select('toastVisibleIndex', toast().id);
-  const offsetY = () => store.select('toastOffsetY', toast().id);
+  const domIndex = useSelection(() => store.select('toastIndex', toast().id));
+  const visibleIndex = useSelection(() => store.select('toastVisibleIndex', toast().id));
+  const offsetY = useSelection(() => store.select('toastOffsetY', toast().id));
   const focused = store.useState('focused');
   const expanded = store.useState('expanded');
 

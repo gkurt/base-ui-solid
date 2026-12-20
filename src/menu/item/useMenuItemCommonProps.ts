@@ -10,6 +10,7 @@ import { useContextMenuRootContext } from '../../context-menu/root/ContextMenuRo
 import { useMenuRootContext } from '../root/MenuRootContext';
 import { dispatchClickWithModifiers } from '../../utils/dispatchClickWithModifiers';
 import { getMenuTreeEvents } from '../utils/menuTreeEvents';
+import { useSelection } from '../../base-utils/store/useStore';
 
 function preventMouseDownDefault(event: MouseEvent) {
   event.preventDefault();
@@ -53,12 +54,16 @@ export function useMenuItemCommonProps(params: UseMenuItemCommonPropsParameters)
   const virtualFocus = isSubmenuTrigger ? rootContext.parentVirtualFocus : rootContext.virtualFocus;
   const listStore =
     isSubmenuTrigger && rootContext.parent.type === 'menu' ? rootContext.parent.store : store;
-  const ariaSelected = () => listStore.select('webkitAriaSelected', params.highlighted);
+  const ariaSelected = useSelection(
+    () => listStore.select('webkitAriaSelected', params.highlighted),
+  );
   const nodeId = listStore.useState('popupNodeId');
   const typingRef = listStore.context.typingRef;
 
   const menuEvents = () => getMenuTreeEvents(store.select('popupTree'));
-  const highlightedWhileOpen = () => store.select('highlightedWhileOpen', params.highlighted);
+  const highlightedWhileOpen = useSelection(
+    () => store.select('highlightedWhileOpen', params.highlighted),
+  );
 
   return {
     get id() {

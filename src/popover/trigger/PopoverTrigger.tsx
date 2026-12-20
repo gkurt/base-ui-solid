@@ -31,6 +31,7 @@ import { usePopupHandleStore } from '../../utils/popups/usePopupHandleStore';
 import { useTriggerFocusGuards } from '../../utils/popups/useTriggerFocusGuards';
 import { useOpenMethodTriggerProps } from '../../utils/popups/interactions/useOpenInteractionType';
 import type { PopupInteractionStore } from '../../utils/popups/types';
+import { useSelection } from '../../base-utils/store/useStore';
 
 type TriggerStore = PopoverHandleStore<unknown>;
 
@@ -71,9 +72,11 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
   }
 
   const thisTriggerId = useBaseUiId(() => componentProps.id);
-  const isTriggerActive = () => store().select('isTriggerActive', thisTriggerId());
-  const isOpenedByThisTrigger = () => store().select('isOpenedByTrigger', thisTriggerId());
-  const popupId = () => store().select('triggerPopupId', thisTriggerId());
+  const isTriggerActive = useSelection(() => store().select('isTriggerActive', thisTriggerId()));
+  const isOpenedByThisTrigger = useSelection(
+    () => store().select('isOpenedByTrigger', thisTriggerId()),
+  );
+  const popupId = useSelection(() => store().select('triggerPopupId', thisTriggerId()));
 
   const triggerElementRef: { current: HTMLElement | null } = { current: null };
   let lastTriggerElement: HTMLElement | null = null;
@@ -98,10 +101,13 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
     } as never,
   );
 
-  const isPressOpenedByThisTrigger = () =>
-    store().select('isPressOpenedByTrigger', thisTriggerId());
-  const isTouchPressOpen = () => store().select('isTouchPressOpen', openOnHover());
-  const hasFocusGuards = () => store().select('hasTriggerFocusGuards', thisTriggerId());
+  const isPressOpenedByThisTrigger = useSelection(
+    () => store().select('isPressOpenedByTrigger', thisTriggerId()),
+  );
+  const isTouchPressOpen = useSelection(() => store().select('isTouchPressOpen', openOnHover()));
+  const hasFocusGuards = useSelection(
+    () => store().select('hasTriggerFocusGuards', thisTriggerId()),
+  );
 
   const hoverProps = useHoverTriggerInteraction(store as Accessor<never>, {
     get enabled() {

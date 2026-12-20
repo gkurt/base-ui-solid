@@ -16,6 +16,7 @@ import type {
   popupStoreSelectors,
   PopupTriggerDataStore,
 } from './store';
+import { useSelection } from '../../base-utils/store/useStore';
 
 // Solid: `tabindex` is the attribute name (upstream: React's `tabIndex`).
 export const FOCUSABLE_POPUP_PROPS = {
@@ -123,8 +124,9 @@ export function useTriggerDataForwarding<
   store: Accessor<PopupTriggerDataStore<State>>,
   stateUpdates: Pick<State, Key>,
 ) {
-  const isMountedByThisTrigger = () =>
-    store().select('isMountedByTrigger', triggerId()) as boolean;
+  const isMountedByThisTrigger = useSelection(
+    () => store().select('isMountedByTrigger', triggerId()) as boolean,
+  );
 
   const baseRegisterTrigger = useTriggerRegistration(triggerId, store);
 
