@@ -10,7 +10,7 @@ pnpm test               # unit suite in Chromium (vitest browser mode), as upstr
 pnpm test:jsdom         # unit suite in jsdom; test:firefox / test:webkit also exist
 pnpm test:e2e           # Playwright e2e fixtures (test/e2e)
 pnpm test:regressions   # screenshots of the playground demos (test/regressions)
-pnpm test:screen-reader # VoiceOver/NVDA specs; needs `pnpm test:screen-reader:setup` first
+pnpm test:screen-reader # NVDA/VoiceOver specs; CI runs them on Windows/NVDA (.github/workflows/ci.yml)
 pnpm typecheck
 ```
 
