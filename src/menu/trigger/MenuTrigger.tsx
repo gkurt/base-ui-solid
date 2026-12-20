@@ -83,7 +83,7 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
   const closeDelay = () => componentProps.closeDelay ?? 0;
 
   const rootContext = useMenuRootContext(true);
-  const handleStore = usePopupHandleStore(() => componentProps.handle);
+  const handleStore = usePopupHandleStore(componentProps);
   if (!untrack(handleStore) && !rootContext?.store) {
     throw new Error(
       '<Menu.Trigger> must be either used within a <Menu.Root> component or provided with a handle.',

@@ -48,7 +48,7 @@ export function PreviewCardTrigger<Payload>(
   componentProps: PreviewCardTrigger.Props<Payload>,
 ): JSX.Element {
   const rootStore = usePreviewCardRootContext(true);
-  const handleStore = usePopupHandleStore(() => componentProps.handle);
+  const handleStore = usePopupHandleStore(componentProps);
   const store = () => (handleStore() ?? rootStore) as TriggerStore;
   if (!untrack(store)) {
     throw new Error(

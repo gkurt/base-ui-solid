@@ -63,7 +63,7 @@ export function TooltipTrigger<Payload>(componentProps: TooltipTrigger.Props<Pay
   const closeOnClick = () => componentProps.closeOnClick ?? true;
 
   const rootStore = useTooltipRootContext(true);
-  const handleStore = usePopupHandleStore(() => componentProps.handle);
+  const handleStore = usePopupHandleStore(componentProps);
   const store = () => (handleStore() ?? rootStore) as TriggerStore;
   if (!untrack(store)) {
     throw new Error(

@@ -43,7 +43,7 @@ export const DialogTrigger = function DialogTrigger(componentProps: DialogTrigge
   const disabled = () => componentProps.disabled || false;
 
   const dialogRootStore = useDialogRootContext(true);
-  const handleStore = usePopupHandleStore(() => componentProps.handle);
+  const handleStore = usePopupHandleStore(componentProps);
   // Solid: typed as the handle store view, which the Root's `DialogStore` satisfies.
   const store = (): DialogHandleStore<unknown> =>
     (handleStore() ?? (dialogRootStore as DialogHandleStore<unknown> | undefined))!;

@@ -62,7 +62,7 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
   const closeDelay = () => componentProps.closeDelay ?? 0;
 
   const rootStore = usePopoverRootContext(true);
-  const handleStore = usePopupHandleStore(() => componentProps.handle);
+  const handleStore = usePopupHandleStore(componentProps);
   const store = () => (handleStore() ?? rootStore) as TriggerStore;
   if (!untrack(store)) {
     throw new Error(

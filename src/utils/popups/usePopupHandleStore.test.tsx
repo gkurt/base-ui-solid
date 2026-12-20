@@ -30,7 +30,11 @@ describe('usePopupHandleStore', () => {
     const seen: Array<string | undefined> = [];
 
     function Trigger() {
-      const store = usePopupHandleStore(() => handle);
+      const store = usePopupHandleStore({
+        get handle() {
+          return handle;
+        },
+      });
       createEffect(
         () => store()?.name,
         (name) => {
@@ -55,7 +59,7 @@ describe('usePopupHandleStore', () => {
   it('returns undefined without a handle', () => {
     let store: (() => unknown) | undefined;
     function Trigger() {
-      store = usePopupHandleStore(() => undefined);
+      store = usePopupHandleStore({});
       return null;
     }
 
