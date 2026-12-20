@@ -135,120 +135,120 @@
  {
   "framework": "solid",
   "name": "all",
-  "min": 667928,
-  "gzip": 212214,
-  "brotli": 170008
+  "min": 670121,
+  "gzip": 212756,
+  "brotli": 170455
  },
  {
   "framework": "solid",
   "name": "button",
-  "min": 57851,
-  "gzip": 21449,
-  "brotli": 19553
+  "min": 58973,
+  "gzip": 21758,
+  "brotli": 19843
  },
  {
   "framework": "solid",
   "name": "checkbox",
-  "min": 72218,
-  "gzip": 26704,
-  "brotli": 24404
+  "min": 73341,
+  "gzip": 27021,
+  "brotli": 24692
  },
  {
   "framework": "solid",
   "name": "switch",
-  "min": 65913,
-  "gzip": 24461,
-  "brotli": 22316
+  "min": 67034,
+  "gzip": 24767,
+  "brotli": 22570
  },
  {
   "framework": "solid",
   "name": "slider",
-  "min": 84119,
-  "gzip": 30703,
-  "brotli": 28040
+  "min": 85261,
+  "gzip": 30991,
+  "brotli": 28353
  },
  {
   "framework": "solid",
   "name": "number-field",
-  "min": 85358,
-  "gzip": 31622,
-  "brotli": 28903
+  "min": 86501,
+  "gzip": 31939,
+  "brotli": 29151
  },
  {
   "framework": "solid",
   "name": "tabs",
-  "min": 85405,
-  "gzip": 30750,
-  "brotli": 28059
+  "min": 86528,
+  "gzip": 31034,
+  "brotli": 28311
  },
  {
   "framework": "solid",
   "name": "accordion",
-  "min": 77591,
-  "gzip": 27921,
-  "brotli": 25424
+  "min": 78712,
+  "gzip": 28217,
+  "brotli": 25700
  },
  {
   "framework": "solid",
   "name": "dialog",
-  "min": 127073,
-  "gzip": 43444,
-  "brotli": 39310
+  "min": 128491,
+  "gzip": 43884,
+  "brotli": 39600
  },
  {
   "framework": "solid",
   "name": "popover",
-  "min": 178105,
-  "gzip": 60765,
-  "brotli": 53920
+  "min": 179527,
+  "gzip": 61126,
+  "brotli": 54184
  },
  {
   "framework": "solid",
   "name": "tooltip",
-  "min": 152489,
-  "gzip": 52543,
-  "brotli": 46971
+  "min": 153908,
+  "gzip": 52954,
+  "brotli": 47308
  },
  {
   "framework": "solid",
   "name": "menu",
-  "min": 245667,
-  "gzip": 81732,
-  "brotli": 71285
+  "min": 247442,
+  "gzip": 82258,
+  "brotli": 71749
  },
  {
   "framework": "solid",
   "name": "select",
-  "min": 220408,
-  "gzip": 75703,
-  "brotli": 66665
+  "min": 221850,
+  "gzip": 76082,
+  "brotli": 67027
  },
  {
   "framework": "solid",
   "name": "combobox",
-  "min": 220136,
-  "gzip": 75333,
-  "brotli": 66503
+  "min": 221578,
+  "gzip": 75810,
+  "brotli": 66869
  },
  {
   "framework": "solid",
   "name": "field",
-  "min": 80505,
-  "gzip": 29197,
-  "brotli": 26724
+  "min": 81626,
+  "gzip": 29504,
+  "brotli": 26987
  },
  {
   "framework": "solid",
   "name": "form",
-  "min": 55084,
-  "gzip": 20489,
-  "brotli": 18727
+  "min": 56206,
+  "gzip": 20797,
+  "brotli": 18988
  },
  {
   "framework": "solid",
   "name": "toast",
-  "min": 130286,
-  "gzip": 46409,
-  "brotli": 41840
+  "min": 131717,
+  "gzip": 46848,
+  "brotli": 42215
  }
 ]

@@ -35,9 +35,20 @@ store and `For`. Both lift state to the top, as an app that shows a summary woul
 - **cpu**: main-thread task time spent on the interaction until the page is idle again, including
   effects that run after paint (CDP `Performance.getMetrics` TaskDuration delta). Not quantized; the
   better metric for cheap interactions.
-- **memory**: JS heap after forced GC, DOM nodes and JS event listeners (CDP).
+- **memory**: JS heap after forced GC, DOM nodes and JS event listeners (CDP), with the ballast
+  below subtracted.
 - **boot**: script time to evaluate each bundle, and when the harness was ready.
 
 Each (scenario, CPU throttle) pair runs 2 sessions per framework in alternating order, each with 6
 iterations of the whole flow; the first iteration of a session is a JIT warm-up, reported only as
 "mount (cold, 1st)". Medians are reported. CPU 4x throttling stands in for a mid-range phone.
+
+**Equal heap.** The runner forces GC before each step, so a step's cost depends on how large the
+live heap is: on a near-empty heap V8 collects more often during a mount. Both apps therefore hold
+the same 20 MB of app-like records (`--ballast 20`, `--ballast 0` to turn it off) while measured,
+so a library that retains more (a leak, a larger cache) doesn't get a cheaper mount from it.
+
+**Small interactions at 1x CPU.** Their cpu times can move by up to 4x between runs for both
+libraries alike: on Apple Silicon the OS moves short bursts of browser work between performance and
+efficiency cores (script and layout time scale together). Compare small interactions by ms and by
+the 4x CPU runs; mounts and broad updates are long enough not to be affected.

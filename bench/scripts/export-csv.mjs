@@ -17,13 +17,8 @@ for (const r of s.rows.filter((r) => r.scenario === 'micro' && r.step.startsWith
 }
 fs.writeFileSync('results/report/micro.csv', csv(['throttle', 'component', 'react_mount_cpu', 'solid_mount_cpu', 'react_unmount_cpu', 'solid_unmount_cpu'], micro));
 
-// Memory: scenario-level rows, plus per-component heap. Read from the run after the port's
-// useMergedRefs leak fix (results/leakfix-summary.json) when present: before it, each reading
-// also included freeing the previous component's leaked tree.
-const memSource = fs.existsSync('results/leakfix-summary.json')
-  ? JSON.parse(fs.readFileSync('results/leakfix-summary.json', 'utf8'))
-  : s;
-const mem = memSource.memRows.filter((m) => m.throttle === 1 && !(m.scenario === 'micro' && !/\(added\)/.test(m.step)) && !/after unmount \(last\)/.test(m.step))
+// Memory: scenario-level rows, plus per-component heap (with the ballast subtracted, see run.mjs).
+const mem = s.memRows.filter((m) => m.throttle === 1 && !(m.scenario === 'micro' && !/\(added\)/.test(m.step)) && !/after unmount \(last\)/.test(m.step))
   .filter((m) => !(m.scenario === 'micro' && /^memory:(plain|button)/.test(m.step)))
   .map((m) => ({ scenario: m.scenario, when: m.step.replace('memory:', '').replace(' (added)', ' mounted').replace('after unmount (1st)', 'after unmount'), react_heap_mb: r1(m.react.heapMB), solid_heap_mb: r1(m.solid.heapMB) }));
 fs.writeFileSync('results/report/memory.csv', csv(['scenario', 'when', 'react_heap_mb', 'solid_heap_mb'], mem));

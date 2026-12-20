@@ -1,16 +1,16 @@
 scenario,when,react_heap_mb,solid_heap_mb
-table,mounted,64.6,116.8
-table,after unmount,7.3,5.6
-combobox,open,11.9,23.2
-combobox,after unmount,5.1,4
-micro,checkbox ×300 mounted,3.2,13.3
-micro,switch ×300 mounted,2.4,9.9
+micro,checkbox ×300 mounted,3.2,10.6
+micro,switch ×300 mounted,2.4,8.4
 micro,progress ×300 mounted,0.9,5.5
-micro,numberfield ×300 mounted,6.7,22.4
-micro,tooltip ×300 mounted,6.1,12.4
-micro,popover ×300 mounted,6.3,13.3
-micro,menu ×300 mounted,13.3,23.3
-micro,select ×300 mounted,24.2,24.7
-form,mounted,7.8,11.3
+micro,numberfield ×300 mounted,6.7,18.4
+micro,tooltip ×300 mounted,6,13.2
+micro,popover ×300 mounted,6.3,13.8
+micro,menu ×300 mounted,13.3,24.4
+micro,select ×300 mounted,24.2,25
+table,mounted,64.9,112
+table,after unmount,7.2,5.8
+combobox,open,12,21.6
+combobox,after unmount,5,4.1
+form,mounted,7.9,10.6
 form,after unmount,4.7,4.4
-overlays,after unmount,5.2,5.1
+overlays,after unmount,5.1,5.1

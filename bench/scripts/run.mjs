@@ -6,7 +6,8 @@
 // plus JS heap and DOM node counts after mount/unmount, and boot cost of each bundle.
 //
 // Usage: node scripts/run.mjs [--scenarios table,combobox,form,overlays] [--throttle 1,4]
-//                             [--iterations 6] [--sessions 2] [--out results/latest.json]
+//                             [--iterations 6] [--sessions 2] [--ballast 20]
+//                             [--out results/latest.json]
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,6 +24,12 @@ const THROTTLES = (args.throttle ?? '1,4').split(',').map(Number);
 const ITERATIONS = Number(args.iterations ?? 6);
 const SESSIONS = Number(args.sessions ?? 2);
 const OUT = path.resolve(root, args.out ?? 'results/latest.json');
+// Retained app data held in both apps before measuring. The runner forces GC before each step,
+// so mount time depends on how large the live heap is: a near-empty heap makes V8 collect more
+// often during a mount. A fixed ballast puts both libraries at the same, app-like heap size.
+// Heap readings have it subtracted.
+const BALLAST_MB = Number(args.ballast ?? 20);
+let heapOffsetMB = 0;
 const PARAMS = { table: { n: 300 }, combobox: { n: 1000 }, form: { n: 12 }, overlays: {}, micro: { n: 300 } };
 const MICRO = ['plain', 'button', 'checkbox', 'switch', 'progress', 'numberfield', 'tooltip', 'popover', 'menu', 'select'];
 
@@ -49,7 +56,7 @@ async function heap(cdp, page) {
   for (let i = 0; i < 3; i += 1) await cdp.send('HeapProfiler.collectGarbage');
   const { usedSize } = await cdp.send('Runtime.getHeapUsage');
   const m = await metrics(cdp);
-  return { heapMB: usedSize / 1048576, nodes: m.Nodes, listeners: m.JSEventListeners };
+  return { heapMB: usedSize / 1048576 - heapOffsetMB, nodes: m.Nodes, listeners: m.JSEventListeners };
 }
 
 class Recorder {
@@ -261,7 +268,22 @@ async function session(framework, scenario, throttle, sessionIndex) {
   await page.waitForFunction(() => !!window.__bench);
   const boot = await metrics(cdp);
   const ready = await page.evaluate(() => window.__benchReady);
-  boots.push({ framework, throttle, ready, script: boot.ScriptDuration * 1000, task: boot.TaskDuration * 1000, ...(await heap(cdp, page)) });
+  heapOffsetMB = 0;
+  const bootHeap = await heap(cdp, page);
+  boots.push({ framework, throttle, ready, script: boot.ScriptDuration * 1000, task: boot.TaskDuration * 1000, ...bootHeap });
+  if (BALLAST_MB > 0) {
+    // Small records with strings and arrays, like app state, rather than one large buffer.
+    await page.evaluate((mb) => {
+      const records = [];
+      const target = mb * 1048576;
+      for (let bytes = 0; bytes < target; bytes += 120) {
+        const i = records.length;
+        records.push({ id: i, label: `record ${i}`, tags: [i % 7, i % 11], next: null });
+      }
+      window.__ballast = records;
+    }, BALLAST_MB);
+    heapOffsetMB = (await heap(cdp, page)).heapMB - bootHeap.heapMB;
+  }
 
   const ctx = { page, cdp, iteration: 0, labels: { framework, scenario, throttle, session: sessionIndex } };
   const rec = new Recorder(ctx);
@@ -306,6 +328,7 @@ const meta = {
   iterations: ITERATIONS,
   sessions: SESSIONS,
   throttles: THROTTLES,
+  ballastMB: BALLAST_MB,
 };
 fs.writeFileSync(OUT, JSON.stringify({ meta, boots, samples: all }, null, 1));
 console.log(`\nWrote ${path.relative(process.cwd(), OUT)} (${all.length} samples)`);
