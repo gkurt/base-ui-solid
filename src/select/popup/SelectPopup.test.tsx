@@ -2253,6 +2253,7 @@ describe('<Select.Popup />', () => {
   });
 
   // Solid-only: the port destructured the CSP context once (upstream reads it on every render).
+  // Queries are scoped to body: in browser mode the Vitest runner puts its own `<style>` in head.
   it('follows CSPProvider changes after mount', () => {
     const [nonce, setNonce] = signal('first');
     const [disableStyleElements, setDisableStyleElements] = signal(false);
@@ -2267,14 +2268,14 @@ describe('<Select.Popup />', () => {
         </Select.Root>
       </CSPProvider>
     ));
-    expect(document.querySelector('style')).toHaveAttribute('nonce', 'first');
+    expect(document.body.querySelector('style')).toHaveAttribute('nonce', 'first');
 
     setNonce('second');
     flush();
-    expect(document.querySelector('style')).toHaveAttribute('nonce', 'second');
+    expect(document.body.querySelector('style')).toHaveAttribute('nonce', 'second');
 
     setDisableStyleElements(true);
     flush();
-    expect(document.querySelector('style')).toBe(null);
+    expect(document.body.querySelector('style')).toBe(null);
   });
 });
