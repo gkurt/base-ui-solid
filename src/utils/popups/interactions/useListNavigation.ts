@@ -13,7 +13,7 @@
 //   `aria-activedescendant`, and the whole result, which upstream empties while disabled) are live
 //   props objects (see `createLiveProps`).
 // - Scrolling the focused item into view: see `scrollIntoViewWithinPopup`.
-import { createEffect, untrack } from 'solid-js';
+import { createEffect, createRoot, getOwner, runWithOwner, untrack } from 'solid-js';
 import { useAnimationFrame } from '../../../base-utils/useAnimationFrame';
 import { ownerDocument } from '../../../base-utils/owner';
 import { activeElement, contains, getTarget } from '../../../base-utils/shadowDom';
@@ -423,175 +423,195 @@ export function useListNavigation(
     },
   );
 
-  // Sync `selectedIndex` to be the `activeIndex` upon opening the floating
-  // element. Also, reset `activeIndex` upon closing the floating element.
-  // Solid: effects re-run on every notification, while upstream's re-runs only when a dependency
-  // changes. A re-run with unchanged values would re-highlight the selected item (e.g. when an
-  // inline Combobox reopens after its highlight was cleared), so such a run is skipped.
-  let openSyncDeps: readonly unknown[] | undefined;
-  createEffect(
-    () => [enabled(), open(), positionerElement(), selectedIndex()] as const,
-    (deps) => {
-      const [isEnabled, isOpen, positioner, currentSelectedIndex] = deps;
-      if (openSyncDeps && deps.every((value, index) => value === openSyncDeps![index])) {
-        return;
-      }
-      openSyncDeps = deps;
-      if (!isEnabled) {
-        return;
-      }
-
-      if (isOpen && positioner) {
-        indexRef.current = currentSelectedIndex ?? -1;
-        if (focusItemOnOpenRef.current && currentSelectedIndex != null) {
-          // Regardless of the pointer modality, we want to ensure the selected
-          // item comes into view when the floating element is opened.
-          forceScrollIntoViewRef.current = true;
-          onNavigate();
+  // Solid-only: until the positioner first mounts, the effects below have nothing to do (each
+  // waits for it, or for `previousMountedRef`, which follows it), so they're created, in this
+  // order, when it first appears, under an owner made now.
+  const createMountedEffects = () => {
+    // Sync `selectedIndex` to be the `activeIndex` upon opening the floating
+    // element. Also, reset `activeIndex` upon closing the floating element.
+    // Solid: effects re-run on every notification, while upstream's re-runs only when a dependency
+    // changes. A re-run with unchanged values would re-highlight the selected item (e.g. when an
+    // inline Combobox reopens after its highlight was cleared), so such a run is skipped.
+    let openSyncDeps: readonly unknown[] | undefined;
+    createEffect(
+      () => [enabled(), open(), positionerElement(), selectedIndex()] as const,
+      (deps) => {
+        const [isEnabled, isOpen, positioner, currentSelectedIndex] = deps;
+        if (openSyncDeps && deps.every((value, index) => value === openSyncDeps![index])) {
+          return;
         }
-      } else if (previousMountedRef.current) {
-        // Reset the active index when the list is no longer open and mounted (closing or
-        // unmounting). `onNavigate` is a stable callback that always forwards to the latest
-        // `onNavigate` prop.
-        indexRef.current = -1;
-        onNavigate();
-      }
-    },
-  );
-
-  // Sync `activeIndex` to be the focused item while the floating element is
-  // open.
-  // Solid: `activeIndex` is read only while open, since a closed run ignores it. The effect above
-  // resets it a flush after the close, which would otherwise re-run this one for nothing
-  // (EFFECT_RELAY_TEAR).
-  createEffect(
-    () =>
-      [
-        enabled(),
-        open(),
-        positionerElement(),
-        open() ? activeIndex() : null,
-        nested(),
-        triggerOrientation(),
-        rtl(),
-      ] as const,
-    ([
-      isEnabled,
-      isOpen,
-      positioner,
-      currentActiveIndex,
-      isNested,
-      currentTriggerOrientation,
-      isRtl,
-    ]) => {
-      if (!isEnabled) {
-        return;
-      }
-      if (!isOpen) {
-        forceSyncFocusRef.current = false;
-        return;
-      }
-      if (!positioner) {
-        return;
-      }
-
-      if (currentActiveIndex == null) {
-        forceSyncFocusRef.current = false;
-
-        if (selectedIndexRef.current != null) {
+        openSyncDeps = deps;
+        if (!isEnabled) {
           return;
         }
 
-        // Reset while the floating element was open (e.g. the list changed).
-        if (previousMountedRef.current) {
+        if (isOpen && positioner) {
+          indexRef.current = currentSelectedIndex ?? -1;
+          if (focusItemOnOpenRef.current && currentSelectedIndex != null) {
+            // Regardless of the pointer modality, we want to ensure the selected
+            // item comes into view when the floating element is opened.
+            forceScrollIntoViewRef.current = true;
+            onNavigate();
+          }
+        } else if (previousMountedRef.current) {
+          // Reset the active index when the list is no longer open and mounted (closing or
+          // unmounting). `onNavigate` is a stable callback that always forwards to the latest
+          // `onNavigate` prop.
           indexRef.current = -1;
-          focusItem();
+          onNavigate();
+        }
+      },
+    );
+
+    // Sync `activeIndex` to be the focused item while the floating element is
+    // open.
+    // Solid: `activeIndex` is read only while open, since a closed run ignores it. The effect above
+    // resets it a flush after the close, which would otherwise re-run this one for nothing
+    // (EFFECT_RELAY_TEAR).
+    createEffect(
+      () =>
+        [
+          enabled(),
+          open(),
+          positionerElement(),
+          open() ? activeIndex() : null,
+          nested(),
+          triggerOrientation(),
+          rtl(),
+        ] as const,
+      ([
+        isEnabled,
+        isOpen,
+        positioner,
+        currentActiveIndex,
+        isNested,
+        currentTriggerOrientation,
+        isRtl,
+      ]) => {
+        if (!isEnabled) {
+          return;
+        }
+        if (!isOpen) {
+          forceSyncFocusRef.current = false;
+          return;
+        }
+        if (!positioner) {
+          return;
         }
 
-        // Initial sync.
-        // Solid: an explicit `focusItemOnOpen` that changes in the same flush as `open` (a filterable
-        // select's `keyboardOpen`) may reach the effect above after this one; apply it here too.
-        const explicitFocusItemOnOpen = untrack(focusItemOnOpen);
-        if (explicitFocusItemOnOpen !== 'auto') {
-          focusItemOnOpenRef.current = explicitFocusItemOnOpen;
-        }
-        if (
-          (!previousOpenRef.current || !previousMountedRef.current) &&
-          focusItemOnOpenRef.current &&
-          (keyRef.current != null || focusItemOnOpenRef.current === true)
-        ) {
-          let runs = 0;
-          const waitForListPopulated = () => {
-            if (listRef.current[0] == null) {
-              // Avoid letting the browser paint if possible on the first try,
-              // otherwise use rAF. Don't try more than twice, since something
-              // is wrong otherwise.
-              if (runs === 0) {
-                queueMicrotask(waitForListPopulated);
-              } else if (runs === 1) {
-                waitForListPopulatedFrame.request(waitForListPopulated);
+        if (currentActiveIndex == null) {
+          forceSyncFocusRef.current = false;
+
+          if (selectedIndexRef.current != null) {
+            return;
+          }
+
+          // Reset while the floating element was open (e.g. the list changed).
+          if (previousMountedRef.current) {
+            indexRef.current = -1;
+            focusItem();
+          }
+
+          // Initial sync.
+          // Solid: an explicit `focusItemOnOpen` that changes in the same flush as `open` (a filterable
+          // select's `keyboardOpen`) may reach the effect above after this one; apply it here too.
+          const explicitFocusItemOnOpen = untrack(focusItemOnOpen);
+          if (explicitFocusItemOnOpen !== 'auto') {
+            focusItemOnOpenRef.current = explicitFocusItemOnOpen;
+          }
+          if (
+            (!previousOpenRef.current || !previousMountedRef.current) &&
+            focusItemOnOpenRef.current &&
+            (keyRef.current != null || focusItemOnOpenRef.current === true)
+          ) {
+            let runs = 0;
+            const waitForListPopulated = () => {
+              if (listRef.current[0] == null) {
+                // Avoid letting the browser paint if possible on the first try,
+                // otherwise use rAF. Don't try more than twice, since something
+                // is wrong otherwise.
+                if (runs === 0) {
+                  queueMicrotask(waitForListPopulated);
+                } else if (runs === 1) {
+                  waitForListPopulatedFrame.request(waitForListPopulated);
+                }
+                runs += 1;
+              } else {
+                // Initially focus the first non-disabled item. `disabledIndices` is deliberately
+                // omitted here so attribute-disabled items (`disabled`/`aria-disabled`) are skipped
+                // on open even when the consumer passes an empty `disabledIndices` array. Passing it
+                // would regress that behavior (see mui/base-ui#2604).
+                // The key came from the trigger, so it is read on the trigger's orientation.
+                indexRef.current =
+                  keyRef.current == null ||
+                  isMainOrientationToEndKey(keyRef.current, currentTriggerOrientation, isRtl) ||
+                  isNested
+                    ? getMinListIndex(listRef)
+                    : getMaxListIndex(listRef);
+                keyRef.current = null;
+                onNavigate();
               }
-              runs += 1;
-            } else {
-              // Initially focus the first non-disabled item. `disabledIndices` is deliberately
-              // omitted here so attribute-disabled items (`disabled`/`aria-disabled`) are skipped
-              // on open even when the consumer passes an empty `disabledIndices` array. Passing it
-              // would regress that behavior (see mui/base-ui#2604).
-              // The key came from the trigger, so it is read on the trigger's orientation.
-              indexRef.current =
-                keyRef.current == null ||
-                isMainOrientationToEndKey(keyRef.current, currentTriggerOrientation, isRtl) ||
-                isNested
-                  ? getMinListIndex(listRef)
-                  : getMaxListIndex(listRef);
-              keyRef.current = null;
-              onNavigate();
-            }
-          };
+            };
 
-          waitForListPopulated();
+            waitForListPopulated();
+          }
+        } else if (!isIndexOutOfListBounds(listRef.current, currentActiveIndex)) {
+          indexRef.current = currentActiveIndex;
+          focusItem();
+          forceScrollIntoViewRef.current = false;
         }
-      } else if (!isIndexOutOfListBounds(listRef.current, currentActiveIndex)) {
-        indexRef.current = currentActiveIndex;
-        focusItem();
-        forceScrollIntoViewRef.current = false;
-      }
-    },
-  );
+      },
+    );
 
-  // Ensure the parent floating element has focus when a nested child closes
-  // to allow arrow key navigation to work after the pointer leaves the child.
-  createEffect(
-    () => [enabled(), positionerElement(), anchorElement(), tree(), virtual()] as const,
-    ([isEnabled, positioner, anchor, currentTree, isVirtual]) => {
-      if (!isEnabled || positioner || !currentTree || isVirtual || !previousMountedRef.current) {
-        return;
-      }
+    // Ensure the parent floating element has focus when a nested child closes
+    // to allow arrow key navigation to work after the pointer leaves the child.
+    createEffect(
+      () => [enabled(), positionerElement(), anchorElement(), tree(), virtual()] as const,
+      ([isEnabled, positioner, anchor, currentTree, isVirtual]) => {
+        if (!isEnabled || positioner || !currentTree || isVirtual || !previousMountedRef.current) {
+          return;
+        }
 
-      const parent = currentTree.getNode(store.select('popupParentNodeId'))?.context?.elements
-        .floating;
-      // `positionerElement` is null here (see the guard above), so resolve the owner document
-      // from an in-DOM element for realm-safety (shadow DOM/iframes): the reference element, falling
-      // back to the parent floating element when the reference is virtual (`anchorElement` is null).
-      const activeEl = activeElement(ownerDocument(anchor ?? parent ?? null));
-      const treeContainsActiveEl = currentTree.nodes.some((node) =>
-        contains(node.context?.elements.floating, activeEl),
-      );
+        const parent = currentTree.getNode(store.select('popupParentNodeId'))?.context?.elements
+          .floating;
+        // `positionerElement` is null here (see the guard above), so resolve the owner document
+        // from an in-DOM element for realm-safety (shadow DOM/iframes): the reference element, falling
+        // back to the parent floating element when the reference is virtual (`anchorElement` is null).
+        const activeEl = activeElement(ownerDocument(anchor ?? parent ?? null));
+        const treeContainsActiveEl = currentTree.nodes.some((node) =>
+          contains(node.context?.elements.floating, activeEl),
+        );
 
-      if (parent && !treeContainsActiveEl && isPointerModalityRef.current) {
-        parent.focus({ preventScroll: true });
-      }
-    },
-  );
+        if (parent && !treeContainsActiveEl && isPointerModalityRef.current) {
+          parent.focus({ preventScroll: true });
+        }
+      },
+    );
 
-  // Solid: upstream runs this after every render; the refs only change with these values.
-  createEffect(
-    () => [open(), positionerElement()] as const,
-    ([isOpen, positioner]) => {
-      previousOpenRef.current = isOpen;
-      previousMountedRef.current = !!positioner;
-    },
-  );
+    // Solid: upstream runs this after every render; the refs only change with these values.
+    createEffect(
+      () => [open(), positionerElement()] as const,
+      ([isOpen, positioner]) => {
+        previousOpenRef.current = isOpen;
+        previousMountedRef.current = !!positioner;
+      },
+    );
+  };
+  if (untrack(positionerElement)) {
+    createMountedEffects();
+  } else {
+    const scope = createRoot(() => getOwner());
+    let created = false;
+    createEffect(
+      () => created || positionerElement() != null,
+      (mounted) => {
+        if (mounted && !created) {
+          created = true;
+          runWithOwner(scope, createMountedEffects);
+        }
+      },
+    );
+  }
 
   const syncCurrentTarget = (event: Event) => {
     if (!latestOpenRef.current) {
