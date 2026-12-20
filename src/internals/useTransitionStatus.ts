@@ -4,7 +4,8 @@
 // `transitionStatus` during render (setState in the render body). Here both live in one writable
 // derived signal: its compute applies the same adjustments whenever `open` changes, and the
 // setters apply them after each write, as React's re-render would. The layout effects become
-// two-phase `createEffect`s.
+// two-phase `createEffect`s. With `enableIdleState`, the restart of the phase that upstream writes
+// from its idle-state layout effect is part of the derived state.
 import { createEffect, createMemo, createSignal, untrack, type Accessor } from 'solid-js';
 import { AnimationFrame } from '../base-utils/useAnimationFrame';
 
@@ -73,6 +74,14 @@ export function useTransitionStatus(
 
     if (!isOpen && !mounted && transitionStatus === 'ending') {
       transitionStatus = undefined;
+    }
+
+    // Solid: upstream's idle-state layout effect restarts the phase when the element is (still)
+    // mounted as it opens (`if (mounted && transitionStatus !== 'idle') setTransitionStatus('starting')`),
+    // e.g. a reopen during the exit. React applies that in the same commit as the open; an effect
+    // here would show the stale phase for a flush, so it is part of the derived state.
+    if (enableIdleState && isOpen && mounted && transitionStatus !== 'idle') {
+      transitionStatus = 'starting';
     }
 
     return mounted === prev.mounted && transitionStatus === prev.transitionStatus
@@ -167,14 +176,13 @@ export function useTransitionStatus(
 
   if (enableIdleState) {
     createEffect(
+      // Upstream's dependencies: each change of the phase requests a new frame.
       () => [open(), mounted(), transitionStatus()] as const,
-      ([isOpen, isMounted, status]) => {
+      ([isOpen]) => {
+        // Solid: upstream's `if (mounted && transitionStatus !== 'idle') setTransitionStatus('starting')`
+        // is applied by `adjust`, with the open.
         if (!isOpen) {
           return undefined;
-        }
-
-        if (isMounted && status !== 'idle') {
-          setTransitionStatus('starting');
         }
 
         return requestAfterFrame(() => {
