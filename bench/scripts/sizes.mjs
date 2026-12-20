@@ -1,5 +1,7 @@
 // Minified + gzip/brotli size of each component (all of its parts) in both libraries, built the
-// same way as the apps (vite production, tree-shaken), plus each framework runtime alone.
+// same way as the apps (vite production, tree-shaken). The framework (React + ReactDOM, Solid) is
+// left out as external: an app already ships it, so only the library's own code is counted. The
+// library's other dependencies (Floating UI, @base-ui/utils, reselect, ...) are counted.
 // Usage: node scripts/sizes.mjs [--out results/sizes.json]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,16 +22,17 @@ const COMPONENTS = [
 
 const entries = {
   react: {
-    runtime: `import { createRoot } from 'react-dom/client';\ncreateRoot(document.body).render(<div />);\n`,
-    all: `import { createRoot } from 'react-dom/client';\nimport * as All from '@base-ui/react';\nconsole.log(All);\ncreateRoot(document.body).render(<div />);\n`,
-    ...Object.fromEntries(COMPONENTS.map(([dir, name]) => [dir, `import { createRoot } from 'react-dom/client';\nimport { ${name} } from '@base-ui/react/${dir}';\nconsole.log(${name});\ncreateRoot(document.body).render(<div />);\n`])),
+    all: `import * as All from '@base-ui/react';\nconsole.log(All);\n`,
+    ...Object.fromEntries(COMPONENTS.map(([dir, name]) => [dir, `import { ${name} } from '@base-ui/react/${dir}';\nconsole.log(${name});\n`])),
   },
   solid: {
-    runtime: `import { render } from '@solidjs/web';\nrender(() => <div />, document.body);\n`,
-    all: `import { render } from '@solidjs/web';\nimport * as All from '../../../src/index';\nconsole.log(All);\nrender(() => <div />, document.body);\n`,
-    ...Object.fromEntries(COMPONENTS.map(([dir, name]) => [dir, `import { render } from '@solidjs/web';\nimport { ${name} } from '../../../src/${dir}';\nconsole.log(${name});\nrender(() => <div />, document.body);\n`])),
+    all: `import * as All from '../../../src/index';\nconsole.log(All);\n`,
+    ...Object.fromEntries(COMPONENTS.map(([dir, name]) => [dir, `import { ${name} } from '../../../src/${dir}';\nconsole.log(${name});\n`])),
   },
 };
+
+// The framework, left out of every bundle.
+const EXTERNAL = { react: /^(react|react-dom|scheduler)(\/|$)/, solid: /^(solid-js|@solidjs\/)/ };
 
 const results = [];
 for (const fw of ['react', 'solid']) {
@@ -45,7 +48,7 @@ for (const fw of ['react', 'solid']) {
       define: fw === 'solid' ? { 'process.env.NODE_ENV': '"production"' } : undefined,
       resolve: fw === 'solid' ? { conditions: ['browser'] } : undefined,
       plugins: [fw === 'react' ? react() : solid()],
-      build: { write: false, minify: true, rolldownOptions: { input: entry } },
+      build: { write: false, minify: true, rolldownOptions: { input: entry, external: (id) => EXTERNAL[fw].test(id) } },
     });
     const chunks = (Array.isArray(output) ? output : [output]).flatMap((o) => o.output).filter((c) => c.type === 'chunk');
     const code_ = chunks.map((c) => c.code).join('\n');

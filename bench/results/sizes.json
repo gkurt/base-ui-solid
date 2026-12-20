@@ -1,254 +1,240 @@
 [
  {
   "framework": "react",
-  "name": "runtime",
-  "min": 217843,
-  "gzip": 67013,
-  "brotli": 57817
- },
- {
-  "framework": "react",
   "name": "all",
-  "min": 754755,
-  "gzip": 239950,
-  "brotli": 196853
+  "min": 535110,
+  "gzip": 174424,
+  "brotli": 141398
  },
  {
   "framework": "react",
   "name": "button",
-  "min": 225681,
-  "gzip": 69939,
-  "brotli": 60401
+  "min": 7277,
+  "gzip": 3044,
+  "brotli": 2770
  },
  {
   "framework": "react",
   "name": "checkbox",
-  "min": 237229,
-  "gzip": 74320,
-  "brotli": 64299
+  "min": 18745,
+  "gzip": 7542,
+  "brotli": 6872
  },
  {
   "framework": "react",
   "name": "switch",
-  "min": 231856,
-  "gzip": 72387,
-  "brotli": 62583
+  "min": 13394,
+  "gzip": 5551,
+  "brotli": 5024
  },
  {
   "framework": "react",
   "name": "slider",
-  "min": 250582,
-  "gzip": 79044,
-  "brotli": 68639
+  "min": 31940,
+  "gzip": 12354,
+  "brotli": 11245
  },
  {
   "framework": "react",
   "name": "number-field",
-  "min": 250499,
-  "gzip": 79304,
-  "brotli": 68793
+  "min": 31924,
+  "gzip": 12605,
+  "brotli": 11449
  },
  {
   "framework": "react",
   "name": "tabs",
-  "min": 250133,
-  "gzip": 78497,
-  "brotli": 68221
+  "min": 31607,
+  "gzip": 11808,
+  "brotli": 10790
  },
  {
   "framework": "react",
   "name": "accordion",
-  "min": 242329,
-  "gzip": 75703,
-  "brotli": 65606
+  "min": 23853,
+  "gzip": 8984,
+  "brotli": 8182
  },
  {
   "framework": "react",
   "name": "dialog",
-  "min": 283290,
-  "gzip": 88222,
-  "brotli": 76782
+  "min": 65049,
+  "gzip": 21911,
+  "brotli": 19885
  },
  {
   "framework": "react",
   "name": "popover",
-  "min": 329448,
-  "gzip": 104504,
-  "brotli": 90583
+  "min": 111035,
+  "gzip": 38182,
+  "brotli": 33898
  },
  {
   "framework": "react",
   "name": "tooltip",
-  "min": 307259,
-  "gzip": 97102,
-  "brotli": 84339
+  "min": 88962,
+  "gzip": 30791,
+  "brotli": 27501
  },
  {
   "framework": "react",
   "name": "menu",
-  "min": 387732,
-  "gzip": 122763,
-  "brotli": 105891
+  "min": 169022,
+  "gzip": 56539,
+  "brotli": 49369
  },
  {
   "framework": "react",
   "name": "select",
-  "min": 362375,
-  "gzip": 116148,
-  "brotli": 100650
+  "min": 143809,
+  "gzip": 49882,
+  "brotli": 43950
  },
  {
   "framework": "react",
   "name": "combobox",
-  "min": 361124,
-  "gzip": 115630,
-  "brotli": 100321
+  "min": 142545,
+  "gzip": 49312,
+  "brotli": 43679
  },
  {
   "framework": "react",
   "name": "field",
-  "min": 241498,
-  "gzip": 75393,
-  "brotli": 65442
+  "min": 22970,
+  "gzip": 8683,
+  "brotli": 7944
  },
  {
   "framework": "react",
   "name": "form",
-  "min": 223873,
-  "gzip": 69308,
-  "brotli": 59835
+  "min": 5535,
+  "gzip": 2424,
+  "brotli": 2179
  },
  {
   "framework": "react",
   "name": "toast",
-  "min": 284578,
-  "gzip": 90471,
-  "brotli": 78709
- },
- {
-  "framework": "solid",
-  "name": "runtime",
-  "min": 24582,
-  "gzip": 10174,
-  "brotli": 9379
+  "min": 66372,
+  "gzip": 24128,
+  "brotli": 21811
  },
  {
   "framework": "solid",
   "name": "all",
-  "min": 785390,
-  "gzip": 243699,
-  "brotli": 188811
+  "min": 727908,
+  "gzip": 223718,
+  "brotli": 171618
  },
  {
   "framework": "solid",
   "name": "button",
-  "min": 61833,
-  "gzip": 22634,
-  "brotli": 20649
+  "min": 13067,
+  "gzip": 5022,
+  "brotli": 4560
  },
  {
   "framework": "solid",
   "name": "checkbox",
-  "min": 80887,
-  "gzip": 29248,
-  "brotli": 26681
+  "min": 31144,
+  "gzip": 11478,
+  "brotli": 10425
  },
  {
   "framework": "solid",
   "name": "switch",
-  "min": 73304,
-  "gzip": 26567,
-  "brotli": 24198
+  "min": 23812,
+  "gzip": 8874,
+  "brotli": 8020
  },
  {
   "framework": "solid",
   "name": "slider",
-  "min": 97535,
-  "gzip": 33952,
-  "brotli": 30718
+  "min": 47969,
+  "gzip": 16382,
+  "brotli": 14725
  },
  {
   "framework": "solid",
   "name": "number-field",
-  "min": 96635,
-  "gzip": 34795,
-  "brotli": 31554
+  "min": 45691,
+  "gzip": 16596,
+  "brotli": 14927
  },
  {
   "framework": "solid",
   "name": "tabs",
-  "min": 92907,
-  "gzip": 32842,
-  "brotli": 29864
+  "min": 43166,
+  "gzip": 15100,
+  "brotli": 13799
  },
  {
   "framework": "solid",
   "name": "accordion",
-  "min": 85962,
-  "gzip": 29955,
-  "brotli": 27178
+  "min": 36230,
+  "gzip": 12238,
+  "brotli": 11071
  },
  {
   "framework": "solid",
   "name": "dialog",
-  "min": 132849,
-  "gzip": 45418,
-  "brotli": 40754
+  "min": 81826,
+  "gzip": 27217,
+  "brotli": 24237
  },
  {
   "framework": "solid",
   "name": "popover",
-  "min": 183367,
-  "gzip": 62433,
-  "brotli": 55243
+  "min": 132245,
+  "gzip": 44231,
+  "brotli": 38848
  },
  {
   "framework": "solid",
   "name": "tooltip",
-  "min": 157079,
-  "gzip": 54105,
-  "brotli": 48268
+  "min": 106020,
+  "gzip": 35920,
+  "brotli": 31835
  },
  {
   "framework": "solid",
   "name": "menu",
-  "min": 261936,
-  "gzip": 86808,
-  "brotli": 74698
+  "min": 210639,
+  "gzip": 68469,
+  "brotli": 58220
  },
  {
   "framework": "solid",
   "name": "select",
-  "min": 231818,
-  "gzip": 79352,
-  "brotli": 69485
+  "min": 175714,
+  "gzip": 59361,
+  "brotli": 51596
  },
  {
   "framework": "solid",
   "name": "combobox",
-  "min": 236101,
-  "gzip": 80312,
-  "brotli": 70446
+  "min": 179896,
+  "gzip": 60039,
+  "brotli": 52431
  },
  {
   "framework": "solid",
   "name": "field",
-  "min": 90178,
-  "gzip": 31580,
-  "brotli": 28698
+  "min": 35596,
+  "gzip": 11910,
+  "brotli": 10780
  },
  {
   "framework": "solid",
   "name": "form",
-  "min": 57159,
-  "gzip": 21068,
-  "brotli": 19230
+  "min": 8473,
+  "gzip": 3361,
+  "brotli": 3050
  },
  {
   "framework": "solid",
   "name": "toast",
-  "min": 132922,
-  "gzip": 47164,
-  "brotli": 42524
+  "min": 76935,
+  "gzip": 26960,
+  "brotli": 24297
  }
 ]

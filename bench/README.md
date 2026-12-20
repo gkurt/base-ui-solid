@@ -8,7 +8,7 @@ and on top of the port in `../src`. A Playwright runner drives them in Chromium 
 cd bench
 pnpm install --ignore-workspace
 node scripts/build.mjs                     # dist/react, dist/solid
-node scripts/sizes.mjs                     # results/sizes.json: per-component bundle sizes
+node scripts/sizes.mjs                     # results/sizes.json: per-component bundle sizes, framework excluded
 node scripts/run.mjs                       # results/latest.json (~25 min; see flags in the file)
 node scripts/summarize.mjs results/latest.json --json results/summary.json
 ```
