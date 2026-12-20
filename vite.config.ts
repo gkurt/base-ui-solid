@@ -46,6 +46,8 @@ export default defineConfig(({ mode }) => ({
     environment: 'jsdom',
     environmentOptions: { jsdom: { pretendToBeVisual: true, url: 'http://localhost' } },
     browser: getBrowserConfig(),
+    // As upstream's vitest.shared.mts: avoid committing tests that influence their own retry.
+    retry: process.env.CI ? 1 : 0,
     // Upstream runs unit tests with `TZ=UTC` (root package.json `test:_unit`).
     env: { TZ: 'UTC' },
     include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,tsx}'],
