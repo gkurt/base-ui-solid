@@ -769,14 +769,13 @@ export function usePopupRootSync<
   store: Pick<
     ReactStore<State, PopupStoreContext<never>, typeof popupStoreSelectors>,
     PopupRootStoreKeys
-  >,
-  open: Accessor<boolean>,
+  > & { registerCloseReset(reset: Partial<State>): () => void },
+  // Solid: kept for upstream's signature; the store resets `openMethod` in the commit that closes.
+  _open: Accessor<boolean>,
 ) {
-  createEffect(open, (isOpen) => {
-    if (!isOpen) {
-      store.set('openMethod', null as State['openMethod']);
-    }
-  });
+  // Solid: upstream resets `openMethod` from a layout effect when `open` turns false; the store
+  // applies it with the close instead (`BasePopupStore.registerCloseReset`).
+  onCleanup(store.registerCloseReset({ openMethod: null } as Partial<State>));
 
   onCleanup(() => {
     store.set('openMethod', null as State['openMethod']);

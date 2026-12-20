@@ -436,6 +436,9 @@ export abstract class BasePopupStore<
     // Solid: read the synced keys as `state` will report them (see the file header).
     newState = this.resolveSyncedKeys(newState);
     const previous = this.committedState;
+    if (this.closeReset && openSelector(previous) && !openSelector(newState)) {
+      newState = { ...newState, ...this.closeReset };
+    }
     // A request or an `open` prop that opens the popup starts a new open session. An open request
     // a controlled `open` prop hasn't applied doesn't, so a close waiting on the parent keeps its
     // request.
@@ -501,6 +504,24 @@ export abstract class BasePopupStore<
 
   // Solid-only: the `keepMounted` positioners registered with `keepPositionerMounted`.
   private keptPositioners = 0;
+
+  // Solid-only: see `registerCloseReset`.
+  private closeReset: Partial<State> | undefined;
+
+  /**
+   * Solid-only: state to reset in the same commit that closes the popup. Upstream resets it from a
+   * layout effect once `open` turns false (`usePopupRootSync`'s `openMethod`); as an effect, the
+   * reset landed a flush after the close, so readers of both ran twice per close
+   * (EFFECT_RELAY_TEAR). Returns the unregister function.
+   */
+  registerCloseReset(reset: Partial<State>): () => void {
+    this.closeReset = reset;
+    return () => {
+      if (this.closeReset === reset) {
+        this.closeReset = undefined;
+      }
+    };
+  }
 
   /**
    * Solid-only: see `PositioningInteractionStore.keepPositionerMounted`.
