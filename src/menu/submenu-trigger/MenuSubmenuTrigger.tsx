@@ -264,6 +264,12 @@ function MenuSubmenuTriggerPlain(componentProps: MenuSubmenuTrigger.Props): JSX.
     : undefined;
 
   onCleanup(() => {
+    // Solid: React calls the ref with `null` on unmount, which also resets the submenu store's
+    // `activeTriggerElement`.
+    const element = triggerElementRef.current;
+    if (element && store.state.activeTriggerElement === element) {
+      store.set('activeTriggerElement', null);
+    }
     triggerElementRef.current = null;
   });
 

@@ -1,7 +1,7 @@
 // Port of packages/react/src/menu/backdrop/MenuBackdrop.tsx
 // Solid: runs once; the state is a getter object and the style uses kebab-case names. The
 // component's `ref` stays in its element props.
-import { omit } from 'solid-js';
+import { omit, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useMenuRootContext } from '../root/MenuRootContext';
 import { useRenderElement } from '../../internals/useRenderElement';
@@ -28,6 +28,16 @@ export function MenuBackdrop(componentProps: MenuBackdrop.Props): JSX.Element {
 
   const contextMenuContext = useContextMenuRootContext();
 
+  // Solid: React nulls `backdropRef` on unmount; Solid never calls refs again, so the context
+  // menu root (which outlives the backdrop) would keep the removed element.
+  let backdropElement: HTMLDivElement | null = null;
+  onCleanup(() => {
+    if (contextMenuContext && contextMenuContext.backdropRef.current === backdropElement) {
+      contextMenuContext.backdropRef.current = null;
+    }
+    backdropElement = null;
+  });
+
   const state: MenuBackdropState = {
     get open() {
       return open();
@@ -41,6 +51,7 @@ export function MenuBackdrop(componentProps: MenuBackdrop.Props): JSX.Element {
     ref: contextMenuContext?.backdropRef
       ? [
           (element: HTMLDivElement) => {
+            backdropElement = element;
             contextMenuContext.backdropRef.current = element;
           },
         ]

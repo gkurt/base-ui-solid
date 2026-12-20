@@ -330,15 +330,33 @@ export function MenuPositioner(componentProps: MenuPositioner.Props): JSX.Elemen
       currentParent.context.internalBackdropRef.current = element;
     }
   };
+  // Solid: React nulls the ref when the backdrop unmounts (it remounts on every open); Solid never
+  // calls refs again, so the `<Show>` child clears it.
+  const clearBackdropRef = (element: HTMLDivElement | null) => {
+    const currentParent = untrack(parent);
+    if (
+      element &&
+      currentParent.type === 'context-menu' &&
+      currentParent.context.internalBackdropRef.current === element
+    ) {
+      currentParent.context.internalBackdropRef.current = null;
+    }
+  };
 
   return (
     <MenuPositionerContext value={positionerContext}>
       <Show when={mounted() && isModal()}>
-        <InternalBackdrop
-          ref={backdropRef}
-          inert={inertValue(!open())}
-          cutout={backdropCutout()}
-        />
+        {(_) => {
+          let element: HTMLDivElement | null = null;
+          onCleanup(() => clearBackdropRef(element));
+          const ref = (node: HTMLDivElement) => {
+            element = node;
+            backdropRef(node);
+          };
+          return (
+            <InternalBackdrop ref={ref} inert={inertValue(!open())} cutout={backdropCutout()} />
+          );
+        }}
       </Show>
       <PopupTreeNode id={untrack(floatingNodeId)}>
         <CompositeList

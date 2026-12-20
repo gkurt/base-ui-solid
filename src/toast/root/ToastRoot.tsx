@@ -185,6 +185,8 @@ export function ToastRoot(componentProps: ToastRoot.Props): JSX.Element {
 
   onCleanup(() => {
     dragAbortControllerRef.current?.abort();
+    // Solid: React nulls `rootRef` (held by the toast object in the store) on unmount.
+    rootRef.current = null;
   });
 
   function handleSwipeEnd(event: PointerEvent) {

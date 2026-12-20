@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { ContextMenu } from '..';
+import {
+  useContextMenuRootContext,
+  type ContextMenuRootContext,
+} from './ContextMenuRootContext';
 import { DirectionProvider } from '../../direction-provider';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { REASONS } from '../../internals/reasons';
@@ -514,5 +518,40 @@ describe('<ContextMenu.Root />', () => {
     ignoresElementsAddedWhileOpen: true,
     // Right-clicking elsewhere closes the open context menu before another one opens.
     opensAlongsideOtherInstances: false,
+  });
+
+  // Solid-only: React nulls the backdrop refs when the backdrops unmount; the context menu root,
+  // which outlives them, must not keep the removed elements.
+  it('releases the backdrop elements when the menu closes', async () => {
+    let context!: ContextMenuRootContext;
+    function Probe() {
+      context = useContextMenuRootContext(false);
+      return null;
+    }
+    render(() => (
+      <ContextMenu.Root>
+        <Probe />
+        <ContextMenu.Trigger data-testid="trigger">Area</ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Backdrop />
+          <ContextMenu.Positioner>
+            <ContextMenu.Popup data-testid="popup">
+              <ContextMenu.Item>Item</ContextMenu.Item>
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+    ));
+
+    fireEvent.contextMenu(screen.getByTestId('trigger'), { clientX: 10, clientY: 10, button: 2 });
+    await flushMicrotasks();
+    await screen.findByTestId('popup');
+    expect(context.backdropRef.current).toBeInstanceOf(HTMLDivElement);
+    expect(context.internalBackdropRef.current).toBeInstanceOf(HTMLDivElement);
+
+    fireEvent.keyDown(screen.getByTestId('popup'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('popup')).toBe(null));
+    expect(context.backdropRef.current).toBe(null);
+    expect(context.internalBackdropRef.current).toBe(null);
   });
 });

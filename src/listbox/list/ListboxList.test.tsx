@@ -6,9 +6,10 @@
 // Solid runs refs before the element is connected, so the mount-time focus in the list ref waits
 // for a microtask.
 import { expect, vi, describe, it } from 'vitest';
-import { For } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import { Portal, type JSX } from '@solidjs/web';
-import { fireEvent, screen } from 'test-utils';
+import { fireEvent, flush, screen } from 'test-utils';
+import { useListboxRootContext } from '../root/ListboxRootContext';
 import { mergeProps } from '../../merge-props';
 import { ListboxPreview as Listbox } from '..';
 import { flushMicrotasks, render } from '../testUtils';
@@ -328,5 +329,30 @@ describe('<Listbox.List />', () => {
       expect(itemA).toHaveAttribute('data-highlighted');
       expect(itemA).toHaveAttribute('data-selected');
     });
+  });
+
+  // Solid-only: React calls the list's ref with `null` on unmount, clearing `listElement`.
+  it('clears the store\'s listElement when the list unmounts', () => {
+    let store!: ReturnType<typeof useListboxRootContext>;
+    function Probe() {
+      store = useListboxRootContext();
+      return null;
+    }
+    const [show, setShow] = createSignal(true);
+    render(() => (
+      <Listbox.Root>
+        <Probe />
+        <Show when={show()}>
+          <Listbox.List>
+            <Listbox.Item value="a">a</Listbox.Item>
+          </Listbox.List>
+        </Show>
+      </Listbox.Root>
+    ));
+    expect(store.state.listElement).toBeInstanceOf(HTMLElement);
+
+    setShow(false);
+    flush();
+    expect(store.state.listElement).toBe(null);
   });
 });

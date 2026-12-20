@@ -658,4 +658,34 @@ describe('<Menu.SubmenuTrigger />', () => {
       }
     });
   });
+
+  // Solid-only: React calls the trigger's ref with `null` on unmount, which resets the submenu
+  // store's `activeTriggerElement`.
+  it('resets activeTriggerElement when the trigger unmounts', () => {
+    let submenuStore!: MenuStore<unknown>;
+    function Probe() {
+      submenuStore = useMenuRootContext().store;
+      return null;
+    }
+    const [show, setShow] = signal(true);
+    render(() => (
+      <Menu.Root open>
+        <Menu.Portal>
+          <Menu.Positioner>
+            <Menu.Popup>
+              <Menu.SubmenuRoot>
+                <Probe />
+                {show() ? <Menu.SubmenuTrigger>More</Menu.SubmenuTrigger> : null}
+              </Menu.SubmenuRoot>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ));
+    expect(submenuStore.state.activeTriggerElement).toBeInstanceOf(HTMLElement);
+
+    setShow(false);
+    flush();
+    expect(submenuStore.state.activeTriggerElement).toBe(null);
+  });
 });
