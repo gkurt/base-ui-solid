@@ -59,7 +59,6 @@ export function TooltipRoot<Payload>(props: TooltipRoot.Props<Payload>): JSX.Ele
   });
 
   const isInstantPhase = store.useState('isInstantPhase');
-  const instantType = store.useState('instantType');
   const lastOpenChangeReason = store.useState('lastOpenChangeReason');
 
   // Animations should be instant in two cases:
@@ -80,10 +79,14 @@ export function TooltipRoot<Payload>(props: TooltipRoot.Props<Payload>): JSX.Ele
     },
   );
 
+  // Solid: upstream also re-runs this when `instantType` changes, including after its own write,
+  // which Solid reports as an effect re-running on its own source (EFFECT_WRITES_OWN_SOURCE). The
+  // current value is read when it runs instead; the other writes of `instantType` (an open change)
+  // change `transitionStatus` or `lastOpenChangeReason` too, which re-run it.
   createEffect(
-    () =>
-      [transitionStatus(), isInstantPhase(), lastOpenChangeReason(), instantType()] as const,
-    ([status, instantPhase, reason, currentInstantType]) => {
+    () => [transitionStatus(), isInstantPhase(), lastOpenChangeReason()] as const,
+    ([status, instantPhase, reason]) => {
+      const currentInstantType = store.state.instantType;
       if ((status === 'ending' && reason === REASONS.none) || (status !== 'ending' && instantPhase)) {
         // Capture the current instant type so we can restore it later
         // and set to 'delay' to disable animations while moving from one trigger to another
