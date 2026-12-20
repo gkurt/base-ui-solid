@@ -444,6 +444,14 @@ export function useAnchorPositioning(
     return result;
   });
 
+  // Solid: a popup store that unmounts the popup itself clears the positioning in the same flush
+  // for a positioner that stays mounted (see `BasePopupStore.resetOnUnmount`).
+  createEffect(
+    () => [keepMounted(), interactionStore()] as const,
+    ([isKeptMounted, currentInteractionStore]) =>
+      isKeptMounted ? currentInteractionStore.keepPositionerMounted?.() : undefined,
+  );
+
   createEffect(
     () => [mounted(), interactionStore()] as const,
     ([isMounted, currentInteractionStore]) => {

@@ -214,5 +214,7 @@ function createInteractionView(store: ComboboxStore): PositioningInteractionStor
     setOpen: store.setOpen,
     context: store.context,
     clearPositioning: () => store.clearPositioning(),
+    // Solid-only: see `PositioningInteractionStore.keepPositionerMounted`.
+    keepPositionerMounted: () => store.keepPositionerMounted(),
   };
 }

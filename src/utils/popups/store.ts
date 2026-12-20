@@ -499,6 +499,19 @@ export abstract class BasePopupStore<
     return true;
   }
 
+  // Solid-only: the `keepMounted` positioners registered with `keepPositionerMounted`.
+  private keptPositioners = 0;
+
+  /**
+   * Solid-only: see `PositioningInteractionStore.keepPositionerMounted`.
+   */
+  keepPositionerMounted(): () => void {
+    this.keptPositioners += 1;
+    return () => {
+      this.keptPositioners -= 1;
+    };
+  }
+
   /**
    * Clears the anchor element and the anchor override. The trigger and positioner elements come
    * from the popup's own state, so they stay.
@@ -668,7 +681,19 @@ export abstract class BasePopupStore<
       unmountState.activeTriggerId = null;
       unmountState.activeTriggerElement = null;
     }
-    this.update({ ...this.prepareUnmount(), ...unmountState } as Pick<State, keyof State>);
+    // Solid: a `keepMounted` positioner's `useAnchorPositioning` clears the positioning
+    // (`clearPositioning`) from a layout effect once the popup unmounts. As an effect, the clear
+    // landed a flush after `mounted`, so readers of both (focus management, the popup's props) ran
+    // twice per close (EFFECT_RELAY_TEAR). It is applied with the unmount here instead, and the
+    // effect then finds nothing left to clear. A positioner that unmounts with the popup never
+    // clears it, as upstream.
+    const clearedPositioning =
+      this.keptPositioners > 0 ? { anchorElement: null, anchorOverride: null } : {};
+    this.update({
+      ...this.prepareUnmount(),
+      ...clearedPositioning,
+      ...unmountState,
+    } as Pick<State, keyof State>);
   }
 
   /**

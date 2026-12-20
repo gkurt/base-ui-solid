@@ -248,6 +248,12 @@ export interface PositioningInteractionStore extends PopupInteractionStore {
    * run for a `keepMounted` popup that is closed.
    */
   clearPositioning(): void;
+  /**
+   * Solid-only: registers a positioner that stays mounted while the popup is unmounted, so a store
+   * that unmounts the popup itself can clear the positioning in the same flush (see
+   * `BasePopupStore.resetOnUnmount`). Returns the unregister function.
+   */
+  keepPositionerMounted?(): () => void;
 }
 
 export type PopupPositioningContext = Omit<
