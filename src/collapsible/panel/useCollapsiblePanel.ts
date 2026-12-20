@@ -25,6 +25,7 @@ import { useAnimationsFinished } from '../../internals/useAnimationsFinished';
 import * as CollapsiblePanelDataAttributes from './CollapsiblePanelDataAttributes';
 import { useCollapsibleRootContext } from '../root/CollapsibleRootContext';
 import type { TransitionStatus } from '../../internals/useTransitionStatus';
+import { abortQuietly } from '../../internals/abortQuietly';
 
 type AnimationType = 'css-transition' | 'css-animation' | 'none';
 
@@ -320,7 +321,7 @@ export function useCollapsiblePanel(
 
       return () => {
         AnimationFrame.cancel(endingStyleFrame);
-        abortController.abort();
+        abortQuietly(abortController);
       };
     },
   );

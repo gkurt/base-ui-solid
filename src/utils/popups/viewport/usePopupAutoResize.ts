@@ -13,6 +13,7 @@ import { getCssDimensions } from '../../getCssDimensions';
 import type { Side } from '../../../internals/useAnchorPositioning';
 import * as CommonPopupCssVars from './CommonPopupCssVars';
 import * as CommonPositionerCssVars from '../positioning/CommonPositionerCssVars';
+import { abortQuietly } from '../../../internals/abortQuietly';
 
 /**
  * Allows the element to automatically resize based on its content while supporting animations.
@@ -118,7 +119,7 @@ export function usePopupAutoResize(parameters: UsePopupAutoResizeParameters) {
       });
 
       return () => {
-        abortController.abort();
+        abortQuietly(abortController);
         animationFrame.cancel();
         restoreAnchoringStyles();
       };

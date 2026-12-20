@@ -47,26 +47,26 @@
 | combobox | select with Enter (close) | 32.7 | 31.7 | 1.03× | 18.3 | 12.3 | 1.50× |
 | combobox | close with Escape | 32.5 | 32.4 | 1.00× | 11.8 | 10.1 | 1.18× |
 | combobox | unmount | 15.8 | 16.4 | 0.96× | 1.3 | 1.6 | 0.84× |
-| form | mount (cold, 1st) | 40.6 | 44.8 | 0.91× | 39.7 | 44.0 | 0.90× |
-| form | mount | 27.6 | 26.1 | 1.06× | 28.3 | 27.9 | 1.02× |
-| form | keystroke in field | 15.0 | 15.5 | 0.96× | 9.6 | 7.0 | 1.38× |
-| form | slider ArrowRight | 15.4 | 15.6 | 0.99× | 9.6 | 7.6 | 1.27× |
-| form | radio change | 13.4 | 14.8 | 0.91× | 17.7 | 15.7 | 1.13× |
-| form | switch tab (remount panel) | 26.8 | 26.6 | 1.01× | 29.4 | 29.5 | 0.99× |
-| form | submit (validate, show errors) | 15.6 | 16.1 | 0.97× | 21.1 | 10.1 | 2.10× |
-| form | unmount | 16.3 | 14.6 | 1.12× | 4.6 | 21.8 | 0.21× |
-| overlays | mount (cold, 1st) | 19.6 | 15.9 | 1.23× | 15.2 | 16.4 | 0.93× |
-| overlays | mount | 14.9 | 17.3 | 0.86× | 3.9 | 5.2 | 0.74× |
-| overlays | open dialog (40 switches) | 16.8 | 16.2 | 1.04× | 7.7 | 10.5 | 0.74× |
-| overlays | close dialog | 32.4 | 32.2 | 1.01× | 3.2 | 4.2 | 0.75× |
-| overlays | open menu | 32.8 | 32.4 | 1.01× | 6.7 | 10.0 | 0.67× |
-| overlays | open submenu (ArrowRight) | 16.9 | 16.4 | 1.03× | 4.9 | 7.8 | 0.63× |
-| overlays | close menu tree | 32.6 | 31.1 | 1.05× | 6.1 | 7.7 | 0.79× |
-| overlays | open popover | 16.7 | 15.7 | 1.06× | 5.0 | 7.7 | 0.65× |
-| overlays | close popover | 15.6 | 30.7 | 0.51× | 2.3 | 4.3 | 0.53× |
-| overlays | accordion expand | 16.2 | 15.4 | 1.06× | 4.2 | 5.4 | 0.77× |
-| overlays | accordion collapse | 15.5 | 15.3 | 1.02× | 3.6 | 4.4 | 0.82× |
-| overlays | unmount | 16.4 | 15.6 | 1.05× | 1.7 | 2.6 | 0.66× |
+| form | mount (cold, 1st) | 41.5 | 44.9 | 0.92× | 39.9 | 44.1 | 0.90× |
+| form | mount | 29.0 | 29.9 | 0.97× | 29.9 | 39.0 | 0.77× |
+| form | keystroke in field | 15.8 | 15.9 | 0.99× | 9.8 | 6.4 | 1.52× |
+| form | slider ArrowRight | 15.2 | 15.6 | 0.97× | 8.5 | 7.7 | 1.10× |
+| form | radio change | 13.8 | 14.2 | 0.97× | 18.0 | 15.8 | 1.14× |
+| form | switch tab (remount panel) | 27.2 | 26.4 | 1.03× | 30.5 | 28.9 | 1.06× |
+| form | submit (validate, show errors) | 15.8 | 15.8 | 1.00× | 21.9 | 10.6 | 2.06× |
+| form | unmount | 16.3 | 15.6 | 1.05× | 4.6 | 7.3 | 0.64× |
+| overlays | mount (cold, 1st) | 22.1 | 15.3 | 1.44× | 15.8 | 15.7 | 1.00× |
+| overlays | mount | 16.5 | 16.1 | 1.02× | 7.8 | 6.7 | 1.16× |
+| overlays | open dialog (40 switches) | 15.6 | 15.6 | 1.00× | 20.1 | 16.2 | 1.24× |
+| overlays | close dialog | 32.3 | 32.9 | 0.98× | 6.0 | 5.6 | 1.07× |
+| overlays | open menu | 30.4 | 31.7 | 0.96× | 20.3 | 15.4 | 1.32× |
+| overlays | open submenu (ArrowRight) | 16.9 | 17.4 | 0.97× | 13.3 | 9.3 | 1.42× |
+| overlays | close menu tree | 29.9 | 31.9 | 0.93× | 14.8 | 8.3 | 1.79× |
+| overlays | open popover | 15.0 | 14.9 | 1.01× | 14.6 | 10.4 | 1.41× |
+| overlays | close popover | 13.1 | 30.6 | 0.43× | 6.9 | 5.8 | 1.18× |
+| overlays | accordion expand | 13.9 | 14.3 | 0.97× | 10.9 | 7.5 | 1.45× |
+| overlays | accordion collapse | 13.6 | 14.4 | 0.95× | 10.3 | 6.0 | 1.72× |
+| overlays | unmount | 14.4 | 16.2 | 0.89× | 3.4 | 2.7 | 1.27× |
 
 ## CPU 4x
 
@@ -115,26 +115,26 @@
 | combobox | select with Enter (close) | 53.7 | 30.4 | 1.76× | 56.1 | 28.7 | 1.96× |
 | combobox | close with Escape | 19.1 | 32.6 | 0.59× | 19.0 | 19.3 | 0.98× |
 | combobox | unmount | 1.5 | 1.6 | 0.94× | 2.1 | 1.8 | 1.16× |
-| form | mount (cold, 1st) | 155 | 171 | 0.90× | 156 | 172 | 0.91× |
-| form | mount | 40.4 | 50.5 | 0.80× | 41.3 | 51.5 | 0.80× |
-| form | keystroke in field | 6.5 | 4.2 | 1.55× | 6.6 | 4.3 | 1.54× |
-| form | slider ArrowRight | 10.8 | 9.8 | 1.10× | 6.1 | 4.6 | 1.32× |
-| form | radio change | 16.0 | 16.2 | 0.99× | 13.9 | 11.7 | 1.19× |
-| form | switch tab (remount panel) | 57.6 | 59.6 | 0.97× | 64.6 | 68.1 | 0.95× |
-| form | submit (validate, show errors) | 16.8 | 15.8 | 1.06× | 21.9 | 17.8 | 1.23× |
-| form | unmount | 11.1 | 17.7 | 0.63× | 6.8 | 9.7 | 0.70× |
-| overlays | mount (cold, 1st) | 57.9 | 57.1 | 1.01× | 59.5 | 59.0 | 1.01× |
-| overlays | mount | 10.9 | 20.3 | 0.54× | 8.8 | 9.2 | 0.96× |
-| overlays | open dialog (40 switches) | 17.8 | 16.5 | 1.08× | 21.0 | 18.6 | 1.13× |
-| overlays | close dialog | 31.9 | 31.6 | 1.01× | 6.7 | 5.2 | 1.28× |
-| overlays | open menu | 33.0 | 32.4 | 1.02× | 18.5 | 16.3 | 1.13× |
-| overlays | open submenu (ArrowRight) | 19.2 | 9.3 | 2.05× | 13.0 | 11.0 | 1.18× |
-| overlays | close menu tree | 34.5 | 34.1 | 1.01× | 14.3 | 10.2 | 1.40× |
-| overlays | open popover | 16.8 | 15.6 | 1.08× | 12.9 | 10.9 | 1.18× |
-| overlays | close popover | 17.2 | 17.9 | 0.96× | 6.0 | 4.6 | 1.33× |
-| overlays | accordion expand | 15.3 | 15.0 | 1.02× | 9.5 | 6.5 | 1.48× |
-| overlays | accordion collapse | 14.7 | 14.7 | 1.00× | 8.3 | 5.8 | 1.43× |
-| overlays | unmount | 3.0 | 9.5 | 0.32× | 2.7 | 2.3 | 1.21× |
+| form | mount (cold, 1st) | 153 | 170 | 0.90× | 155 | 171 | 0.90× |
+| form | mount | 40.8 | 47.1 | 0.87× | 41.5 | 53.0 | 0.78× |
+| form | keystroke in field | 6.0 | 3.6 | 1.67× | 6.5 | 3.9 | 1.66× |
+| form | slider ArrowRight | 5.9 | 3.8 | 1.56× | 6.0 | 4.0 | 1.51× |
+| form | radio change | 16.0 | 15.9 | 1.00× | 13.4 | 10.3 | 1.30× |
+| form | switch tab (remount panel) | 56.6 | 57.5 | 0.98× | 64.1 | 66.4 | 0.97× |
+| form | submit (validate, show errors) | 17.2 | 16.1 | 1.07× | 20.1 | 16.4 | 1.22× |
+| form | unmount | 6.7 | 17.7 | 0.38× | 6.6 | 5.6 | 1.17× |
+| overlays | mount (cold, 1st) | 56.7 | 60.1 | 0.94× | 57.8 | 61.6 | 0.94× |
+| overlays | mount | 8.3 | 19.2 | 0.43× | 8.1 | 9.7 | 0.84× |
+| overlays | open dialog (40 switches) | 17.4 | 17.1 | 1.02× | 19.3 | 18.0 | 1.08× |
+| overlays | close dialog | 18.1 | 25.7 | 0.70× | 5.9 | 5.3 | 1.12× |
+| overlays | open menu | 32.5 | 32.6 | 1.00× | 15.2 | 16.2 | 0.94× |
+| overlays | open submenu (ArrowRight) | 10.8 | 18.4 | 0.59× | 10.9 | 10.3 | 1.06× |
+| overlays | close menu tree | 34.1 | 34.7 | 0.98× | 11.5 | 10.2 | 1.13× |
+| overlays | open popover | 16.7 | 15.6 | 1.07× | 10.5 | 10.4 | 1.01× |
+| overlays | close popover | 17.6 | 17.3 | 1.02× | 4.2 | 4.1 | 1.02× |
+| overlays | accordion expand | 15.1 | 14.7 | 1.03× | 7.4 | 6.5 | 1.14× |
+| overlays | accordion collapse | 15.2 | 14.9 | 1.02× | 6.3 | 5.4 | 1.18× |
+| overlays | unmount | 2.4 | 1.9 | 1.23× | 2.0 | 2.1 | 0.96× |
 
 ## Memory (CPU 1x runs)
 

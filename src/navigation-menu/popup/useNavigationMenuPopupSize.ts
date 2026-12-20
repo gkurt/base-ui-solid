@@ -22,6 +22,7 @@ import { getCssDimensions } from '../../utils/getCssDimensions';
 import { setPopupSize, setPositionerSize, setSharedFixedSize } from '../utils/setSharedFixedSize';
 import * as NavigationMenuPopupCssVars from './NavigationMenuPopupCssVars';
 import * as NavigationMenuPositionerCssVars from '../positioner/NavigationMenuPositionerCssVars';
+import { abortQuietly } from '../../internals/abortQuietly';
 
 interface Size {
   width: number;
@@ -96,7 +97,7 @@ export function useNavigationMenuPopupSize(
   const cancelPendingWork = () => {
     sizeFrame.cancel();
     mutationFrame.cancel();
-    autoSizeResetRef.current?.abort();
+    abortQuietly(autoSizeResetRef.current);
     autoSizeResetRef.current = null;
   };
 

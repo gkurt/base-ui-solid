@@ -43,6 +43,7 @@ import { getElementTransform } from '../../utils/getElementTransform';
 import * as ToastRootCssVars from './ToastRootCssVars';
 import * as ToastRootDataAttributes from './ToastRootDataAttributes';
 import { useSelection } from '../../base-utils/store/useStore';
+import { abortQuietly } from '../../internals/abortQuietly';
 
 export const toastRootStateAttributesMapping: StateAttributesMapping<ToastRootState> = {
   ...transitionStatusMapping,
@@ -184,7 +185,7 @@ export function ToastRoot(componentProps: ToastRoot.Props): JSX.Element {
   }
 
   onCleanup(() => {
-    dragAbortControllerRef.current?.abort();
+    abortQuietly(dragAbortControllerRef.current);
     // Solid: React nulls `rootRef` (held by the toast object in the store) on unmount.
     rootRef.current = null;
   });
@@ -195,7 +196,7 @@ export function ToastRoot(componentProps: ToastRoot.Props): JSX.Element {
     }
 
     activePointerIdRef.current = null;
-    dragAbortControllerRef.current?.abort();
+    abortQuietly(dragAbortControllerRef.current);
     dragAbortControllerRef.current = null;
     setIsSwiping(false);
     setIsRealSwipe(false);
@@ -262,7 +263,7 @@ export function ToastRoot(componentProps: ToastRoot.Props): JSX.Element {
     setLockedDirection(null);
     isFirstPointerMoveRef.current = true;
 
-    dragAbortControllerRef.current?.abort();
+    abortQuietly(dragAbortControllerRef.current);
     const dragAbortController = new AbortController();
     dragAbortControllerRef.current = dragAbortController;
 

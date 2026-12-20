@@ -60,6 +60,7 @@ import { useBaseUiId } from '../../internals/useBaseUiId';
 import { MenuFilterProviderContext } from '../filter-provider/MenuFilterProviderContext';
 import type { ElementProps } from '../../utils/popups/types';
 import type { HTMLProps } from '../../internals/types';
+import { abortQuietly } from '../../internals/abortQuietly';
 
 /**
  * Solid-only: a live view of one bag of an interaction hook's live props object, which has no keys
@@ -278,7 +279,7 @@ export function MenuRootInternal<Payload>(props: MenuRootInternalProps<Payload>)
         runOnceAnimationsFinish!(clearSeededInstantType, abortController.signal);
 
         return () => {
-          abortController.abort();
+          abortQuietly(abortController);
         };
       },
     );

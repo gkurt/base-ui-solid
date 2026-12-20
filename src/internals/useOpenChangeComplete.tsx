@@ -2,6 +2,7 @@
 // Solid: `parameters` fields are read lazily (pass getters); `onComplete` is read when it runs.
 import { createEffect, type Accessor } from 'solid-js';
 import { useAnimationsFinished } from './useAnimationsFinished';
+import { abortQuietly } from './abortQuietly';
 
 /**
  * Calls the provided function when the CSS open/close animation or transition completes.
@@ -26,7 +27,7 @@ export function useOpenChangeComplete(parameters: UseOpenChangeCompleteParameter
       runOnceAnimationsFinish(onComplete, abortController.signal);
 
       return () => {
-        abortController.abort();
+        abortQuietly(abortController);
       };
     },
   );

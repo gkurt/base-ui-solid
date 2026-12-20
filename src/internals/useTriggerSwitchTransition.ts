@@ -3,6 +3,7 @@
 // `createEffect`s whose compute reads the dependencies.
 import { createEffect } from 'solid-js';
 import { useAnimationsFinished } from './useAnimationsFinished';
+import { abortQuietly } from './abortQuietly';
 
 /**
  * Popover and Menu declare different `instantType` unions, so only the members
@@ -61,7 +62,7 @@ export function useTriggerSwitchTransition(parameters: UseTriggerSwitchTransitio
         return;
       }
 
-      pendingSwitchRef.current?.abort();
+      abortQuietly(pendingSwitchRef.current);
       pendingSwitchRef.current = null;
 
       // `trigger-change` belongs to the open cycle that scheduled it. The selector
@@ -112,7 +113,7 @@ export function useTriggerSwitchTransition(parameters: UseTriggerSwitchTransitio
       }, abortController.signal);
 
       return () => {
-        abortController.abort();
+        abortQuietly(abortController);
       };
     },
   );

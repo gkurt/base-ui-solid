@@ -31,6 +31,7 @@ import { useDirection } from '../../../direction-provider';
 import { adaptiveOrigin } from '../positioning/adaptiveOriginMiddleware';
 import * as CommonPopupCssVars from './CommonPopupCssVars';
 import * as CommonViewportDataAttributes from './CommonViewportDataAttributes';
+import { abortQuietly } from '../../../internals/abortQuietly';
 
 export const popupViewportStateMapping: StateAttributesMapping<{
   activationDirection: string | undefined;
@@ -149,7 +150,7 @@ export function usePopupViewport(parameters: UsePopupViewportParameters): UsePop
   };
 
   const armViewportCleanup = () => {
-    cleanupControllerRef.current?.abort();
+    abortQuietly(cleanupControllerRef.current);
     const controller = new AbortController();
     cleanupControllerRef.current = controller;
     onAnimationsFinished(() => {
@@ -218,7 +219,7 @@ export function usePopupViewport(parameters: UsePopupViewportParameters): UsePop
       // Abort the stale watcher synchronously. The remount cancels the old container's
       // animations, and the resulting promise rejection would otherwise run the cleanup
       // in a microtask before the re-armed watcher below is in place.
-      cleanupControllerRef.current?.abort();
+      abortQuietly(cleanupControllerRef.current);
 
       setShowStartingStyleAttribute(true);
 

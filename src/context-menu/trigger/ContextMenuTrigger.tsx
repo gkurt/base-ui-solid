@@ -18,6 +18,7 @@ import { createChangeEventDetails } from '../../internals/createBaseUIEventDetai
 import { pressableTriggerOpenStateMapping } from '../../utils/popups/popupStateMapping';
 import { REASONS } from '../../internals/reasons';
 import { findRootOwnerId } from '../../menu/utils/findRootOwnerId';
+import { abortQuietly } from '../../internals/abortQuietly';
 
 const LONG_PRESS_DELAY = 500;
 
@@ -88,7 +89,7 @@ export function ContextMenuTrigger(componentProps: ContextMenuTrigger.Props): JS
 
     // Abort a listener from a previous trigger that never saw its mouseup, and scope this
     // one to a fresh controller so it's removed on unmount if the mouseup never arrives.
-    mouseUpAbortControllerRef.current?.abort();
+    abortQuietly(mouseUpAbortControllerRef.current);
     const mouseUpAbortController = new AbortController();
     mouseUpAbortControllerRef.current = mouseUpAbortController;
     doc.addEventListener(
@@ -169,7 +170,7 @@ export function ContextMenuTrigger(componentProps: ContextMenuTrigger.Props): JS
 
   onCleanup(() => {
     // Abort a pending mouseup listener if the trigger unmounts before it fires.
-    mouseUpAbortControllerRef.current?.abort();
+    abortQuietly(mouseUpAbortControllerRef.current);
   });
 
   createEffect(disabled, (isDisabled) => {
