@@ -1263,4 +1263,21 @@ describe('<Toolbar.Button />', () => {
       });
     });
   });
+
+  // Solid-only: the port read `render` once at setup (upstream passes it on every render).
+  it('follows a `render` prop that changes after mount', () => {
+    const renderA = (props: Record<string, any>) => <button {...props} data-variant="a" />;
+    const renderB = (props: Record<string, any>) => <button {...props} data-variant="b" />;
+    const [useB, setUseB] = createSignal(false);
+    render(() => (
+      <Toolbar.Root>
+        <Toolbar.Button render={useB() ? renderB : renderA} />
+      </Toolbar.Root>
+    ));
+    expect(screen.getByRole('button')).toHaveAttribute('data-variant', 'a');
+
+    setUseB(true);
+    flush();
+    expect(screen.getByRole('button')).toHaveAttribute('data-variant', 'b');
+  });
 });

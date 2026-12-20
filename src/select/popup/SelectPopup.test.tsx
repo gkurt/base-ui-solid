@@ -12,6 +12,7 @@ import { isInaccessible } from '@testing-library/dom';
 import { Select } from '..';
 import { Toolbar } from '../../toolbar';
 import { DirectionProvider } from '../../direction-provider';
+import { CSPProvider } from '../../csp-provider';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { wait } from '../../../test/wait';
 import { flushMicrotasks, focus, setupUser } from '../testUtils';
@@ -2249,5 +2250,31 @@ describe('<Select.Popup />', () => {
       });
       expect(trigger).toHaveFocus();
     });
+  });
+
+  // Solid-only: the port destructured the CSP context once (upstream reads it on every render).
+  it('follows CSPProvider changes after mount', () => {
+    const [nonce, setNonce] = signal('first');
+    const [disableStyleElements, setDisableStyleElements] = signal(false);
+    render(() => (
+      <CSPProvider nonce={nonce()} disableStyleElements={disableStyleElements()}>
+        <Select.Root open>
+          <Select.Portal>
+            <Select.Positioner>
+              <Select.Popup />
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+      </CSPProvider>
+    ));
+    expect(document.querySelector('style')).toHaveAttribute('nonce', 'first');
+
+    setNonce('second');
+    flush();
+    expect(document.querySelector('style')).toHaveAttribute('nonce', 'second');
+
+    setDisableStyleElements(true);
+    flush();
+    expect(document.querySelector('style')).toBe(null);
   });
 });
