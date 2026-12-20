@@ -323,6 +323,8 @@ export function useListNavigation(
   const previousOpenRef = { current: untrack(open) };
   const forceSyncFocusRef = { current: false };
   const forceScrollIntoViewRef = { current: false };
+  // Solid-only: the index the focus-sync effect last focused while open (see the open sync).
+  const focusedIndexRef: { current: number | null } = { current: null };
   const cancelQueuedFocusRef: { current: (() => void) | null } = { current: null };
 
   const disabledIndicesRef = {
@@ -452,6 +454,13 @@ export function useListNavigation(
             // item comes into view when the floating element is opened.
             forceScrollIntoViewRef.current = true;
             onNavigate();
+            // Solid: a store can highlight the selected item in the commit that opens the list
+            // (`SelectStore`), and the effect below can then focus it before this one runs. It
+            // won't run again for the same index, so focus and scroll it here.
+            if (focusedIndexRef.current === currentSelectedIndex) {
+              focusItem();
+              forceScrollIntoViewRef.current = false;
+            }
           }
         } else if (previousMountedRef.current) {
           // Reset the active index when the list is no longer open and mounted (closing or
@@ -476,6 +485,7 @@ export function useListNavigation(
         if (!isEnabled) {
           return;
         }
+        focusedIndexRef.current = null;
         if (!isOpen) {
           forceSyncFocusRef.current = false;
           return;
@@ -500,6 +510,7 @@ export function useListNavigation(
           indexRef.current = currentActiveIndex;
           focusItem();
           forceScrollIntoViewRef.current = false;
+          focusedIndexRef.current = currentActiveIndex;
         }
       },
     );

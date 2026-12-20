@@ -198,18 +198,48 @@ export class SelectStore extends ValuePopupStore<
       newState.itemValues === previous.itemValues &&
       newState.isItemEqualToValue === previous.isItemEqualToValue &&
       newState.selectionMode === previous.selectionMode;
-    if (selectionInputsUnchanged) {
-      super.setState(newState);
-      return;
+    let next = newState;
+    if (!selectionInputsUnchanged) {
+      const selectedIndex = findSelectionIndex(
+        newState.itemValues,
+        selectionAnchor,
+        newState.isItemEqualToValue,
+        newState.selectionMode === 'multiple',
+      );
+      next = { ...newState, selectionAnchor, selectedIndex };
     }
+    super.setState(this.highlightSelectedOnOpen(previous, next));
+  }
 
-    const selectedIndex = findSelectionIndex(
-      newState.itemValues,
-      selectionAnchor,
-      newState.isItemEqualToValue,
-      newState.selectionMode === 'multiple',
-    );
-    super.setState({ ...newState, selectionAnchor, selectedIndex });
+  /**
+   * Solid-only: `useListNavigation` highlights the selected item from a layout effect once the
+   * list is open and its positioner mounted (`onNavigate(selectedIndex)`), and again when the
+   * selected index changes while it is. As an effect, the highlight landed a flush after the
+   * open, so the items and the Root's props, which read both, ran twice per open
+   * (EFFECT_RELAY_TEAR). The same highlight is applied in the commit that opens the list here;
+   * the effect still moves focus and scrolls, and its own write then changes nothing. Only an
+   * open whose items are already registered (a reopen of a kept list) is applied here.
+   */
+  private highlightSelectedOnOpen(previous: Readonly<State>, next: Readonly<State>) {
+    const navigable = (state: Readonly<State>) =>
+      popupStoreSelectors.open(state) && state.positionerElement != null && !state.disabled;
+    // A filterable select highlights the selected item on open only when it navigates from it
+    // (see `focusItemOnOpen` in `SelectRoot`).
+    const navigationSelectedIndex = (state: Readonly<State>) =>
+      this.context.filterable && !state.navigateFromSelected ? null : state.selectedIndex;
+    const index = navigationSelectedIndex(next);
+    if (
+      index == null ||
+      !navigable(next) ||
+      (navigable(previous) && navigationSelectedIndex(previous) === index) ||
+      next.activeIndex === index ||
+      // Before its items register (the list's first mount), the focus effect couldn't reach the
+      // item yet: leave the highlight to it, as before.
+      this.context.listRef.current[index] == null
+    ) {
+      return next;
+    }
+    return { ...next, activeIndex: index };
   }
 
   protected prepareOpenChange(nextOpen: boolean, eventDetails: SelectRoot.OpenChangeEventDetails) {
