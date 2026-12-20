@@ -5,7 +5,8 @@
 // Changed:
 // - 'reports and unregisters $label before passive effects': upstream checks that the provider
 //   registration runs in a layout effect, before React's passive effects flush. Solid has no such
-//   phase split, so the case checks that the registration and unregistration happen.
+//   phase split, so the case checks that the registration and unregistration happen (through
+//   `registerDrawer`, which replaces the root's `setDrawerOpen`/`removeDrawer` reports).
 // - 'throws a descriptive error when the root context is missing': caught by an `Errored`
 //   boundary instead of a rejected `render`.
 // Dropped:
@@ -1039,20 +1040,22 @@ describe('<Drawer.Root />', () => {
 
       if (providerContext && !patchedContexts.has(providerContext)) {
         patchedContexts.add(providerContext);
-        const { setDrawerOpen, removeDrawer } = providerContext;
+        const { registerDrawer } = providerContext;
 
-        // Solid: no passive-effect phase to compare against; record that the calls happen.
-        providerContext.setDrawerOpen = (...args) => {
+        // Solid: no passive-effect phase to compare against; record that the calls happen. The
+        // drawer registers its open state (`registerDrawer`) instead of reporting it with
+        // `setDrawerOpen` and `removeDrawer`.
+        providerContext.registerDrawer = (...args) => {
           if (mountedBeforePassiveEffect === null) {
             mountedBeforePassiveEffect = true;
           }
-          setDrawerOpen(...args);
-        };
-        providerContext.removeDrawer = (...args) => {
-          if (phase === 'teardown' && unmountedBeforePassiveEffect === null) {
-            unmountedBeforePassiveEffect = true;
-          }
-          removeDrawer(...args);
+          const unregister = registerDrawer(...args);
+          return () => {
+            if (phase === 'teardown' && unmountedBeforePassiveEffect === null) {
+              unmountedBeforePassiveEffect = true;
+            }
+            unregister();
+          };
         };
       }
 

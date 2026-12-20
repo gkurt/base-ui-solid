@@ -421,8 +421,6 @@ function DrawerDialogRoot<Payload>(props: { props: DialogRoot.Props<Payload> }):
 function DrawerProviderReporter() {
   const providerContext = useDrawerProviderContext();
   const store = useDialogRootContext(false);
-  const setDrawerOpen = providerContext?.setDrawerOpen;
-  const removeDrawer = providerContext?.removeDrawer;
 
   const open = store.useState('open');
   const nestedOpenDialogCount = store.useState('nestedOpenDialogCount');
@@ -430,15 +428,12 @@ function DrawerProviderReporter() {
 
   const isTopmost = () => nestedOpenDialogCount() === 0;
 
-  if (removeDrawer) {
-    onCleanup(() => {
-      removeDrawer(store);
-    });
+  // Solid: upstream reports `open` to the provider from an effect (`setDrawerOpen`) and removes the
+  // drawer on unmount. The open state is registered instead, so the provider's `active` follows it
+  // in the same flush rather than a flush late (EFFECT_RELAY_TEAR).
+  if (providerContext) {
+    onCleanup(providerContext.registerDrawer(store, open));
   }
-
-  createEffect(open, (isOpen) => {
-    setDrawerOpen?.(store, isOpen);
-  });
 
   createEffect(
     () => [store, isTopmost(), open(), popupElement()] as const,

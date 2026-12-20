@@ -1,5 +1,9 @@
 // Port of packages/react/src/drawer/provider/DrawerProvider.tsx
 // Solid: runs once; the context value is static with `active` as a getter.
+// - Drawers register their `open` accessor (`registerDrawer`) instead of reporting it from an
+//   effect through `setDrawerOpen`, so `active` follows it in the same flush. `setDrawerOpen` and
+//   `removeDrawer` stay for other callers.
+import { createMemo, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
 import { DrawerProviderContext } from './DrawerProviderContext';
@@ -38,11 +42,33 @@ export function DrawerProvider(props: DrawerProvider.Props): JSX.Element {
     setDrawerOpen(drawer, false);
   };
 
+  // Solid: see the file header.
+  const registeredDrawers = new Map<object, Accessor<boolean>>();
+  const [registeredVersion, setRegisteredVersion] = signal(0);
+  const registeredActive = createMemo(() => {
+    registeredVersion();
+    for (const open of registeredDrawers.values()) {
+      if (open()) {
+        return true;
+      }
+    }
+    return false;
+  });
+  const registerDrawer = (drawer: object, open: Accessor<boolean>) => {
+    registeredDrawers.set(drawer, open);
+    setRegisteredVersion((version) => version + 1);
+    return () => {
+      registeredDrawers.delete(drawer);
+      setRegisteredVersion((version) => version + 1);
+    };
+  };
+
   const contextValue: DrawerProviderContext = {
     setDrawerOpen,
     removeDrawer,
+    registerDrawer,
     get active() {
-      return active();
+      return active() || registeredActive();
     },
     visualStateStore,
   };
