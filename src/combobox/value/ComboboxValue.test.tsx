@@ -255,6 +255,40 @@ describe('<Combobox.Value />', () => {
       expect(screen.getByTestId('value')).toHaveTextContent('Select country');
     });
 
+    // Solid-only: upstream renders the same React label element in the value and in the item. A
+    // Solid label is a DOM node, so the value renders a copy (see `cloneRenderedNodes`).
+    it('shows a rich item label in the value while the matching item renders it too', () => {
+      const items = [
+        { value: 'sans', label: <strong>Sans-serif</strong> },
+        { value: 'serif', label: <strong>Serif</strong> },
+      ];
+
+      render(() => (
+        <Combobox.Root defaultValue={items[1]} items={items} defaultOpen>
+          <Combobox.Trigger data-testid="value">
+            <Combobox.Value />
+          </Combobox.Trigger>
+          <Combobox.Portal>
+            <Combobox.Positioner>
+              <Combobox.Popup>
+                <Combobox.List>
+                  <For each={items}>
+                    {(item) => <Combobox.Item value={item}>{item.label}</Combobox.Item>}
+                  </For>
+                </Combobox.List>
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
+      ));
+
+      expect(screen.getByTestId('value')).toHaveTextContent('Serif');
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+        'Sans-serif',
+        'Serif',
+      ]);
+    });
+
     it('displays the label from items array when value is selected', async () => {
       const items = [
         { value: 'sans', label: 'Sans-serif' },

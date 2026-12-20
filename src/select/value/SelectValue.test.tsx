@@ -62,6 +62,42 @@ describe('<Select.Value />', () => {
     });
   });
 
+  // Solid-only: upstream renders the same React label element in the value and in the item. A
+  // Solid label is a DOM node, so the value renders a copy (see `cloneRenderedNodes`).
+  it('shows a rich item label in the value while the matching item renders it too', () => {
+    const items = [
+      { value: 'sans', label: <strong>Sans-serif</strong> },
+      { value: 'serif', label: <strong>Serif</strong> },
+    ];
+
+    render(() => (
+      <Select.Root value="sans" items={items} open>
+        <Select.Trigger>
+          <Select.Value data-testid="value" />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner>
+            <Select.Popup>
+              <For each={items}>
+                {(item) => (
+                  <Select.Item value={item.value}>
+                    <Select.ItemText>{item.label}</Select.ItemText>
+                  </Select.Item>
+                )}
+              </For>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    ));
+
+    expect(screen.getByTestId('value')).toHaveTextContent('Sans-serif');
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Sans-serif',
+      'Serif',
+    ]);
+  });
+
   describe('prop: items (object format)', () => {
     it('displays the label from items object when no children are provided', () => {
       const items = {

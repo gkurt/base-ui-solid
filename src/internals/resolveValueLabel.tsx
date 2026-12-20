@@ -1,6 +1,9 @@
 // Port of packages/react/src/internals/resolveValueLabel.tsx
-// Solid: `React.ReactNode` becomes `JSX.Element`.
+// Solid: `React.ReactNode` becomes `JSX.Element`. A label taken from `items` or a value object is
+// returned as a copy (`cloneRenderedNodes`): the same label is usually also rendered in the
+// matching item, and a DOM node can only be in one place.
 import type { JSX } from '@solidjs/web';
+import { cloneRenderedNodes } from './cloneRenderedNodes';
 import { serializeValue } from './serializeValue';
 
 type ItemRecord = Record<string, JSX.Element>;
@@ -91,7 +94,7 @@ export function resolveSelectedLabel(
   // Custom object with explicit label takes precedence
   const isObjectValue = value != null && typeof value === 'object';
   if (isObjectValue && 'label' in value && value.label != null) {
-    return value.label;
+    return cloneRenderedNodes(value.label);
   }
 
   let label: JSX.Element;
@@ -110,7 +113,7 @@ export function resolveSelectedLabel(
     label = (items as ItemRecord)[value];
   }
 
-  return label ?? stringifyAsLabel(value);
+  return label != null ? cloneRenderedNodes(label) : stringifyAsLabel(value);
 }
 
 export function resolveMultipleLabels(

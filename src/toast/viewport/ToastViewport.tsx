@@ -9,6 +9,7 @@
 // - The component's `ref` stays in its element props.
 import { createEffect, createMemo, For, omit, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { cloneRenderedNodes } from '../../internals/cloneRenderedNodes';
 import { addEventListener } from '../../base-utils/addEventListener';
 import { mergeCleanups } from '../../base-utils/mergeCleanups';
 import { ownerDocument, ownerWindow } from '../../base-utils/owner';
@@ -338,9 +339,10 @@ export function ToastViewport(componentProps: ToastViewport.Props): JSX.Element 
         <div style={visuallyHidden}>
           <For each={highPriorityToasts()} keyed={(toast) => toast.id}>
             {(toast) => (
+              // Solid: a copy of the toast's content (see `cloneRenderedNodes`).
               <div role="alert" aria-atomic="true">
-                <div>{cloneForAnnouncement(toast().title)}</div>
-                <div>{cloneForAnnouncement(toast().description)}</div>
+                <div>{cloneRenderedNodes(toast().title)}</div>
+                <div>{cloneRenderedNodes(toast().description)}</div>
               </div>
             )}
           </For>
@@ -348,22 +350,6 @@ export function ToastViewport(componentProps: ToastViewport.Props): JSX.Element 
       </Show>
     </>
   );
-}
-
-/**
- * Solid-only: upstream renders `toast.title`/`description` both in the toast and in this hidden
- * alert region, which React can do because an element is a description. A Solid value can be a DOM
- * node, which can only be in one place, so the alert region renders a deep copy (the region is
- * visually hidden and only announced, so the copy needs no listeners or reactivity).
- */
-function cloneForAnnouncement(value: JSX.Element): JSX.Element {
-  if (typeof Node !== 'undefined' && value instanceof Node) {
-    return value.cloneNode(true) as JSX.Element;
-  }
-  if (Array.isArray(value)) {
-    return value.map(cloneForAnnouncement) as JSX.Element;
-  }
-  return value;
 }
 
 export interface ToastViewportState {
