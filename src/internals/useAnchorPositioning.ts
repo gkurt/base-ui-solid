@@ -469,10 +469,29 @@ export function useAnchorPositioning(
     layoutShift: !disableAnchorTracking() && typeof IntersectionObserver !== 'undefined',
   }));
 
+  // Solid: upstream registers the anchor as the position reference from a layout effect (below).
+  // Registered a flush after the anchor changed, it made positioning run twice per anchor change
+  // (a NavigationMenu trigger switch, EFFECT_RELAY_TEAR). An anchor that is an element, a virtual
+  // element or none is derived instead; refs and getters, which resolve after mount, still go
+  // through the effects. While unmounted the last registration stays, as the effects skip.
+  let derivedAnchor: { value: Element | VirtualElement | null } | undefined;
+  const positionReference = createMemo<Element | VirtualElement | null | undefined>(() => {
+    const value = anchor();
+    if (typeof value === 'function' || isRef(value)) {
+      derivedAnchor = undefined;
+      return undefined;
+    }
+    if (mounted()) {
+      derivedAnchor = { value: value || null };
+    }
+    return derivedAnchor?.value;
+  });
+
   const floating = useBaseUIFloating({
     get rootStore() {
       return interactionStore();
     },
+    positionReference,
     get open() {
       return keepMounted() ? mounted() : undefined;
     },
@@ -567,6 +586,12 @@ export function useAnchorPositioning(
       // Solid: the anchor getter is user code running in the effect's apply phase.
       untrack(() => {
         const anchorValue = latest.current.anchor;
+        // Solid: see `positionReference`. Forget the registration, so a later ref or getter
+        // registers its element again.
+        if (typeof anchorValue !== 'function' && !isRef(anchorValue)) {
+          registeredPositionReferenceRef.current = null;
+          return;
+        }
         const resolvedAnchor = typeof anchorValue === 'function' ? anchorValue() : anchorValue;
         const finalAnchor =
           (isRef(resolvedAnchor) ? resolvedAnchor.current : resolvedAnchor) || null;

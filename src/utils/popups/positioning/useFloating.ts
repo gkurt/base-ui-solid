@@ -7,7 +7,7 @@
 // `@floating-ui/react-dom`'s `useFloating` is ported in `./floatingUIReactDOM`.
 // `rootStore` is read lazily (it may be a getter): Navigation Menu positions against the active
 // trigger's store, which changes while the positioner stays mounted (upstream re-renders with it).
-import { createEffect, merge, untrack } from 'solid-js';
+import { createEffect, createMemo, merge, untrack } from 'solid-js';
 import { useFloating as usePosition } from './floatingUIReactDOM';
 import type { VirtualElement } from '@floating-ui/dom';
 import { isElement } from '@floating-ui/utils/dom';
@@ -50,10 +50,19 @@ export function useBaseUIFloating(
     },
   };
 
+  // Solid: the anchor a caller derives (`options.positionReference`), wrapped as
+  // `setPositionReference` wraps it, in the same flush as the anchor changes.
+  const derivedPositionReference = createMemo(() => {
+    const node = options.positionReference?.();
+    return node === undefined ? undefined : toPositionReference(node);
+  });
+
   const position = usePosition(
     merge(options, {
       get elements() {
-        const reference = positionerAnchor();
+        // Solid: see `options.positionReference`.
+        const derivedReference = derivedPositionReference();
+        const reference = derivedReference !== undefined ? derivedReference : positionerAnchor();
         return {
           ...storeElements,
           ...(reference && { reference }),
@@ -63,13 +72,7 @@ export function useBaseUIFloating(
   );
 
   const setPositionReference = (node: ReferenceType | null) => {
-    const computedPositionReference = isElement(node)
-      ? ({
-          getBoundingClientRect: () => node.getBoundingClientRect(),
-          getClientRects: () => node.getClientRects(),
-          contextElement: node,
-        } satisfies VirtualElement)
-      : node;
+    const computedPositionReference = toPositionReference(node);
     // Keep the Positioner's anchor in state when the store also has an anchor, so the store's
     // doesn't replace it on future renders.
     setPositionerAnchor(() => computedPositionReference);
@@ -183,4 +186,18 @@ export function useBaseUIFloating(
       },
     },
   } as UseFloatingReturn;
+}
+
+/**
+ * The position reference `setPositionReference` registers for `node`: an element is wrapped so the
+ * Positioner's anchor stays separate from the store's.
+ */
+function toPositionReference(node: ReferenceType | null): ReferenceType | null {
+  return isElement(node)
+    ? ({
+        getBoundingClientRect: () => node.getBoundingClientRect(),
+        getClientRects: () => node.getClientRects(),
+        contextElement: node,
+      } satisfies VirtualElement)
+    : node;
 }

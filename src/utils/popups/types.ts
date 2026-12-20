@@ -292,6 +292,12 @@ export type UseFloatingReturn = Prettify<
 export interface UseFloatingOptions extends Omit<UsePositionOptions, 'elements'> {
   rootStore?: PopupInteractionStore | undefined;
   /**
+   * Solid-only: the anchor to register as the position reference, derived in the same flush. It
+   * replaces `refs.setPositionReference` from a layout effect for anchors that are elements or
+   * virtual elements; `undefined` leaves the reference to `setPositionReference`.
+   */
+  positionReference?: (() => ReferenceType | null | undefined) | undefined;
+  /**
    * Object of external elements as an alternative to the `refs` object setters.
    */
   elements?:
