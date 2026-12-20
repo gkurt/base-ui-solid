@@ -10,9 +10,17 @@
 //   `enabled` mounts or unmounts the element and a change of `ref` re-attaches the element to the
 //   new refs (calling the replaced ones with `null`), as upstream does across rerenders. Most
 //   conditional parts are wrapped in `<Show>` by their caller instead.
-import { createEffect, createMemo, onCleanup, runWithOwner, untrack } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createRenderEffect,
+  isStatic,
+  onCleanup,
+  runWithOwner,
+  untrack,
+} from 'solid-js';
 import { createLiveProps, shallowEqualRecords } from '../base-utils/createLiveProps';
-import { dynamic, type JSX } from '@solidjs/web';
+import { dynamic, spread, type JSX } from '@solidjs/web';
 import { detachObjectRefs, useMergedRefs, useMergedRefsN } from '../base-utils/useMergedRefs';
 import { warn } from '../base-utils/warn';
 import { EMPTY_OBJECT } from '../base-utils/empty';
@@ -50,6 +58,22 @@ export function useRenderElement<
 
   if (!liveEnabled && params.enabled === false) {
     return null as Enabled extends false ? null : JSX.Element;
+  }
+
+  // Solid-only: with no `render` prop (and a fixed `enabled` and `ref`), the default element is
+  // created directly: its state attributes are written by one effect and only the remaining
+  // props go through `spread`. Merging the state attributes in as a props layer made `spread`
+  // walk them, with every other layer, key by key through the merged proxies.
+  if (
+    !liveEnabled &&
+    !liveRef &&
+    element !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined
+  ) {
+    return renderDefaultElement(element, componentProps, params, state) as Enabled extends false
+      ? null
+      : JSX.Element;
   }
 
   // Solid: memos, so that an equal value read through a getter doesn't rebuild the element.
@@ -174,6 +198,73 @@ export function useRenderElement<
 
     return outProps;
   }
+}
+
+function renderDefaultElement<State extends Record<string, any>, RenderedElementType extends Element>(
+  tag: IntrinsicTagName,
+  componentProps: UseRenderElementComponentProps<State>,
+  params: UseRenderElementParameters<State, RenderedElementType, any, any>,
+  state: State,
+): JSX.Element {
+  const element = document.createElement(tag) as unknown as RenderedElementType;
+  // Upstream defaults `type="button"` and `alt=""` for its own default elements; props override.
+  if (tag === 'button') {
+    element.setAttribute('type', 'button');
+  } else if (tag === 'img') {
+    element.setAttribute('alt', '');
+  }
+
+  if (state !== EMPTY_OBJECT) {
+    let applied: Record<string, string> = EMPTY_OBJECT;
+    createRenderEffect(
+      () => getStateAttributesProps(state, params.stateAttributesMapping),
+      (next) => {
+        for (const key in applied) {
+          if (!(key in next)) {
+            element.removeAttribute(key);
+          }
+        }
+        for (const key in next) {
+          if (applied[key] !== next[key]) {
+            element.setAttribute(key, next[key]);
+          }
+        }
+        applied = next;
+      },
+    );
+  }
+
+  const props: Record<string, any> = params.props
+    ? mergePropsN<Record<string, any>>(resolveRenderFunctionProps(params.props))
+    : EMPTY_OBJECT;
+  const ref = params.ref;
+  const outRef = untrack(() =>
+    Array.isArray(ref)
+      ? useMergedRefsN<RenderedElementType>([props.ref, ...ref])
+      : useMergedRefs<RenderedElementType>(props.ref, ref as Ref<RenderedElementType>),
+  );
+  onCleanup(() => {
+    detachObjectRefs<RenderedElementType>(
+      [props.ref, ...(Array.isArray(ref) ? ref : [ref])],
+      element,
+    );
+  });
+  const ownProps = {
+    ref: outRef ?? undefined,
+    get class() {
+      return resolveClassName<State, ClassValue>(componentProps.class, state);
+    },
+    get style() {
+      return resolveStyle(componentProps.style as any, state);
+    },
+  };
+  // A `class` or `style` among the props is merged (concatenated) with the component's own, as
+  // `mergeProps` does; otherwise `spread` takes both sources as they are.
+  const sources = untrack(() => 'class' in props || 'style' in props)
+    ? [mergePropsN<Record<string, any>>([props, ownProps])]
+    : [props, ownProps];
+  spread(element, sources, false);
+  return element as unknown as JSX.Element;
 }
 
 function hasGetter(object: object, key: string) {
