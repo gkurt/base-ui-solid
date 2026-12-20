@@ -1,7 +1,8 @@
 // Port of packages/react/src/menu/link-item/MenuLinkItem.tsx
 // Solid: props are read lazily and the state is a getter object. `ref` stays in the element props
 // (see PORTING.md).
-import { createMemo, omit, Show } from 'solid-js';
+import { omit, Show } from 'solid-js';
+import { useSelection } from '../../base-utils/store/useStore';
 import type { JSX } from '@solidjs/web';
 import { useMenuFilterItem } from '../filter-root/MenuFilterContext';
 import { useMenuRootContext } from '../root/MenuRootContext';
@@ -29,9 +30,10 @@ function MenuLinkItemPlain(componentProps: MenuLinkItem.Props): JSX.Element {
   });
   const id = useBaseUiId(() => componentProps.id);
 
-  // Solid: a memo, so a change of the active index only updates the items whose result changes
-  // (upstream's `useStore` compares each item's selected value before re-rendering it).
-  const highlighted = createMemo(() => store.select('isActive', listItem.index()));
+  // Solid: `useSelection`, so a change of the selected index or value only updates the items
+  // whose result changes, as upstream's `useStore` compares each item's selected value before
+  // re-rendering it.
+  const highlighted = useSelection(() => store.select('isActive', listItem.index()));
   const itemProps = createLiveProps(() => store.select('itemProps'));
 
   const { getButtonProps, buttonRef } = useButton({

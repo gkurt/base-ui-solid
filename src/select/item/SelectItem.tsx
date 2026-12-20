@@ -9,6 +9,7 @@
 // - The context value is a static object with getters, and the element renders inside the
 //   provider so `Select.ItemText` and `Select.ItemIndicator` resolve it.
 import { createMemo, omit, untrack } from 'solid-js';
+import { useSelection } from '../../base-utils/store/useStore';
 import type { JSX } from '@solidjs/web';
 import { useSelectRootContext } from '../root/SelectRootContext';
 import { useCompositeListItem } from '../../internals/composite/list/useCompositeListItem';
@@ -70,11 +71,12 @@ export function SelectItemPlain(componentProps: SelectItemPlainProps): JSX.Eleme
   const isItemEqualToValue = () => itemRoot().isItemEqualToValue;
   const disabled = () => selectDisabled() || (componentProps.disabled ?? false);
   const index = listItem.index;
-  // Solid: memos, so a change of the selected index or value only updates the items whose result
-  // changes (upstream's `useStore` compares each item's selected value before re-rendering it).
-  const highlighted = createMemo(() => store.select('isActive', index()));
-  const activeWhileOpen = createMemo(() => store.select('isActiveWhileOpen', index()));
-  const selected = createMemo(() => store.select('isSelected', itemValue()));
+  // Solid: `useSelection`, so a change of the selected index or value only updates the items
+  // whose result changes, as upstream's `useStore` compares each item's selected value before
+  // re-rendering it.
+  const highlighted = useSelection(() => store.select('isActive', index()));
+  const activeWhileOpen = useSelection(() => store.select('isActiveWhileOpen', index()));
+  const selected = useSelection(() => store.select('isSelected', itemValue()));
 
   const itemRef: { current: HTMLElement | null } = { current: null };
 

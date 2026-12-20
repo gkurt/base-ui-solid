@@ -13,7 +13,8 @@
 // - Handlers read reactive values when they fire. Events are native, so `event.nativeEvent` is
 //   the event itself.
 // - The element renders inside the item context, so `Listbox.ItemIndicator` resolves it.
-import { createMemo, createEffect, merge, omit, onCleanup, untrack } from 'solid-js';
+import { createEffect, merge, omit, onCleanup, untrack } from 'solid-js';
+import { useSelection } from '../../base-utils/store/useStore';
 import type { JSX } from '@solidjs/web';
 import { platform } from '../../base-utils/platform';
 import { contains } from '../../base-utils/shadowDom';
@@ -70,11 +71,12 @@ export function ListboxItem(componentProps: ListboxItem.Props): JSX.Element {
 
   const rootDisabled = store.useState('disabled');
   const index = listItem.index;
-  // Solid: memos, so a change of the selected index or value only updates the items whose result
-  // changes (upstream's `useStore` compares each item's selected value before re-rendering it).
-  const active = createMemo(() => store.select('isActive', index()));
-  const highlighted = createMemo(() => store.select('isHighlighted', index()));
-  const selected = createMemo(() => store.select('isSelected', itemValue()));
+  // Solid: `useSelection`, so a change of the selected index or value only updates the items
+  // whose result changes, as upstream's `useStore` compares each item's selected value before
+  // re-rendering it.
+  const active = useSelection(() => store.select('isActive', index()));
+  const highlighted = useSelection(() => store.select('isHighlighted', index()));
+  const selected = useSelection(() => store.select('isSelected', itemValue()));
 
   const hasRegistered = () => index() !== -1;
   const disabled = () => rootDisabled() || ownDisabled();

@@ -4,7 +4,8 @@
 // `highlighted` are returned as accessors. The component's own `ref` stays in its props, so
 // `useRegularMenuItem` takes no forwarded ref. `getItemProps` is a props getter for
 // `useRenderElement`'s props list.
-import { createMemo, untrack, type Accessor } from 'solid-js';
+import { untrack, type Accessor } from 'solid-js';
+import { useSelection } from '../../base-utils/store/useStore';
 import { useButton } from '../../internals/use-button';
 import { mergeProps } from '../../merge-props';
 import type { HTMLProps } from '../../internals/types';
@@ -75,9 +76,10 @@ export function useRegularMenuItem(
   const id = useBaseUiId(() => params.id);
 
   const rootDisabled = store.useState('disabled');
-  // Solid: a memo, so a change of the active index only updates the items whose result changes
-  // (upstream's `useStore` compares each item's selected value before re-rendering it).
-  const highlighted = createMemo(() => store.select('isActive', listItem.index()));
+  // Solid: `useSelection`, so a change of the selected index or value only updates the items
+  // whose result changes, as upstream's `useStore` compares each item's selected value before
+  // re-rendering it.
+  const highlighted = useSelection(() => store.select('isActive', listItem.index()));
   const itemProps = createLiveProps(() => store.select('itemProps'));
 
   const disabled = () => params.disabled || rootDisabled();
