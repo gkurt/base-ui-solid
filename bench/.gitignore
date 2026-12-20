@@ -1,0 +1,7 @@
+node_modules
+dist
+.size-tmp
+# Raw runs are large; summary.json, sizes.json and report/ are kept.
+results/*.json
+!results/summary.json
+!results/sizes.json

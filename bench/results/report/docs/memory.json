@@ -1,0 +1,1 @@
+{"title": "JS heap", "description": "Median JS heap (MB) after forced GC, 1× CPU runs, with the port's useMergedRefs leak fix applied.", "source": {"kind": "file", "url": "/_blob/d71627930b46d42c283713c7ccb0aee2", "name": "memory.csv", "format": "csv"}, "updated": {"at": "2026-12-20T13:45:00Z", "by": "Benchmark run after the leak fix (bench/scripts/run.mjs)"}, "fixed": true}

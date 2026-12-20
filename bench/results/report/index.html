@@ -1,0 +1,408 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="freeform">
+<style>
+  .bx { display: grid; gap: var(--cds-gap-xl); max-width: 1100px; }
+  .bx-title { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; }
+  .bx-lede { font-size: var(--cds-font-size-heading); max-width: 70ch; margin: var(--cds-gap-sm) 0 0; }
+  .bx-sub { color: var(--color-fg-muted); margin: var(--cds-gap-xs) 0 0; max-width: 80ch; }
+  .bx h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0 0 var(--cds-gap-xs); }
+  .bx-note { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0 0 var(--cds-gap-sm); max-width: 80ch; }
+  .bx-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--cds-gap-md); }
+  .bx-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
+  .bx-tile-label { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .bx-pair { display: flex; gap: var(--cds-gap-md); align-items: baseline; flex-wrap: wrap; margin-top: var(--cds-gap-xs); font-variant-numeric: tabular-nums; }
+  .bx-num { font-family: var(--font-anthropic-serif); font-size: var(--cds-font-size-title); font-weight: 400; }
+  .bx-lib { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .bx-verdict { margin-top: var(--cds-gap-xs); font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); }
+  .bx-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: baseline; }
+  .bx-legend { display: flex; gap: var(--cds-gap-md); flex-wrap: wrap; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-bottom: var(--cds-gap-sm); }
+  .bx-chart { position: relative; min-height: 240px; }
+  .bx-chart svg { display: block; overflow: visible; }
+  .bx-chart text { font-size: var(--cds-font-size-caption); fill: var(--cds-text-secondary); }
+  .bx-chart .bx-val { fill: var(--color-fg); font-variant-numeric: tabular-nums; }
+  .bx-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: var(--cds-pad-sm) var(--cds-pad-md); font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; white-space: nowrap; z-index: 2; }
+  .bx-controls { display: flex; gap: var(--cds-gap-sm); align-items: center; flex-wrap: wrap; }
+  .bx-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-md); }
+  .bx-scroll { overflow-x: auto; }
+  .bx-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: var(--cds-font-size-caption); }
+  .bx-table th, .bx-table td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .bx-table th:first-child, .bx-table td:first-child, .bx-table th:nth-child(2), .bx-table td:nth-child(2) { text-align: left; }
+  .bx-table th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); }
+  .bx-win-solid { color: var(--color-ok); }
+  .bx-win-react { color: var(--color-bad); }
+  .bx-list { margin: 0; padding-left: 1.2em; display: grid; gap: var(--cds-gap-sm); max-width: 80ch; }
+  .bx-scen td, .bx-scen th { text-align: left !important; white-space: normal !important; vertical-align: top; }
+  .bx details summary { cursor: pointer; font-weight: var(--cds-font-weight-medium); }
+  .bx code { font-size: 0.92em; }
+</style>
+
+<div class="bx">
+  <header id="summary" data-read lang="en">
+    <h1 class="bx-title">Base UI on React vs the Solid port</h1>
+    <p class="bx-lede">The port ships less JavaScript, starts faster and wins when many components update at once. It loses on creating components, on long lists and on memory: as built today, it is not yet a performance argument for switching.</p>
+    <p class="bx-sub">Same UIs and markup on <code>@base-ui/react</code> 1.10.0 (React 19.3) and on the Solid 2.0 port at upstream <code>37df60d</code>, production builds, Chromium 159, real input. Times are main-thread milliseconds, medians over 10 warm iterations; "4× CPU" throttles the CPU to stand in for a mid-range phone.</p>
+  </header>
+
+  <section id="headline" class="bx-tiles">
+    <div class="bx-card" id="tile-mount" data-embeddable>
+      <div class="bx-tile-label">Mount a 300-row admin table · 1× CPU</div>
+      <div class="bx-pair">
+        <span><span class="bx-num" data-draw="v" data-source="interactions" data-field="react_cpu" data-where="throttle=1&amp;scenario=table&amp;step=mount">—</span> <span class="bx-lib">ms React</span></span>
+        <span><span class="bx-num" data-draw="v" data-source="interactions" data-field="solid_cpu" data-where="throttle=1&amp;scenario=table&amp;step=mount">—</span> <span class="bx-lib">ms Solid</span></span>
+      </div>
+      <div class="bx-verdict"><span data-draw="who" data-source="ratios" data-field="faster" data-where="throttle=1&amp;scenario=table&amp;step=mount">—</span> is <span data-draw="v" data-source="ratios" data-field="speedup" data-where="throttle=1&amp;scenario=table&amp;step=mount">—</span>× faster</div>
+    </div>
+    <div class="bx-card" id="tile-select-all" data-embeddable>
+      <div class="bx-tile-label">Select all 300 rows · 1× CPU</div>
+      <div class="bx-pair">
+        <span><span class="bx-num" data-draw="v" data-source="interactions" data-field="react_cpu" data-where="throttle=1&amp;scenario=table&amp;step=select all">—</span> <span class="bx-lib">ms React</span></span>
+        <span><span class="bx-num" data-draw="v" data-source="interactions" data-field="solid_cpu" data-where="throttle=1&amp;scenario=table&amp;step=select all">—</span> <span class="bx-lib">ms Solid</span></span>
+      </div>
+      <div class="bx-verdict"><span data-draw="who" data-source="ratios" data-field="faster" data-where="throttle=1&amp;scenario=table&amp;step=select all">—</span> is <span data-draw="v" data-source="ratios" data-field="speedup" data-where="throttle=1&amp;scenario=table&amp;step=select all">—</span>× faster</div>
+    </div>
+    <div class="bx-card" id="tile-combobox" data-embeddable>
+      <div class="bx-tile-label">Combobox, 1,000 items: ArrowDown · 4× CPU</div>
+      <div class="bx-pair">
+        <span><span class="bx-num" data-draw="v" data-source="interactions" data-field="react_cpu" data-where="throttle=4&amp;scenario=combobox&amp;step=arrow down">—</span> <span class="bx-lib">ms React</span></span>
+        <span><span class="bx-num" data-draw="v" data-source="interactions" data-field="solid_cpu" data-where="throttle=4&amp;scenario=combobox&amp;step=arrow down">—</span> <span class="bx-lib">ms Solid</span></span>
+      </div>
+      <div class="bx-verdict"><span data-draw="who" data-source="ratios" data-field="faster" data-where="throttle=4&amp;scenario=combobox&amp;step=arrow down">—</span> is <span data-draw="v" data-source="ratios" data-field="speedup" data-where="throttle=4&amp;scenario=combobox&amp;step=arrow down">—</span>× faster</div>
+    </div>
+    <div class="bx-card" id="tile-bundle" data-embeddable>
+      <div class="bx-tile-label">Every component + runtime, gzip</div>
+      <div class="bx-pair">
+        <span><span class="bx-num" data-draw="v" data-source="sizes" data-field="react_gzip_kb" data-where="name=all">—</span> <span class="bx-lib">kB React</span></span>
+        <span><span class="bx-num" data-draw="v" data-source="sizes" data-field="solid_gzip_kb" data-where="name=all">—</span> <span class="bx-lib">kB Solid</span></span>
+      </div>
+      <div class="bx-verdict">Runtime alone: <span data-draw="v" data-source="sizes" data-field="react_gzip_kb" data-where="name=runtime">—</span> kB vs <span data-draw="v" data-source="sizes" data-field="solid_gzip_kb" data-where="name=runtime">—</span> kB</div>
+    </div>
+    <div class="bx-card" id="tile-boot" data-embeddable>
+      <div class="bx-tile-label">Evaluating the app bundle at load · 4× CPU</div>
+      <div class="bx-pair">
+        <span><span class="bx-num" data-draw="v" data-source="boot" data-field="script" data-where="framework=react&amp;throttle=4">—</span> <span class="bx-lib">ms React</span></span>
+        <span><span class="bx-num" data-draw="v" data-source="boot" data-field="script" data-where="framework=solid&amp;throttle=4">—</span> <span class="bx-lib">ms Solid</span></span>
+      </div>
+      <div class="bx-verdict">Script time before anything renders</div>
+    </div>
+    <div class="bx-card" id="tile-heap" data-embeddable>
+      <div class="bx-tile-label">JS heap with the 300-row table mounted</div>
+      <div class="bx-pair">
+        <span><span class="bx-num" data-draw="v" data-source="memory" data-field="react_heap_mb" data-where="scenario=table&amp;when=mounted">—</span> <span class="bx-lib">MB React</span></span>
+        <span><span class="bx-num" data-draw="v" data-source="memory" data-field="solid_heap_mb" data-where="scenario=table&amp;when=mounted">—</span> <span class="bx-lib">MB Solid</span></span>
+      </div>
+      <div class="bx-verdict">After unmounting: <span data-draw="v" data-source="memory" data-field="react_heap_mb" data-where="scenario=table&amp;when=after unmount">—</span> MB vs <span data-draw="v" data-source="memory" data-field="solid_heap_mb" data-where="scenario=table&amp;when=after unmount">—</span> MB (after the leak fix, below)</div>
+    </div>
+  </section>
+
+  <section id="verdict" data-read lang="en">
+    <h2>Where each one wins</h2>
+    <ul class="bx-list">
+      <li><b>Solid port wins</b> on broad updates, where React re-renders every row and Solid patches only what changed (select all, every-10th-row update, keystrokes and slider moves in a form with a live summary). It also wins on everything about shipping: React DOM alone weighs more gzipped than the port's Button, Checkbox and Dialog together, and the bundle evaluates in a fraction of the time.</li>
+      <li><b>Even</b> on single, small interactions: opening a Menu or Select, hovering a Tooltip, toggling a checkbox. Both paint within the same frame or two, and differences are a few milliseconds of main-thread time.</li>
+      <li><b>React wins</b> on creating components: mounting the table, switching a tab that remounts a form panel, opening a Dialog of 40 Switches or a Combobox of 1,000 items. It also wins on moving the highlight through long lists, and on memory, where the port uses about twice the heap.</li>
+    </ul>
+  </section>
+
+  <section id="ratio" class="bx-card" data-embeddable>
+    <h2>Every interaction: which library did less work</h2>
+    <p class="bx-note">Bar length is how many times less main-thread time the faster library spent on that interaction. Right of the line, the Solid port is faster; left, React is. Point at a bar for both times and the time until the result was painted.</p>
+    <div class="bx-controls">
+      <label for="throttle-pick" class="bx-tile-label">CPU</label>
+      <select class="dash-select" id="throttle-pick" aria-label="CPU speed">
+        <option value="1">1× (desktop)</option>
+        <option value="4">4× slower (mid-range phone)</option>
+      </select>
+    </div>
+    <div class="bx-legend"><span><span class="bx-swatch bx-sw-react"></span>React faster</span><span><span class="bx-swatch bx-sw-solid"></span>Solid port faster</span></div>
+    <div class="bx-chart dash-skeleton" data-draw="ratio-chart" data-source="ratios interactions"></div>
+  </section>
+
+  <section id="components" class="bx-two">
+    <div class="bx-card" id="micro-card" data-embeddable>
+      <h2>Cost of creating 300 of each component</h2>
+      <p class="bx-note">Main-thread ms to mount 300 instances, at the CPU speed picked above. Plain <code>&lt;button&gt;</code> markup is cheaper in Solid: the extra cost is in the ported components, not in Solid itself.</p>
+      <div class="bx-legend"><span><span class="bx-swatch bx-sw-react"></span>React</span><span><span class="bx-swatch bx-sw-solid"></span>Solid port</span></div>
+      <div class="bx-chart dash-skeleton" data-draw="micro-chart" data-source="micro"></div>
+    </div>
+    <div class="bx-card" id="size-card" data-embeddable>
+      <h2>Bundle size per component, runtime included</h2>
+      <p class="bx-note">Gzipped kB of a production app that imports one component (all its parts) and renders; "runtime" is the framework alone, "all" is every component.</p>
+      <div class="bx-legend"><span><span class="bx-swatch bx-sw-react"></span>React</span><span><span class="bx-swatch bx-sw-solid"></span>Solid port</span></div>
+      <div class="bx-chart dash-skeleton" data-draw="size-chart" data-source="sizes"></div>
+    </div>
+  </section>
+
+  <section id="why" data-read lang="en">
+    <h2>Why the port is slower where it is, and what would fix it</h2>
+    <ul class="bx-list">
+      <li><b>Per-instance setup.</b> Each ported component builds a store, selectors and a memo per reactive prop, which mirrors upstream's <code>ReactStore</code> design one to one. A Checkbox costs <span data-draw="v" data-source="micro" data-field="solid_mount_cpu" data-where="throttle=1&amp;component=checkbox">—</span> ms per 300 in the port against <span data-draw="v" data-source="micro" data-field="react_mount_cpu" data-where="throttle=1&amp;component=checkbox">—</span> ms in React, while plain markup costs <span data-draw="v" data-source="micro" data-field="solid_mount_cpu" data-where="throttle=1&amp;component=plain">—</span> ms against <span data-draw="v" data-source="micro" data-field="react_mount_cpu" data-where="throttle=1&amp;component=plain">—</span> ms. Profiling the setup path of <code>useRenderElement</code>, the store and the field/labelable contexts is where the mount gap would close.</li>
+      <li><b>List highlight is O(n).</b> Moving the highlight in the 1,000-item Combobox costs <span data-draw="v" data-source="interactions" data-field="solid_cpu" data-where="throttle=4&amp;scenario=combobox&amp;step=arrow down">—</span> ms per key in the port at 4× CPU, against <span data-draw="v" data-source="interactions" data-field="react_cpu" data-where="throttle=4&amp;scenario=combobox&amp;step=arrow down">—</span> ms in React: every item re-evaluates when the active index changes, where React's per-item selectors bail out early.</li>
+      <li><b>A leak kept the last unmounted UI alive, and is fixed.</b> The port's <code>useMergedRefs</code> never cleared refs when their owner was disposed, where React calls each ref with <code>null</code> on unmount. A NumberField or Field control outside a <code>Field.Root</code> wrote its input into the shared default <code>FieldRootContext</code>'s <code>validation.inputRef</code>, so after the table unmounted the heap stayed at 94.6 MB. The fix clears object refs that still hold a disposed element. Unmounting the table now leaves <span data-draw="v" data-source="memory" data-field="solid_heap_mb" data-where="scenario=table&amp;when=after unmount">—</span> MB, against React's <span data-draw="v" data-source="memory" data-field="react_heap_mb" data-where="scenario=table&amp;when=after unmount">—</span> MB. The fix is not committed yet.</li>
+    </ul>
+  </section>
+
+  <section id="memory" class="bx-card" data-embeddable>
+    <h2>Memory</h2>
+    <p class="bx-note">JS heap after forced garbage collection, 1× CPU runs. Per-component rows are the heap that 300 instances added. Measured with the port's leak fix applied. The other sections use the run before it: an interleaved before/after run of the table and form stayed within run-to-run noise (table mount 370 → 381 ms while React moved −3%).</p>
+    <div class="bx-scroll">
+      <table class="bx-table" data-source="memory" data-row-key="scenario,when">
+        <thead><tr><th data-field="scenario">Scenario</th><th data-field="when">When</th><th data-field="react_heap_mb">React MB</th><th data-field="solid_heap_mb">Solid MB</th></tr></thead>
+        <tbody data-draw="memory-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="all-results" class="bx-card" data-embeddable>
+    <h2>All interactions</h2>
+    <p class="bx-note">At the CPU speed picked above. "Paint" is the time from the input event until the result was on screen, which rounds up to the next frame (about 16 ms); "CPU" is the main-thread work, which doesn't.</p>
+    <div class="bx-scroll">
+      <table class="bx-table" data-source="interactions" data-row-key="throttle,scenario,step">
+        <thead><tr><th data-field="scenario">Scenario</th><th data-field="step">Interaction</th><th data-field="react_ms">React paint</th><th data-field="solid_ms">Solid paint</th><th data-field="react_cpu">React CPU</th><th data-field="solid_cpu">Solid CPU</th><th data-source="ratios" data-field="faster">Faster</th><th data-source="ratios" data-field="speedup">By ×</th></tr></thead>
+        <tbody data-draw="all-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="method" data-read lang="en">
+    <details>
+      <summary>How this was measured</summary>
+      <p>Two production builds (Vite) render the same five scenarios with the same markup and CSS. React is written the optimized way, with memoized rows and sections and stable callbacks; the Solid app uses a store and <code>For</code>. Playwright drives Chromium with real input. A measurement starts when the input event reaches <code>window</code>, before any handler, and ends after the first painted frame where the expected result is on screen; CPU is Chromium's main-thread task time over the same span plus the effects that follow. Each scenario ran in 2 alternating sessions per library with 6 iterations each; the first iteration of a session warms up the JIT and is left out, except as "mount (cold, 1st)".</p>
+      <table class="bx-table bx-scen">
+        <thead><tr><th>Scenario</th><th>What it is</th></tr></thead>
+        <tbody>
+          <tr><td>micro</td><td>300 instances of one component at a time, plus plain markup as a baseline.</td></tr>
+          <tr><td>table</td><td>300 rows, each with Checkbox, Tooltip, Switch, Select, NumberField, Progress and a row Menu.</td></tr>
+          <tr><td>combobox</td><td>Combobox with 1,000 unvirtualized items: open, filter, clear, arrow keys, select, close.</td></tr>
+          <tr><td>form</td><td>Tabs with 3 panels of 12 sections (Field, Input, NumberField, RadioGroup, CheckboxGroup, Switch, Slider) and a live summary of every value.</td></tr>
+          <tr><td>overlays</td><td>Dialog with 40 Switches, Menu with three 12-item submenus, Popover, 30-item Accordion.</td></tr>
+        </tbody>
+      </table>
+      <p>The harness, scenarios and raw results are in the repository under <code>bench/</code>; <code>node scripts/run.mjs</code> reproduces them.</p>
+    </details>
+  </section>
+</div>
+
+<script>
+  window.bx = {
+    pairs(el) {
+      return (el.getAttribute('data-where') || '').split('&').filter(Boolean).map((p) => p.split('=').map(decodeURIComponent));
+    },
+    find(rows, pairs) {
+      return rows.find((r) => pairs.every(([k, v]) => String(r[k]) === v));
+    },
+    throttle() {
+      const s = document.querySelector('#throttle-pick');
+      return s && s.value ? s.value : '1';
+    },
+    tip(el) {
+      const t = document.createElement('div');
+      t.className = 'bx-tip';
+      t.hidden = true;
+      el.appendChild(t);
+      return {
+        show(evt, lines) {
+          t.replaceChildren(...lines.map((l) => { const d = document.createElement('div'); d.textContent = l; return d; }));
+          t.hidden = false;
+          const box = el.getBoundingClientRect();
+          const x = evt.clientX - box.left, y = evt.clientY - box.top;
+          const w = t.offsetWidth;
+          t.style.left = Math.max(0, Math.min(x + 12, el.clientWidth - w)) + 'px';
+          t.style.top = (y + 14) + 'px';
+        },
+        hide() { t.hidden = true; },
+      };
+    },
+    fit(textNode, max) {
+      let s = textNode.textContent;
+      while (s.length > 4 && textNode.getComputedTextLength() > max) {
+        s = s.slice(0, -2);
+        textNode.textContent = s + '…';
+      }
+    },
+    status(el, ...ids) {
+      const states = ids.map((id) => dash.data(id).status);
+      if (states.some((s) => s === 'loading')) return false;
+      el.classList.remove('dash-skeleton');
+      if (states.some((s) => s !== 'ok')) {
+        el.textContent = states.includes('error') ? 'These results could not be loaded.' : '—';
+        return false;
+      }
+      return true;
+    },
+  };
+
+  dash.calc('ratios', {
+    inputs: ['interactions'],
+    title: 'Which library was faster, and by how much',
+    description: 'Per interaction: the slower library\'s main-thread time divided by the faster one\'s.',
+    fn: (interactions) =>
+      interactions.map((r) => {
+        const react = +r.react_cpu, solid = +r.solid_cpu;
+        return {
+          throttle: r.throttle,
+          scenario: r.scenario,
+          step: r.step,
+          faster: solid < react ? 'Solid' : 'React',
+          speedup: Math.round((Math.max(react, solid) / Math.max(Math.min(react, solid), 0.1)) * 10) / 10,
+          log2: Math.log2(Math.max(react, 0.1) / Math.max(solid, 0.1)),
+        };
+      }),
+  });
+
+  dash.draw('v', (el) => {
+    const id = el.getAttribute('data-source');
+    const d = dash.data(id);
+    if (d.status !== 'ok') { el.textContent = '—'; return; }
+    const row = bx.find(d.data, bx.pairs(el));
+    const v = row ? row[el.getAttribute('data-field')] : null;
+    el.textContent = v == null || v === '' ? '—' : String(v);
+  });
+
+  dash.draw('who', (el) => {
+    const d = dash.data('ratios');
+    if (d.status !== 'ok') { el.textContent = '—'; return; }
+    const row = bx.find(d.data, bx.pairs(el));
+    el.textContent = row ? (row.faster === 'Solid' ? 'The Solid port' : 'React') : '—';
+    el.className = row ? (row.faster === 'Solid' ? 'bx-win-solid' : 'bx-win-react') : '';
+  });
+</script>
+
+<script>
+  // Swatches take the chart colors, which are CSS variables.
+  document.querySelectorAll('.bx-sw-react').forEach((s) => { s.style.background = dash.colors[0]; });
+  document.querySelectorAll('.bx-sw-solid').forEach((s) => { s.style.background = dash.colors[1]; });
+  document.querySelectorAll('#throttle-pick').forEach((sel) => {
+    sel.addEventListener('change', () => ['ratio-chart', 'micro-chart', 'all-rows'].forEach((n) => dash.draw(n)));
+  });
+
+  dash.draw('ratio-chart', (el) => {
+    if (!bx.status(el, 'ratios', 'interactions')) return;
+    const t = bx.throttle();
+    const raw = dash.data('interactions').data;
+    const rows = dash.data('ratios').data
+      .filter((r) => r.throttle === t && r.step !== 'mount (cold, 1st)')
+      .map((r) => ({ ...r, src: raw.find((x) => x.throttle === t && x.scenario === r.scenario && x.step === r.step) }))
+      .sort((a, b) => b.log2 - a.log2);
+    el.replaceChildren();
+    const width = el.clientWidth;
+    const rowH = 20, top = 24, bottom = 8;
+    const labelW = Math.min(260, Math.max(130, width * 0.38));
+    const height = top + rows.length * rowH + bottom;
+    const m = Math.max(1, Math.ceil(d3.max(rows, (r) => Math.abs(r.log2))));
+    const x = d3.scaleLinear().domain([-m, m]).range([labelW + 8, width - 36]);
+    const svg = d3.select(el).append('svg').attr('width', width).attr('height', height).attr('role', 'img')
+      .attr('aria-label', 'For each interaction, how many times less main-thread time the faster library needed; bars to the right mean the Solid port was faster.');
+    const ticks = d3.range(-m, m + 1);
+    svg.append('g').selectAll('line').data(ticks).join('line')
+      .attr('x1', (v) => x(v)).attr('x2', (v) => x(v)).attr('y1', top - 4).attr('y2', height - bottom)
+      .style('stroke', (v) => (v === 0 ? 'var(--cds-chart-reference)' : 'var(--cds-chart-grid)'));
+    svg.append('g').selectAll('text').data(ticks).join('text')
+      .attr('x', (v) => x(v)).attr('y', top - 10).attr('text-anchor', 'middle')
+      .text((v) => (v === 0 ? 'same' : `${2 ** Math.abs(v)}×`));
+    const tip = bx.tip(el);
+    const g = svg.append('g').selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${top + i * rowH})`);
+    g.append('text').attr('x', labelW).attr('y', rowH / 2 + 4).attr('text-anchor', 'end')
+      .text((r) => `${r.scenario} · ${r.step}`).each(function () { bx.fit(this, labelW - 4); });
+    g.append('rect')
+      .attr('x', (r) => Math.min(x(0), x(r.log2))).attr('y', 3).attr('height', rowH - 6)
+      .attr('width', (r) => Math.max(1, Math.abs(x(r.log2) - x(0)))).attr('rx', 2)
+      .style('fill', (r) => (r.log2 >= 0 ? dash.colors[1] : dash.colors[0]));
+    g.append('text').attr('class', 'bx-val')
+      .attr('x', (r) => (r.log2 >= 0 ? x(r.log2) + 4 : x(r.log2) - 4)).attr('y', rowH / 2 + 4)
+      .attr('text-anchor', (r) => (r.log2 >= 0 ? 'start' : 'end'))
+      .text((r) => `${r.speedup}×`);
+    g.append('rect').attr('x', 0).attr('width', width).attr('height', rowH).style('fill', 'transparent')
+      .on('pointermove', (evt, r) => tip.show(evt, [
+        `${r.scenario} · ${r.step}`,
+        `${r.faster} ${r.speedup}× faster`,
+        `CPU: React ${r.src ? r.src.react_cpu : '—'} ms · Solid ${r.src ? r.src.solid_cpu : '—'} ms`,
+        `Paint: React ${r.src ? r.src.react_ms : '—'} ms · Solid ${r.src ? r.src.solid_ms : '—'} ms`,
+      ]))
+      .on('pointerleave', () => tip.hide());
+  });
+
+  function groupBars(el, rows, opts) {
+    el.replaceChildren();
+    const width = el.clientWidth;
+    const rowH = 30, top = 4, bottom = 22;
+    const labelW = Math.min(110, width * 0.3);
+    const height = top + rows.length * rowH + bottom;
+    const max = d3.max(rows, (r) => Math.max(+r[opts.a], +r[opts.b])) || 1;
+    const x = d3.scaleLinear().domain([0, max]).nice(4).range([labelW + 6, width - 44]);
+    const svg = d3.select(el).append('svg').attr('width', width).attr('height', height).attr('role', 'img').attr('aria-label', opts.label);
+    const ticks = x.ticks(4);
+    svg.append('g').selectAll('line').data(ticks).join('line')
+      .attr('x1', (v) => x(v)).attr('x2', (v) => x(v)).attr('y1', top).attr('y2', height - bottom)
+      .style('stroke', 'var(--cds-chart-grid)');
+    svg.append('g').selectAll('text').data(ticks).join('text')
+      .attr('x', (v) => x(v)).attr('y', height - 6).attr('text-anchor', 'middle').text((v) => `${v}${opts.unit}`);
+    const tip = bx.tip(el);
+    const g = svg.append('g').selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${top + i * rowH})`);
+    g.append('text').attr('x', labelW).attr('y', rowH / 2 + 4).attr('text-anchor', 'end').text((r) => r[opts.key]).each(function () { bx.fit(this, labelW - 4); });
+    [[opts.a, 0, 2], [opts.b, 1, 14]].forEach(([field, ci, y]) => {
+      g.append('rect').attr('x', x(0)).attr('y', y).attr('height', 11).attr('rx', 2)
+        .attr('width', (r) => Math.max(1, x(+r[field]) - x(0))).style('fill', dash.colors[ci]);
+      g.append('text').attr('class', 'bx-val').attr('x', (r) => x(+r[field]) + 4).attr('y', y + 10).text((r) => r[field]);
+    });
+    g.append('rect').attr('x', 0).attr('width', width).attr('height', rowH).style('fill', 'transparent')
+      .on('pointermove', (evt, r) => tip.show(evt, [r[opts.key], `React ${r[opts.a]}${opts.unit}`, `Solid port ${r[opts.b]}${opts.unit}`]))
+      .on('pointerleave', () => tip.hide());
+  }
+
+  dash.draw('micro-chart', (el) => {
+    if (!bx.status(el, 'micro')) return;
+    const t = bx.throttle();
+    groupBars(el, dash.data('micro').data.filter((r) => r.throttle === t), {
+      key: 'component', a: 'react_mount_cpu', b: 'solid_mount_cpu', unit: ' ms',
+      label: 'Main-thread milliseconds to mount 300 instances of each component, React and Solid port side by side.',
+    });
+  });
+
+  dash.draw('size-chart', (el) => {
+    if (!bx.status(el, 'sizes')) return;
+    groupBars(el, dash.data('sizes').data, {
+      key: 'name', a: 'react_gzip_kb', b: 'solid_gzip_kb', unit: ' kB',
+      label: 'Gzipped kilobytes of an app using each component, React and Solid port side by side.',
+    });
+  });
+
+  dash.draw('memory-rows', (el) => {
+    const d = dash.data('memory');
+    el.replaceChildren();
+    if (d.status !== 'ok') return;
+    for (const r of d.data) {
+      const tr = document.createElement('tr');
+      tr.setAttribute('data-key', [r.scenario, r.when].map(encodeURIComponent).join(','));
+      for (const f of ['scenario', 'when', 'react_heap_mb', 'solid_heap_mb']) {
+        const td = document.createElement('td');
+        td.textContent = r[f];
+        tr.appendChild(td);
+      }
+      el.appendChild(tr);
+    }
+  });
+
+  dash.draw('all-rows', (el) => {
+    const d = dash.data('interactions'), q = dash.data('ratios');
+    el.replaceChildren();
+    if (d.status !== 'ok' || q.status !== 'ok') return;
+    const t = bx.throttle();
+    for (const r of d.data.filter((x) => x.throttle === t)) {
+      const ratio = q.data.find((x) => x.throttle === t && x.scenario === r.scenario && x.step === r.step);
+      const tr = document.createElement('tr');
+      tr.setAttribute('data-key', [r.throttle, r.scenario, r.step].map(encodeURIComponent).join(','));
+      for (const f of ['scenario', 'step', 'react_ms', 'solid_ms', 'react_cpu', 'solid_cpu']) {
+        const td = document.createElement('td');
+        td.textContent = r[f];
+        tr.appendChild(td);
+      }
+      const who = document.createElement('td');
+      who.textContent = ratio ? ratio.faster : '—';
+      if (ratio) who.className = ratio.faster === 'Solid' ? 'bx-win-solid' : 'bx-win-react';
+      const by = document.createElement('td');
+      by.textContent = ratio ? String(ratio.speedup) : '—';
+      tr.append(who, by);
+      el.appendChild(tr);
+    }
+  });
+</script>

@@ -1,0 +1,74 @@
+/* Shared by both apps: identical classes, so layout and paint cost are the same. No transitions,
+   so popups mount and unmount without waiting on animations. */
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: #1d1d1f; background: #f6f6f7; }
+button { font: inherit; }
+#app { padding: 16px; }
+.muted { color: #6b6b73; font-size: 12px; }
+
+.table { background: white; border: 1px solid #e3e3e8; border-radius: 8px; }
+.row { display: grid; grid-template-columns: 28px 1.6fr 80px 44px 120px 130px 1fr 36px; gap: 12px; align-items: center; padding: 6px 12px; border-bottom: 1px solid #f0f0f3; }
+.row.header { font-weight: 600; background: #fafafb; position: sticky; top: 0; z-index: 1; }
+
+.cb { width: 18px; height: 18px; border: 1px solid #b9b9c2; border-radius: 4px; background: white; display: inline-grid; place-items: center; padding: 0; }
+.cb[data-checked], .cb[data-indeterminate] { background: #3b5bdb; border-color: #3b5bdb; color: white; }
+.cb-ind { font-size: 11px; line-height: 1; }
+.switch { width: 34px; height: 20px; border-radius: 10px; border: 0; background: #c9c9d1; padding: 2px; display: inline-flex; }
+.switch[data-checked] { background: #2f9e44; }
+.thumb { width: 16px; height: 16px; border-radius: 50%; background: white; display: block; }
+.switch[data-checked] .thumb { transform: translateX(14px); }
+.badge { border: 0; border-radius: 10px; padding: 1px 8px; font-size: 11px; background: #eee; }
+.badge.online { background: #d3f9d8; } .badge.away { background: #fff3bf; }
+
+.select-trigger { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 4px 8px; border: 1px solid #d0d0d8; border-radius: 6px; background: white; }
+.positioner { z-index: 10; }
+.popup { background: white; border: 1px solid #d6d6de; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); padding: 4px; min-width: 140px; outline: 0; }
+.item { display: flex; gap: 6px; align-items: center; padding: 5px 8px; border-radius: 5px; cursor: default; outline: 0; }
+.item[data-highlighted] { background: #3b5bdb; color: white; }
+.item.danger { color: #c92a2a; }
+.ind { width: 12px; }
+.sep { height: 1px; background: #eee; margin: 4px 0; }
+.tooltip { background: #222; color: white; padding: 4px 8px; border-radius: 5px; font-size: 12px; }
+
+.num-group { display: flex; border: 1px solid #d0d0d8; border-radius: 6px; overflow: hidden; }
+.num-btn { border: 0; background: #f3f3f6; width: 28px; }
+.num-input { width: 100%; border: 0; padding: 4px; text-align: center; min-width: 0; }
+.progress .track { height: 6px; background: #eee; border-radius: 3px; overflow: hidden; }
+.progress .indicator { height: 100%; background: #4c6ef5; }
+.icon-btn { border: 1px solid #d0d0d8; background: white; border-radius: 6px; padding: 2px 8px; }
+
+.cb-group { display: flex; gap: 4px; width: 360px; }
+.input { flex: 1; padding: 6px 8px; border: 1px solid #d0d0d8; border-radius: 6px; font: inherit; }
+.cb-popup { max-height: 360px; overflow: auto; width: var(--anchor-width); }
+.empty:empty { display: none; }
+
+.form { display: grid; gap: 12px; max-width: 900px; }
+.summary { position: sticky; top: 0; background: #edf2ff; padding: 8px 12px; border-radius: 6px; z-index: 2; }
+.tabs-list { display: flex; gap: 4px; position: relative; border-bottom: 1px solid #ddd; }
+.tab { border: 0; background: none; padding: 8px 12px; }
+.tab[data-active] { font-weight: 600; }
+.tab-indicator { position: absolute; bottom: -1px; left: var(--active-tab-left); width: var(--active-tab-width); height: 2px; background: #3b5bdb; }
+.panel { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding-top: 12px; }
+.section { background: white; border: 1px solid #e3e3e8; border-radius: 8px; padding: 12px; display: grid; gap: 8px; margin: 0; }
+.legend { font-weight: 600; }
+.field { display: grid; gap: 4px; }
+.label { font-size: 12px; color: #555; }
+.error { color: #c92a2a; font-size: 12px; }
+.hrow { display: flex; gap: 12px; align-items: center; }
+.radio { width: 16px; height: 16px; border-radius: 50%; border: 1px solid #b9b9c2; background: white; padding: 0; display: inline-grid; place-items: center; }
+.radio-dot { width: 8px; height: 8px; border-radius: 50%; background: #3b5bdb; }
+.slider { display: grid; gap: 4px; }
+.slider-control { height: 16px; display: flex; align-items: center; }
+.slider-track { height: 4px; width: 100%; background: #ddd; border-radius: 2px; position: relative; }
+.slider-indicator { background: #3b5bdb; height: 100%; border-radius: 2px; }
+.slider-thumb { width: 14px; height: 14px; border-radius: 50%; background: white; border: 2px solid #3b5bdb; }
+.submit { justify-self: start; padding: 6px 14px; }
+
+.overlays { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+.btn { padding: 6px 12px; border: 1px solid #d0d0d8; border-radius: 6px; background: white; }
+.backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.3); }
+.dialog { position: fixed; top: 40px; left: 50%; transform: translateX(-50%); width: 520px; max-height: calc(100vh - 80px); overflow: auto; background: white; border-radius: 10px; padding: 16px; display: grid; gap: 8px; }
+.pref { display: flex; justify-content: space-between; align-items: center; }
+.accordion { width: 100%; background: white; border: 1px solid #e3e3e8; border-radius: 8px; }
+.acc-trigger { width: 100%; text-align: left; border: 0; background: none; padding: 8px 12px; }
+.acc-panel { padding: 0 12px 8px; }

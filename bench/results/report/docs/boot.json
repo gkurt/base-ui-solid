@@ -1,0 +1,1 @@
+{"title": "Bundle boot cost", "description": "Median script ms to evaluate each app bundle, and when it was ready.", "source": {"kind": "file", "url": "/_blob/ac32a8b176eac0aa8155fd285b142c00", "name": "boot.csv", "format": "csv"}, "updated": {"at": "2026-12-20T02:43:19Z", "by": "Benchmark run (bench/scripts/run.mjs)"}, "fixed": true}

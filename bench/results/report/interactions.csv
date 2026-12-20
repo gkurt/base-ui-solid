@@ -1,0 +1,87 @@
+throttle,scenario,step,react_ms,solid_ms,react_cpu,solid_cpu
+1,table,"mount (cold, 1st)",176.1,395.9,173.1,377
+1,table,mount,156.8,347.5,150.9,355.4
+1,table,select all,72.7,43.1,76.4,52.8
+1,table,deselect all,76.1,46.7,81.1,51.6
+1,table,toggle row checkbox,15.9,15,16.4,18.7
+1,table,update every 10th row,19.7,18.3,13,16.3
+1,table,open select,29.6,30.3,31.8,33.6
+1,table,close select,38.8,40.5,19.8,22.3
+1,table,open menu,31,29.7,30.2,31.6
+1,table,close menu,40,40.5,22,21.8
+1,table,show tooltip (hover),5.5,7.7,11.5,16.1
+1,table,hide tooltip,4.5,8.6,8,15.7
+1,table,number field increment,29.2,31.7,26.8,32.6
+1,table,unmount,30.9,51.8,31.3,51.8
+1,combobox,"mount (cold, 1st)",15.1,17.9,15.3,18.6
+1,combobox,mount,14.9,14.2,3.5,6.5
+1,combobox,open (1000 items),43.7,91.4,34.1,82.9
+1,combobox,type to filter,16.5,17.4,9.5,10.9
+1,combobox,clear filter (restore 1000),34.5,88.7,40.3,87.8
+1,combobox,arrow down,14,28.8,4.9,29.3
+1,combobox,select with Enter (close),33.2,36.9,33,37.6
+1,combobox,close with Escape,32.4,32.3,9.1,8.1
+1,combobox,unmount,14.6,16,1.8,1.6
+1,form,"mount (cold, 1st)",41.2,73,42.8,74.3
+1,form,mount,16.3,30.8,12.4,32.8
+1,form,keystroke in field,15.6,16.5,2.6,1.8
+1,form,slider ArrowRight,15.5,15.3,2.4,1.9
+1,form,radio change,15.6,16.2,5.2,4.6
+1,form,switch tab (remount panel),19.7,37.5,20,41.1
+1,form,"submit (validate, show errors)",16.2,16.7,7.1,7.8
+1,form,unmount,16.1,16.7,2.3,3.5
+1,overlays,"mount (cold, 1st)",16.2,23.1,15.7,22.9
+1,overlays,mount,3,16.5,3,16.9
+1,overlays,open dialog (40 switches),16.4,21.7,6.7,26.4
+1,overlays,close dialog,31.3,32.7,2.8,4.5
+1,overlays,open menu,32.7,31.8,5.9,22.4
+1,overlays,open submenu (ArrowRight),16.8,16.9,4.8,17.4
+1,overlays,close menu tree,32.8,30.3,5.3,13.2
+1,overlays,open popover,16.2,14.4,4.8,13.3
+1,overlays,close popover,15.8,29.3,2.4,6.8
+1,overlays,accordion expand,15.9,15.2,3.8,9.3
+1,overlays,accordion collapse,15.4,13.5,3.2,10.5
+1,overlays,unmount,14.6,13.9,1.2,4.3
+4,table,"mount (cold, 1st)",725.1,1604.5,731.7,1606.9
+4,table,mount,572,1437.1,577.9,1439.1
+4,table,select all,323.3,189.1,345.2,229
+4,table,deselect all,318.6,188.4,334.3,207.5
+4,table,toggle row checkbox,29.1,24.8,51,44.9
+4,table,update every 10th row,45.1,40.1,45.9,41.8
+4,table,open select,45.7,46.2,77,79.4
+4,table,close select,60.3,56.6,55.5,56.3
+4,table,open menu,47.6,45.7,76.9,75.3
+4,table,close menu,54.8,55.3,55.5,53.8
+4,table,show tooltip (hover),17.9,16.5,33.2,32.2
+4,table,hide tooltip,15.7,15.6,24.2,24.8
+4,table,number field increment,75.1,70.7,94.2,90.2
+4,table,unmount,110.4,170.4,111.5,170.6
+4,combobox,"mount (cold, 1st)",60,65.4,60.7,67.2
+4,combobox,mount,8.8,18.8,6.8,8.7
+4,combobox,open (1000 items),81.9,270.7,74.2,272
+4,combobox,type to filter,26.5,35.6,28.4,36.6
+4,combobox,clear filter (restore 1000),81.5,290.2,91.4,293.6
+4,combobox,arrow down,16.4,102.2,7.1,103.4
+4,combobox,select with Enter (close),56.5,131.8,57.6,133
+4,combobox,close with Escape,32.7,26.7,21.3,26.3
+4,combobox,unmount,2.6,8.7,2.1,2.3
+4,form,"mount (cold, 1st)",166.5,289.4,172.6,296.6
+4,form,mount,46.9,130.8,48,135.2
+4,form,keystroke in field,13.2,14.9,8.5,6.1
+4,form,slider ArrowRight,11.1,9.5,7.8,6.4
+4,form,radio change,15.6,15.8,16.3,15.8
+4,form,switch tab (remount panel),63.2,150.6,72,165.3
+4,form,"submit (validate, show errors)",16.7,22.8,21.6,29.8
+4,form,unmount,7.9,17.5,8.2,13.2
+4,overlays,"mount (cold, 1st)",60.2,88.2,61.4,90.1
+4,overlays,mount,11.4,19.9,10.2,20.8
+4,overlays,open dialog (40 switches),18,34.1,22,40.7
+4,overlays,close dialog,19,17.2,7.9,7.9
+4,overlays,open menu,32,34.4,19.4,24.8
+4,overlays,open submenu (ArrowRight),18.5,18.2,14.1,19.7
+4,overlays,close menu tree,33.6,33.9,16.9,20.5
+4,overlays,open popover,16.5,15.9,13.7,12.9
+4,overlays,close popover,17,17.2,6.6,6.2
+4,overlays,accordion expand,14.9,15,9.8,12
+4,overlays,accordion collapse,14.6,14.8,8.5,10.8
+4,overlays,unmount,2.5,9.9,3.3,3

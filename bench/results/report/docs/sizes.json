@@ -1,0 +1,1 @@
+{"title": "Bundle sizes", "description": "Gzip and brotli kB of a production app importing each component, runtime included.", "source": {"kind": "file", "url": "/_blob/78749a8616936c7d02be2a859128ccde", "name": "sizes.csv", "format": "csv"}, "updated": {"at": "2026-12-20T02:43:19Z", "by": "Benchmark run (bench/scripts/run.mjs)"}, "fixed": true}
