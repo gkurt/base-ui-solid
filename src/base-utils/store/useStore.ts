@@ -3,7 +3,12 @@
 // Solid: components run once, so instead of a value that re-renders the component, `useStore`
 // returns an accessor. Reading it in a reactive scope tracks exactly the state keys the selector
 // reads (see Store.state). For selector arguments that change, call
-// `() => selector(store.state, arg())` (or `store.select(key, arg())`) instead.
+// `useSelection(() => store.select(key, arg()))` instead.
+//
+// Upstream's `useSyncExternalStore` re-renders a component only when `Object.is` says a selected
+// value changed. `useSelection` keeps that gate: a tracked read goes through a memo, so a reader
+// re-runs only when the selected value changes, not whenever a state key the selector reads does.
+import { createMemo, getObserver } from 'solid-js';
 import type { ReadonlyStore } from './Store';
 
 export function useStore<State, Value>(
@@ -35,6 +40,22 @@ export function useStore(
   a2?: unknown,
   a3?: unknown,
 ): () => unknown {
-  // React-only: useSyncExternalStore / fastHooks instance bookkeeping.
-  return () => selector(store.state, a1, a2, a3);
+  // React-only: fastHooks instance bookkeeping.
+  return useSelection(() => selector(store.state, a1, a2, a3));
+}
+
+/**
+ * Solid-only: the `Object.is` gate that `useSyncExternalStore` gives each `useStore` call
+ * (upstream recomputes the selection on every store change and re-renders only if it differs).
+ *
+ * A tracked read (JSX, memo, effect compute) reads a lazy memo over `compute`, so its readers
+ * re-run only when the result changes. An untracked read (handlers, effect bodies) calls `compute`
+ * directly: a memo would still hold the value from before the last flush, while upstream's
+ * handlers read `store.state` synchronously after a write.
+ *
+ * Use it for selectors whose arguments change (`useSelection(() => store.select('x', index()))`).
+ */
+export function useSelection<Value>(compute: () => Value): () => Value {
+  const memo = createMemo(compute, { lazy: true });
+  return () => (getObserver() != null ? memo() : compute());
 }

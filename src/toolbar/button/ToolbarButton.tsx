@@ -1,9 +1,10 @@
 // Port of packages/react/src/toolbar/button/ToolbarButton.tsx
 // Solid: props are read lazily; the metadata is a memo so the item re-registers only when it
-// changes. `render` is read once (as `useRenderElement` reads it).
-import { createMemo, omit, untrack } from 'solid-js';
+// changes.
+import { createMemo, omit } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { EMPTY_OBJECT } from '../../base-utils/empty';
+import { createLiveProps } from '../../base-utils/createLiveProps';
 import type { BaseUIComponentProps, NativeButtonProps } from '../../internals/types';
 import { useButton } from '../../internals/use-button';
 import type { ToolbarRootState } from '../root/ToolbarRoot';
@@ -65,12 +66,10 @@ export function ToolbarButton(componentProps: ToolbarButton.Props): JSX.Element 
     },
   };
 
-  const render = untrack(() => componentProps.render);
-
   return (
     <CompositeItem
       tag="button"
-      render={render}
+      render={componentProps.render}
       class={componentProps.class}
       style={componentProps.style}
       metadata={itemMetadata()}
@@ -84,13 +83,15 @@ export function ToolbarButton(componentProps: ToolbarButton.Props): JSX.Element 
         // forwarding a React `disabled` prop so focusable disabled buttons remain
         // hoverable for interactions like tooltips.
         // TODO: follow up after https://github.com/mui/base-ui/issues/1976#issuecomment-2916905663
-        render
-          ? {
-              get disabled() {
-                return disabled();
-              },
-            }
-          : EMPTY_OBJECT,
+        createLiveProps(() =>
+          componentProps.render
+            ? {
+                get disabled() {
+                  return disabled();
+                },
+              }
+            : EMPTY_OBJECT,
+        ),
         getButtonProps,
       ]}
     />

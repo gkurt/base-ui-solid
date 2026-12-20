@@ -470,6 +470,11 @@ export function OTPFieldRoot(componentProps: OTPFieldRoot.Props): JSX.Element {
     validation.inputRef,
     hiddenInputElementRef,
   );
+  // Solid: React calls the ref with `null` on unmount, which clears `validation.inputRef`
+  // (outside a Field, the module-level default every control shares). Solid never does.
+  onCleanup(() => {
+    (hiddenInputRef as ((instance: HTMLInputElement | null) => void) | null)?.(null);
+  });
 
   // Solid: `getValidationProps` returns live props, so it is called once.
   const hiddenInputProps = validation.getValidationProps(disabled, {

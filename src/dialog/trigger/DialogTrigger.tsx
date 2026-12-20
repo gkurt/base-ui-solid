@@ -20,6 +20,7 @@ import { useBaseUiId } from '../../internals/useBaseUiId';
 import { useClick } from '../../utils/popups/interactions/useClick';
 import { useOpenMethodTriggerProps } from '../../utils/popups/interactions/useOpenInteractionType';
 import type { PopupInteractionStore } from '../../utils/popups/types';
+import { useSelection } from '../../base-utils/store/useStore';
 
 /**
  * A button that opens the dialog.
@@ -53,9 +54,12 @@ export const DialogTrigger = function DialogTrigger(componentProps: DialogTrigge
   }
 
   const thisTriggerId = useBaseUiId(() => componentProps.id);
-  const isOpenedByThisTrigger = () =>
-    store().select('isOpenedByTrigger', thisTriggerId()) as boolean;
-  const popupId = () => store().select('triggerPopupId', thisTriggerId()) as string | undefined;
+  const isOpenedByThisTrigger = useSelection(
+    () => store().select('isOpenedByTrigger', thisTriggerId()) as boolean,
+  );
+  const popupId = useSelection(
+    () => store().select('triggerPopupId', thisTriggerId()) as string | undefined,
+  );
 
   const triggerElementRef: { current: HTMLElement | null } = { current: null };
 

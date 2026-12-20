@@ -27,6 +27,7 @@ import type { ToastObject } from '../useToastManager';
 import { useToastProviderContext } from '../provider/ToastProviderContext';
 import { usePositioner } from '../../utils/popups/positioning/usePositioner';
 import * as ToastRootCssVars from '../root/ToastRootCssVars';
+import { useSelection } from '../../base-utils/store/useStore';
 
 const POSITIONING_KEYS = [
   'anchor',
@@ -67,8 +68,8 @@ export function ToastPositioner(componentProps: ToastPositioner.Props): JSX.Elem
   const positionerElementRef = createElementRef<HTMLDivElement>();
   const positionerElement = positionerElementRef.el;
 
-  const domIndex = () => store.select('toastIndex', toast().id);
-  const visibleIndex = () => store.select('toastVisibleIndex', toast().id);
+  const domIndex = useSelection(() => store.select('toastIndex', toast().id));
+  const visibleIndex = useSelection(() => store.select('toastVisibleIndex', toast().id));
 
   const anchor = () => {
     const anchorProp = prop('anchor');

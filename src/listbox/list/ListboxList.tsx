@@ -77,6 +77,15 @@ export function ListboxList(componentProps: ListboxList.Props): JSX.Element {
   });
 
   const setListElement = store.useStateSetter('listElement');
+  // Solid: React calls the ref with `null` on unmount, clearing `listElement`; Solid never calls
+  // refs again, so it is cleared here (as `SelectList` does).
+  let listElement: HTMLElement | null = null;
+  onCleanup(() => {
+    if (listElement && store.state.listElement === listElement) {
+      setListElement(null);
+    }
+    listElement = null;
+  });
 
   const state: ListboxListState = {
     get disabled() {
@@ -254,7 +263,13 @@ export function ListboxList(componentProps: ListboxList.Props): JSX.Element {
   // Solid: rendered inside `CompositeList`, so the items resolve its context.
   const renderElement = () =>
     useRenderElement<ListboxListState, HTMLElement, 'div'>('div', componentProps, {
-      ref: [setListElement, keyDownCaptureRef],
+      ref: [
+        (node: HTMLElement) => {
+          listElement = node;
+        },
+        setListElement,
+        keyDownCaptureRef,
+      ],
       state,
       props: [
         defaultProps,

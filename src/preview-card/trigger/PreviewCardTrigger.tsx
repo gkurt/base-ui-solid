@@ -27,6 +27,7 @@ import { safePolygon } from '../../utils/popups/interactions/safePolygon';
 import { useFocus } from '../../utils/popups/interactions/useFocus';
 import { useHoverTriggerInteraction } from '../../utils/popups/interactions/useHoverTriggerInteraction';
 import type { PopupInteractionStore } from '../../utils/popups/types';
+import { useSelection } from '../../base-utils/store/useStore';
 
 type TriggerStore = PreviewCardHandleStore<unknown>;
 
@@ -61,8 +62,10 @@ export function PreviewCardTrigger<Payload>(
   }
 
   const thisTriggerId = useBaseUiId(() => componentProps.id as string | undefined);
-  const isTriggerActive = () => store().select('isTriggerActive', thisTriggerId());
-  const isOpenedByThisTrigger = () => store().select('isOpenedByTrigger', thisTriggerId());
+  const isTriggerActive = useSelection(() => store().select('isTriggerActive', thisTriggerId()));
+  const isOpenedByThisTrigger = useSelection(
+    () => store().select('isOpenedByTrigger', thisTriggerId()),
+  );
 
   const triggerElementRef: { current: Element | null } = { current: null };
 

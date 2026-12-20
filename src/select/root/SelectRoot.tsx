@@ -589,6 +589,11 @@ export function SelectRootInternal<Value, Multiple extends boolean | undefined =
     untrack(() => props.inputRef),
     validation.inputRef,
   );
+  // Solid: React calls the ref with `null` on unmount, which clears `validation.inputRef`
+  // (outside a Field, the module-level default every control shares). Solid never does.
+  onCleanup(() => {
+    (ref as ((instance: HTMLInputElement | null) => void) | null)?.(null);
+  });
 
   const hiddenInputName = () => (multiple() ? undefined : name());
 

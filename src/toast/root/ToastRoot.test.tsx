@@ -1791,4 +1791,41 @@ describe('<Toast.Root />', () => {
       });
     });
   });
+
+  // Solid-only: React nulls the root ref (held by the toast object in the store) on unmount.
+  it('releases the toast\'s root element when the root unmounts before the toast is removed', async () => {
+    const [showRoots, setShowRoots] = createSignal(true);
+    let toastsAccessor!: ReturnType<typeof Toast.useToastManager>['toasts'];
+    function RootList() {
+      const { toasts } = Toast.useToastManager();
+      toastsAccessor = toasts;
+      return (
+        <Show when={showRoots()}>
+          <For each={toasts()} keyed={(toastItem) => toastItem.id}>
+            {(toastItem) => <Toast.Root toast={toastItem()} data-testid="root" />}
+          </For>
+        </Show>
+      );
+    }
+    function AddButton() {
+      const { add } = Toast.useToastManager();
+      return <button onClick={() => add({ title: 'Toast' })}>add</button>;
+    }
+    render(() => (
+      <Toast.Provider>
+        <Toast.Viewport>
+          <RootList />
+        </Toast.Viewport>
+        <AddButton />
+      </Toast.Provider>
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'add' }));
+    await waitFor(() => expect(toastsAccessor()[0]?.ref?.current).toBeInstanceOf(HTMLElement));
+    const ref = toastsAccessor()[0].ref!;
+
+    setShowRoots(false);
+    await waitFor(() => expect(screen.queryByTestId('root')).toBe(null));
+    expect(ref.current).toBe(null);
+  });
 });

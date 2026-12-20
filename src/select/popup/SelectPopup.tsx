@@ -68,7 +68,7 @@ export function SelectPopupPlain(componentProps: SelectPopupPlainProps): JSX.Ele
   const insideToolbar = useToolbarRootContext(true) != null;
   const direction = useDirection();
 
-  const { nonce, disableStyleElements } = useCSPContext();
+  const csp = useCSPContext();
 
   const id = store.useState('id');
   const open = store.useState('open');
@@ -569,7 +569,7 @@ export function SelectPopupPlain(componentProps: SelectPopupPlainProps): JSX.Ele
 
   return (
     <>
-      {!disableStyleElements && styleDisableScrollbar.getElement(nonce)}
+      {!csp.disableStyleElements && styleDisableScrollbar.getElement(csp.nonce)}
       <FloatingFocusManager
         store={store}
         modal={false}
