@@ -7,11 +7,24 @@
 //   instead of from its ref (Solid runs refs while the element's own spread is being created, and
 //   registering writes store keys that spread reads).
 // - The component's `ref` stays in its element props.
-import { omit, onCleanup, Show, untrack, type Accessor } from 'solid-js';
+// - Solid-only: with no `render` prop the `<button>` is rendered with its attributes bound directly
+//   (see `renderDirect`).
+import { isStatic, omit, onCleanup, Show, untrack, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { createLiveProps } from '../../base-utils/createLiveProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { makeEventPreventable, mergePropsN } from '../../merge-props';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { usePopoverRootContext } from '../root/PopoverRootContext';
 import { useButton } from '../../internals/use-button/useButton';
-import type { BaseUIComponentProps, NativeButtonProps } from '../../internals/types';
+import type {
+  BaseUIComponentProps,
+  BaseUIEvent,
+  HTMLProps,
+  NativeButtonProps,
+} from '../../internals/types';
 import {
   triggerOpenStateMapping,
   pressableTriggerOpenStateMapping,
@@ -42,20 +55,6 @@ type TriggerStore = PopoverHandleStore<unknown>;
  * Documentation: [Base UI Popover](https://base-ui.com/react/components/popover)
  */
 export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Payload>) {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'style',
-    'disabled',
-    'nativeButton',
-    'handle',
-    'payload',
-    'openOnHover',
-    'delay',
-    'closeDelay',
-    'id',
-  );
   const disabled = () => Boolean(componentProps.disabled);
   const nativeButton = () => componentProps.nativeButton ?? true;
   const openOnHover = () => componentProps.openOnHover ?? false;
@@ -148,7 +147,7 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
     () => store().select('triggerProps', isMountedByThisTrigger()) as Record<string, any>,
   );
 
-  const { getButtonProps, buttonRef } = useButton({
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } = useButton({
     get disabled() {
       return disabled();
     },
@@ -168,59 +167,152 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
     },
   };
 
-  const element = useRenderElement('button', componentProps, {
-    state,
-    ref: [
-      buttonRef,
-      (node: HTMLElement) => {
-        const element = node as HTMLElement | null;
-        triggerElementRef.current = element;
-        // Solid: upstream registers from this ref, so a ref re-fired with a new host node (a
-        // `render` component that swaps its element but retains the ref) re-registers. The
-        // registration effect here only re-runs on a store or id change, so re-register a swapped
-        // node once it's mounted (deferred: registering writes store keys this spread reads).
-        // `useMergedRefs` detaches with `null` before re-firing, so track the last node apart.
-        if (element === null) {
-          return;
+  const setTriggerElement = (node: HTMLElement) => {
+    const element = node as HTMLElement | null;
+    triggerElementRef.current = element;
+    // Solid: upstream registers from this ref, so a ref re-fired with a new host node (a
+    // `render` component that swaps its element but retains the ref) re-registers. The
+    // registration effect here only re-runs on a store or id change, so re-register a swapped
+    // node once it's mounted (deferred: registering writes store keys this spread reads).
+    // `useMergedRefs` detaches with `null` before re-firing, so track the last node apart.
+    if (element === null) {
+      return;
+    }
+    const previous = lastTriggerElement;
+    lastTriggerElement = element;
+    if (previous !== null && previous !== element) {
+      queueMicrotask(() => {
+        if (triggerElementRef.current === element) {
+          registerTrigger(element);
         }
-        const previous = lastTriggerElement;
-        lastTriggerElement = element;
-        if (previous !== null && previous !== element) {
-          queueMicrotask(() => {
-            if (triggerElementRef.current === element) {
-              registerTrigger(element);
-            }
-          });
-        }
-      },
-    ],
-    props: [
+      });
+    }
+  };
+
+  // Solid-only: the common case binds the `<button>`'s attributes directly in JSX (see
+  // `utils/directProps.ts`). Every value comes from the same hooks as the merged path. The
+  // interaction hooks' props and the store's trigger props hold only event handlers, so one
+  // listener per event they can produce reads the merged handlers when it fires (`mergeProps`
+  // chains them in the same order, the user's first), wrapped by the button's handlers as
+  // `getButtonProps` does. The merged path is kept for a `render` prop, `nativeButton={false}`,
+  // props passed through a spread and a prop that sets an attribute this component binds.
+  const otherKeys = getOtherPropKeys(componentProps, TRIGGER_DIRECT_PROPS);
+  const element =
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined &&
+    untrack(nativeButton)
+      ? renderDirect(otherKeys)
+      : renderMerged();
+
+  function renderDirect(keys: string[]) {
+    const handlers = mergePropsN<Record<string, any>>([
       clickProps,
       hoverProps,
       rootTriggerProps,
       interactionTypeProps,
-      {
-        [CLICK_TRIGGER_IDENTIFIER as string]: '',
-        get id() {
-          return thisTriggerId();
+      componentProps,
+    ]);
+    const on = (key: string) => (event: Event) => handlers[key]?.(event);
+    const buttonHandlers = getButtonEventHandlers({
+      onClick: on('onClick'),
+      onMouseDown: on('onMouseDown'),
+      onKeyDown: on('onKeyDown'),
+      onKeyUp: on('onKeyUp'),
+      onPointerDown: on('onPointerDown'),
+    });
+    // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers, so its
+    // `onKeyDown` runs first.
+    const onKeyDown = (nativeEvent: KeyboardEvent) => {
+      const event = makeEventPreventable(nativeEvent as BaseUIEvent<KeyboardEvent>);
+      focusableWhenDisabledProps.onKeyDown(event);
+      if (!event.baseUIHandlerPrevented) {
+        buttonHandlers.onKeyDown(event);
+      }
+    };
+    const ref = useMergedRefs<HTMLElement>(
+      untrack(() => (componentProps as HTMLProps).ref),
+      buttonRef,
+      setTriggerElement,
+    );
+    const button = (
+      <button
+        type="button"
+        id={thisTriggerId()}
+        aria-haspopup="dialog"
+        aria-expanded={isOpenedByThisTrigger() ? 'true' : 'false'}
+        aria-controls={popupId()}
+        aria-disabled={ariaValue(focusableWhenDisabledProps['aria-disabled'])}
+        disabled={focusableWhenDisabledProps.disabled}
+        tabindex={focusableWhenDisabledProps.tabindex}
+        data-base-ui-click-trigger=""
+        data-disabled={disabled() ? '' : undefined}
+        data-popup-open={isOpenedByThisTrigger() ? '' : undefined}
+        data-pressed={isOpenedByThisTrigger() && isPressOpenedByThisTrigger() ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={ref!}
+        onClick={buttonHandlers.onClick}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onKeyDown={onKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onPointerDown={buttonHandlers.onPointerDown}
+        onPointerEnter={on('onPointerEnter')}
+        onMouseMove={on('onMouseMove')}
+      >
+        {componentProps.children}
+      </button>
+    ) as HTMLButtonElement;
+    spreadOtherProps(button, componentProps, keys, TRIGGER_DIRECT_PROPS);
+    return button as JSX.Element;
+  }
+
+  function renderMerged() {
+    const elementProps = omit(
+      componentProps,
+      'render',
+      'class',
+      'style',
+      'disabled',
+      'nativeButton',
+      'handle',
+      'payload',
+      'openOnHover',
+      'delay',
+      'closeDelay',
+      'id',
+    );
+    return useRenderElement('button', componentProps, {
+      state,
+      ref: [buttonRef, setTriggerElement],
+      props: [
+        clickProps,
+        hoverProps,
+        rootTriggerProps,
+        interactionTypeProps,
+        {
+          [CLICK_TRIGGER_IDENTIFIER as string]: '',
+          get id() {
+            return thisTriggerId();
+          },
+          'aria-haspopup': 'dialog' as const,
+          get 'aria-expanded'() {
+            return isOpenedByThisTrigger() ? 'true' : 'false';
+          },
+          get 'aria-controls'() {
+            return popupId();
+          },
         },
-        'aria-haspopup': 'dialog' as const,
-        get 'aria-expanded'() {
-          return isOpenedByThisTrigger() ? 'true' : 'false';
-        },
-        get 'aria-controls'() {
-          return popupId();
-        },
+        elementProps,
+        getButtonProps,
+      ],
+      get stateAttributesMapping() {
+        return isPressOpenedByThisTrigger()
+          ? pressableTriggerOpenStateMapping
+          : triggerOpenStateMapping;
       },
-      elementProps,
-      getButtonProps,
-    ],
-    get stateAttributesMapping() {
-      return isPressOpenedByThisTrigger()
-        ? pressableTriggerOpenStateMapping
-        : triggerOpenStateMapping;
-    },
-  });
+    });
+  }
 
   const guardAnchor = document.createTextNode('');
 
@@ -274,6 +366,54 @@ function TriggerFocusGuard(props: {
       onFocus={(event: FocusEvent) => props.onFocus(event)}
     />
   );
+}
+
+// The event handlers the direct path binds: those the interaction hooks, the store's trigger
+// props (dismiss) and the button can produce. The user's are chained in.
+const TRIGGER_EVENT_KEYS = [
+  'onClick',
+  'onMouseDown',
+  'onKeyDown',
+  'onKeyUp',
+  'onPointerDown',
+  'onPointerEnter',
+  'onMouseMove',
+];
+
+const TRIGGER_DIRECT_PROPS = createDirectProps(
+  [
+    'render',
+    'class',
+    'style',
+    'disabled',
+    'nativeButton',
+    'handle',
+    'payload',
+    'openOnHover',
+    'delay',
+    'closeDelay',
+    'id',
+    'ref',
+    'children',
+    ...TRIGGER_EVENT_KEYS,
+  ],
+  [
+    'aria-haspopup',
+    'aria-expanded',
+    'aria-controls',
+    'aria-disabled',
+    'tabindex',
+    'tabIndex',
+    CLICK_TRIGGER_IDENTIFIER,
+    'data-disabled',
+    'data-popup-open',
+    'data-pressed',
+  ],
+);
+
+/** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
+function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
 }
 
 export interface PopoverTriggerState {

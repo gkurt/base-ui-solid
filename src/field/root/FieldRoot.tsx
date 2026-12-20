@@ -1,8 +1,14 @@
 // Port of packages/react/src/field/root/FieldRoot.tsx
 // Solid: the component runs once. Props are read lazily, state lives in signals, and the state
 // object and context value expose the changing fields as getters.
-import { createEffect, omit, untrack } from 'solid-js';
+// Solid-only: without a `render` prop the element is rendered with its attributes bound directly
+// and the user's other props spread separately (see `utils/directProps.ts`).
+import { createEffect, isStatic, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { signal } from '../../base-utils/signal';
 import { FieldRootContext } from '../../internals/field-root-context/FieldRootContext';
 import { FieldControlOwnerContext } from '../control/FieldControlOwnerContext';
@@ -32,22 +38,6 @@ function FieldRootInner(componentProps: FieldRoot.Props) {
   const validationDebounceTime = () => componentProps.validationDebounceTime ?? 0;
   const validationMode = () => componentProps.validationMode ?? formContext.validationMode;
   const disabledProp = () => componentProps.disabled ?? false;
-
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'validate',
-    'validationDebounceTime',
-    'validationMode',
-    'name',
-    'disabled',
-    'invalid',
-    'dirty',
-    'touched',
-    'actionsRef',
-    'style',
-  );
 
   const fieldsetContext = useFieldsetRootContext(true);
   const disabledFieldset = () => fieldsetContext?.disabled;
@@ -240,15 +230,62 @@ function FieldRootInner(componentProps: FieldRoot.Props) {
     validation,
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, ROOT_DIRECT_PROPS);
+  const fastPath =
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
   // Solid: the element is rendered inside the providers so its children resolve them.
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement('div', componentProps, {
-        state,
-        props: elementProps,
-        stateAttributesMapping: fieldValidityMapping,
-      }),
-    );
+    untrack(() => {
+      if (!fastPath) {
+        const elementProps = omit(
+          componentProps,
+          'render',
+          'class',
+          'validate',
+          'validationDebounceTime',
+          'validationMode',
+          'name',
+          'disabled',
+          'invalid',
+          'dirty',
+          'touched',
+          'actionsRef',
+          'style',
+        );
+
+        return useRenderElement('div', componentProps, {
+          state,
+          props: elementProps,
+          stateAttributesMapping: fieldValidityMapping,
+        });
+      }
+
+      const ref = useMergedRefs<HTMLDivElement>(
+        untrack(() => componentProps.ref) as any,
+        undefined,
+      );
+      const element = (
+        <div
+          data-disabled={state.disabled ? '' : undefined}
+          data-touched={state.touched ? '' : undefined}
+          data-dirty={state.dirty ? '' : undefined}
+          data-valid={state.valid === true ? '' : undefined}
+          data-invalid={state.valid === false ? '' : undefined}
+          data-filled={state.filled ? '' : undefined}
+          data-focused={state.focused ? '' : undefined}
+          class={resolveClassName(componentProps.class as any, state)}
+          style={resolveStyle(componentProps.style as any, state)}
+          ref={ref ?? undefined}
+        >
+          {componentProps.children}
+        </div>
+      ) as HTMLDivElement;
+      spreadOtherProps(element, componentProps, otherKeys!, ROOT_DIRECT_PROPS);
+      return element;
+    });
 
   return (
     <FieldRootContext value={contextValue}>
@@ -271,6 +308,36 @@ export function FieldRoot(componentProps: FieldRoot.Props): JSX.Element {
     </LabelableProvider>
   );
 }
+
+const ROOT_DIRECT_PROPS = createDirectProps(
+  // The props the root reads itself.
+  [
+    'render',
+    'class',
+    'validate',
+    'validationDebounceTime',
+    'validationMode',
+    'name',
+    'disabled',
+    'invalid',
+    'dirty',
+    'touched',
+    'actionsRef',
+    'style',
+    'ref',
+    'children',
+  ],
+  // The state attributes the root binds itself.
+  [
+    'data-disabled',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+  ],
+);
 
 export interface FieldValidityData {
   state: {

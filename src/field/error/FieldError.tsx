@@ -4,7 +4,7 @@
 //   `errorRef` is released when it unmounts.
 // - `lastRendered` keeps the last rendered error data (upstream: the React node), derived while
 //   rendered instead of set during render; the message element is created from it.
-import { createMemo, For, merge, omit, onCleanup, Show, untrack } from 'solid-js';
+import { createMemo, For, omit, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { FieldRootState } from '../root/FieldRoot';
 import { useFieldRootContext } from '../../internals/field-root-context/FieldRootContext';
@@ -36,8 +36,6 @@ type ErrorValue = string | string[] | null | undefined;
  * Documentation: [Base UI Field](https://base-ui.com/react/components/field)
  */
 export function FieldError(componentProps: FieldError.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'render', 'id', 'class', 'match', 'style');
-
   const defaultId = useBaseUiId(() => componentProps.id);
 
   const fieldRootContext = useFieldRootContext(false);
@@ -109,11 +107,30 @@ export function FieldError(componentProps: FieldError.Props): JSX.Element {
     },
   });
 
-  const state: FieldErrorState = merge(fieldState, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const state: FieldErrorState = {
+    get disabled() {
+      return fieldState.disabled;
+    },
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
     get transitionStatus() {
       return transitionStatus();
     },
-  }) as FieldErrorState;
+  };
 
   return (
     <Show when={mounted()}>
@@ -126,6 +143,9 @@ export function FieldError(componentProps: FieldError.Props): JSX.Element {
         const errorMessage = createMemo(() =>
           renderErrorMessage(rendered() ? error() : lastRendered()[1]),
         );
+
+        // Solid: the element props are created when the error mounts (most errors never do).
+        const elementProps = omit(componentProps, 'render', 'id', 'class', 'match', 'style');
 
         return useRenderElement('div', componentProps, {
           ref: (el: HTMLDivElement) => {

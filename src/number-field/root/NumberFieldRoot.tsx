@@ -8,12 +8,21 @@
 // - `useForcedRerendering` becomes a version signal that the input-value sync effect tracks.
 // - The iOS `inputMode` is derived instead of relayed through an effect.
 // - The hidden input's React `onChange` becomes `onInput` (Solid binds native events).
-import { createEffect, createMemo, merge, omit, onCleanup, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the root element is rendered with its attributes bound
+//   directly (see `utils/directProps.ts`), and the hidden input binds its own props and only
+//   reads the validation attributes from `getValidationProps`.
+import { createEffect, isStatic, omit, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { addEventListener } from '../../base-utils/addEventListener';
 import { useControlled } from '../../base-utils/useControlled';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
-import { visuallyHiddenInput, visuallyHiddenInputPinned } from '../../base-utils/visuallyHidden';
+import {
+  visuallyHiddenInputCss,
+  visuallyHiddenInputPinnedCss,
+} from '../../base-utils/visuallyHidden';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { ownerDocument } from '../../base-utils/owner';
 import { platform } from '../../base-utils/platform';
 import { formatNumber } from '../../base-utils/formatNumber';
@@ -53,33 +62,34 @@ import { handleHiddenInputInvalid } from '../../internals/handleHiddenInputInval
  * Documentation: [Base UI Number Field](https://base-ui.com/react/components/number-field)
  */
 export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'id',
-    'min',
-    'max',
-    'smallStep',
-    'step',
-    'largeStep',
-    'required',
-    'disabled',
-    'readOnly',
-    'form',
-    'name',
-    'defaultValue',
-    'value',
-    'onValueChange',
-    'onValueCommitted',
-    'allowWheelScrub',
-    'snapOnStep',
-    'allowOutOfRange',
-    'format',
-    'locale',
-    'render',
-    'class',
-    'inputRef',
-    'style',
-  );
+  const getElementProps = () =>
+    omit(
+      componentProps,
+      'id',
+      'min',
+      'max',
+      'smallStep',
+      'step',
+      'largeStep',
+      'required',
+      'disabled',
+      'readOnly',
+      'form',
+      'name',
+      'defaultValue',
+      'value',
+      'onValueChange',
+      'onValueCommitted',
+      'allowWheelScrub',
+      'snapOnStep',
+      'allowOutOfRange',
+      'format',
+      'locale',
+      'render',
+      'class',
+      'inputRef',
+      'style',
+    );
   const smallStep = () => componentProps.smallStep ?? 0.1;
   const stepProp = () => componentProps.step ?? 1;
   const largeStep = () => componentProps.largeStep ?? 10;
@@ -398,7 +408,24 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
     },
   );
 
-  const state: NumberFieldRootState = merge(fieldRootContext.state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: NumberFieldRootState = {
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
     get disabled() {
       return disabled();
     },
@@ -417,7 +444,7 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
     get scrubbing() {
       return isScrubbing();
     },
-  }) as NumberFieldRootState;
+  };
 
   const contextValue: NumberFieldRootContext = {
     inputRef,
@@ -469,41 +496,77 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
     onValueCommitted,
   };
 
-  // Solid: `getValidationProps` returns live props, so it is called once.
-  const hiddenInputProps = validation.getValidationProps(disabled, {
-    onFocus: focusInput,
-    onInput(event: InputEvent & { currentTarget: HTMLInputElement }) {
-      // Workaround for https://github.com/react/react/issues/9023
-      if (event.defaultPrevented || disabled() || readOnly()) {
-        return;
+  // Solid: `getValidationProps` returns live props, so it is called once. The hidden input binds
+  // its own props and handlers directly and reads only the validation attributes from it.
+  const hiddenInputValidationProps = validation.getValidationProps(disabled);
+
+  const handleHiddenInput = (event: InputEvent & { currentTarget: HTMLInputElement }) => {
+    // Workaround for https://github.com/react/react/issues/9023
+    if (event.defaultPrevented || disabled() || readOnly()) {
+      return;
+    }
+
+    // Handle browser autofill.
+    const nextValue = event.currentTarget.valueAsNumber;
+    const parsedValue = Number.isNaN(nextValue) ? null : nextValue;
+
+    // `setValue` updates the dirty flag from the stored (clamped) value, so validate with
+    // that same value rather than the raw autofilled one.
+    setValue(parsedValue, createChangeEventDetails(REASONS.none, event));
+    clearErrors(name());
+    validation.change(lastChangedValueRef.current ?? parsedValue);
+  };
+
+  // Solid-only: without a `render` prop, the element is rendered with each attribute bound
+  // directly and the user's other props spread separately (see `utils/directProps.ts`).
+  const otherKeys = getOtherPropKeys(componentProps, ROOT_DIRECT_PROPS);
+  const fastPath =
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
+  // Solid: called from the provider's children, so the element's children resolve the context.
+  const renderElement = () =>
+    untrack(() => {
+      if (!fastPath) {
+        return useRenderElement('div', componentProps, {
+          state,
+          props: getElementProps(),
+          stateAttributesMapping,
+        });
       }
 
-      // Handle browser autofill.
-      const nextValue = event.currentTarget.valueAsNumber;
-      const parsedValue = Number.isNaN(nextValue) ? null : nextValue;
-
-      // `setValue` updates the dirty flag from the stored (clamped) value, so validate with
-      // that same value rather than the raw autofilled one.
-      setValue(parsedValue, createChangeEventDetails(REASONS.none, event));
-      clearErrors(name());
-      validation.change(lastChangedValueRef.current ?? parsedValue);
-    },
-  });
-
-  const hiddenInputStyle = createMemo(() => (name() ? visuallyHiddenInput : visuallyHiddenInputPinned));
-
-  const renderElement = () =>
-    useRenderElement('div', componentProps, {
-      state,
-      props: elementProps,
-      stateAttributesMapping,
+      const ref = useMergedRefs<HTMLDivElement>(
+        untrack(() => componentProps.ref) as any,
+        undefined,
+      );
+      const element = (
+        <div
+          data-disabled={state.disabled ? '' : undefined}
+          data-readonly={state.readOnly ? '' : undefined}
+          data-required={state.required ? '' : undefined}
+          data-scrubbing={state.scrubbing ? '' : undefined}
+          data-valid={state.valid === true ? '' : undefined}
+          data-invalid={state.valid === false ? '' : undefined}
+          data-touched={state.touched ? '' : undefined}
+          data-dirty={state.dirty ? '' : undefined}
+          data-filled={state.filled ? '' : undefined}
+          data-focused={state.focused ? '' : undefined}
+          class={resolveClassName(componentProps.class as any, state)}
+          style={resolveStyle(componentProps.style as any, state)}
+          ref={ref ?? undefined}
+        >
+          {componentProps.children}
+        </div>
+      ) as HTMLDivElement;
+      spreadOtherProps(element, componentProps, otherKeys!, ROOT_DIRECT_PROPS);
+      return element;
     });
 
   return (
     <NumberFieldRootContext value={contextValue}>
       {renderElement()}
       <input
-        {...hiddenInputProps}
         ref={hiddenInputRef ?? undefined}
         type="number"
         form={componentProps.form}
@@ -519,11 +582,65 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
         required={required()}
         aria-hidden="true"
         tabindex={-1}
-        style={hiddenInputStyle()}
+        style={name() ? visuallyHiddenInputCss : visuallyHiddenInputPinnedCss}
+        aria-describedby={hiddenInputValidationProps['aria-describedby']}
+        aria-invalid={ariaValue(hiddenInputValidationProps['aria-invalid'])}
         onInvalid={handleHiddenInputInvalid}
+        onFocus={focusInput}
+        onInput={handleHiddenInput}
       />
     </NumberFieldRootContext>
   );
+}
+
+const ROOT_DIRECT_PROPS = createDirectProps(
+  // The props the root reads itself.
+  [
+    'id',
+    'min',
+    'max',
+    'smallStep',
+    'step',
+    'largeStep',
+    'required',
+    'disabled',
+    'readOnly',
+    'form',
+    'name',
+    'defaultValue',
+    'value',
+    'onValueChange',
+    'onValueCommitted',
+    'allowWheelScrub',
+    'snapOnStep',
+    'allowOutOfRange',
+    'format',
+    'locale',
+    'render',
+    'class',
+    'inputRef',
+    'style',
+    'ref',
+    'children',
+  ],
+  // The state attributes the root binds itself.
+  [
+    'data-disabled',
+    'data-readonly',
+    'data-required',
+    'data-scrubbing',
+    'data-valid',
+    'data-invalid',
+    'data-touched',
+    'data-dirty',
+    'data-filled',
+    'data-focused',
+  ],
+);
+
+/** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
+function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
 }
 
 export interface NumberFieldRootProps extends Omit<

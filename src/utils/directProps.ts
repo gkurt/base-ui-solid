@@ -7,8 +7,10 @@
 // helpers. It keeps the merged path for the cases where the merge decides the outcome:
 // - props passed through a spread at the call site (their key set can change);
 // - a user prop that sets an attribute the component binds itself (the merge decides which wins).
-import { $PROXY } from 'solid-js';
+import { $PROXY, isStatic, untrack } from 'solid-js';
 import { spread } from '@solidjs/web';
+import { makeEventPreventable, mergeProps } from '../merge-props';
+import type { BaseUIEvent } from '../internals/types';
 
 export interface DirectProps {
   /** The props the component reads itself: they are never spread on the element. */
@@ -53,7 +55,47 @@ export function spreadOtherProps(
   otherKeys: string[],
   directProps: DirectProps,
 ) {
-  if (otherKeys.length > 0) {
-    spread(element, [props], true, directProps.skip);
+  if (otherKeys.length === 0) {
+    return;
   }
+  // The user's own listeners get `event.preventBaseUIHandler()`, as `mergeProps` gives every
+  // handler it merges; calling it on a raw listener would throw.
+  const source = otherKeys.some(isEventHandlerKey) ? mergeProps(props, undefined) : props;
+  spread(element, [source], true, directProps.skip);
+}
+
+function isEventHandlerKey(key: string) {
+  const code = key.charCodeAt(2);
+  return key.startsWith('on') && code >= 65 /* A */ && code <= 90 /* Z */;
+}
+
+/** Boolean `aria-*` values become `"true"`/`"false"`, as `mergeProps` writes them. */
+export function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
+}
+
+/**
+ * Chains the user's handler for `key` with the component's own, in `mergeProps` order: the
+ * user's runs first and `event.preventBaseUIHandler()` skips the rest.
+ */
+export function chainHandlers<E extends Event>(
+  props: object,
+  key: string,
+  ...own: Array<((event: any) => void) | undefined>
+): (event: E) => void {
+  return (event) => {
+    const baseUIEvent = makeEventPreventable(event as BaseUIEvent<E>);
+    (props as Record<string, any>)[key]?.(baseUIEvent);
+    for (let i = 0; i < own.length; i += 1) {
+      if (baseUIEvent.baseUIHandlerPrevented) {
+        return;
+      }
+      own[i]?.(baseUIEvent);
+    }
+  };
+}
+
+/** Whether a component renders its default element (no `render` prop). */
+export function isDefaultRender(props: { render?: unknown }) {
+  return isStatic(props, 'render') && untrack(() => props.render) === undefined;
 }

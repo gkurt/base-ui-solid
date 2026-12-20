@@ -11,17 +11,24 @@
 //   script positions server-rendered thumbs before React hydrates; without SSR hydration the
 //   thumbs are positioned by the layout effects alone (hidden until measured).
 // - The forwarded `tabIndex` prop is `tabindex`.
-import { createEffect, createMemo, flush, merge, omit, onCleanup, untrack } from 'solid-js';
+// - Solid-only: the nested input binds its attributes and handlers directly in JSX (its props
+//   come from named component props only, so nothing is spread on it), with its style as CSS
+//   text. Without a `render` prop the thumb element binds its attributes directly too and spreads
+//   only the user's other props (`utils/directProps.ts`).
+import { createEffect, createMemo, flush, isStatic, omit, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import { visuallyHidden } from '../../base-utils/visuallyHidden';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { ownerWindow } from '../../base-utils/owner';
 import { clamp } from '../../base-utils/clamp';
 import { formatNumber } from '../../base-utils/formatNumber';
 import { contains } from '../../base-utils/shadowDom';
 import { signal } from '../../base-utils/signal';
-import type { BaseUIComponentProps, HTMLProps } from '../../internals/types';
-import { mergeProps } from '../../merge-props';
+import type { BaseUIComponentProps, BaseUIEvent, HTMLProps } from '../../internals/types';
+import { makeEventPreventable, mergeProps } from '../../merge-props';
 import { useBaseUiId } from '../../internals/useBaseUiId';
 import { useFormatLocale } from '../../utils/useFormatLocale';
 import { useRenderElement } from '../../internals/useRenderElement';
@@ -52,6 +59,20 @@ import { sliderStateAttributesMapping } from '../root/stateAttributesMapping';
 import * as SliderThumbDataAttributes from './SliderThumbDataAttributes';
 
 const ALL_KEYS = new Set([...COMPOSITE_KEYS, PAGE_UP, PAGE_DOWN]);
+
+// Solid-only: the input's style as CSS text (one `cssText` write instead of one `setProperty`
+// per property).
+const INPUT_CSS = Object.entries({
+  ...visuallyHidden,
+  // So that VoiceOver's focus indicator matches the thumb's position and dimensions
+  top: '0',
+  width: '100%',
+  height: '100%',
+})
+  .map(([property, value]) => `${property}:${value}`)
+  .join(';');
+
+type ThumbInputEvent<E extends Event> = BaseUIEvent<E> & { currentTarget: HTMLInputElement };
 
 type InputEventHandler<E extends Event> = (event: E & { currentTarget: HTMLInputElement }) => void;
 
@@ -99,27 +120,28 @@ function getNewValue(
  * Documentation: [Base UI Slider](https://base-ui.com/react/components/slider)
  */
 export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'children',
-    'class',
-    'aria-describedby',
-    'aria-label',
-    'aria-labelledby',
-    'aria-valuetext',
-    'disabled',
-    'getAriaLabel',
-    'getAriaValueText',
-    'id',
-    'index',
-    'inputRef',
-    'onBlur',
-    'onFocus',
-    'onKeyDown',
-    'tabindex',
-    'style',
-  );
+  const getElementProps = () =>
+    omit(
+      componentProps,
+      'render',
+      'children',
+      'class',
+      'aria-describedby',
+      'aria-label',
+      'aria-labelledby',
+      'aria-valuetext',
+      'disabled',
+      'getAriaLabel',
+      'getAriaValueText',
+      'id',
+      'index',
+      'inputRef',
+      'onBlur',
+      'onFocus',
+      'onKeyDown',
+      'tabindex',
+      'style',
+    );
 
   const id = useBaseUiId(() => componentProps.id as string | undefined);
 
@@ -352,6 +374,18 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
       ? componentProps.getAriaLabel(index())
       : componentProps['aria-label'];
 
+  const ariaValueText = () => {
+    const getAriaValueText = componentProps.getAriaValueText;
+    return typeof getAriaValueText === 'function'
+      ? getAriaValueText(
+          formatNumber(thumbValue(), formatLocale(), rootContext.format),
+          thumbValue(),
+          index(),
+        )
+      : (componentProps['aria-valuetext'] ??
+          getDefaultAriaValueText(sliderValues(), index(), rootContext.format, formatLocale()));
+  };
+
   // Solid: React's `onChange` (see the header).
   function handleChange(event: Event & { currentTarget: HTMLInputElement }) {
     const input = event.currentTarget;
@@ -361,198 +395,146 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
     handleInputChange(nextValue, untrack(index), event);
   }
 
-  const inputProps = mergeProps<HTMLProps>(
-    {
-      get 'aria-label'() {
-        return ariaLabel();
-      },
-      get 'aria-labelledby'() {
-        return (
-          componentProps['aria-labelledby'] ?? (ariaLabel() == null ? rootContext.labelId : undefined)
+  function handleFocus(event: FocusEvent) {
+    const isRestoringFocusVisible = restoringFocusVisibleRef.current;
+    restoringFocusVisibleRef.current = false;
+    setActive(untrack(index));
+    setFocused(true);
+
+    if (isRestoringFocusVisible) {
+      event.stopPropagation();
+    }
+  }
+
+  function handleBlur(event: FocusEvent) {
+    if (restoringFocusVisibleRef.current) {
+      event.stopPropagation();
+      return;
+    }
+
+    setActive(-1);
+
+    // Keep field-level blur logic from running while focus moves to another thumb
+    // of the same slider, so validation doesn't commit mid-interaction.
+    if (thumbRefs.current.some((thumb) => contains(thumb, event.relatedTarget as Element))) {
+      return;
+    }
+
+    setTouched(true);
+    setFocused(false);
+
+    untrack(() => {
+      if (fieldRootContext.validationMode === 'onBlur') {
+        validation.commit(
+          getSliderValue(
+            thumbValue(),
+            index(),
+            state.min,
+            state.max,
+            rootContext.isArrayValue,
+            sliderValues(),
+          ),
         );
-      },
-      get 'aria-describedby'() {
-        return componentProps['aria-describedby'];
-      },
-      get 'aria-orientation'() {
-        return state.orientation;
-      },
-      get 'aria-valuenow'() {
-        return thumbValue();
-      },
-      get 'aria-valuetext'() {
-        const getAriaValueText = componentProps.getAriaValueText;
-        return typeof getAriaValueText === 'function'
-          ? getAriaValueText(
-              formatNumber(thumbValue(), formatLocale(), rootContext.format),
-              thumbValue(),
-              index(),
-            )
-          : (componentProps['aria-valuetext'] ??
-              getDefaultAriaValueText(sliderValues(), index(), rootContext.format, formatLocale()));
-      },
-      get disabled() {
-        return disabled();
-      },
-      get form() {
-        return rootContext.form;
-      },
-      get id() {
-        return inputId();
-      },
-      get max() {
-        return state.max;
-      },
-      get min() {
-        return state.min;
-      },
-      get name() {
-        return rootContext.name;
-      },
-      onInput: handleChange,
-      onChange: handleChange,
-      onFocus(event: FocusEvent) {
-        const isRestoringFocusVisible = restoringFocusVisibleRef.current;
-        restoringFocusVisibleRef.current = false;
-        setActive(untrack(index));
-        setFocused(true);
+      }
+    });
+  }
 
-        if (isRestoringFocusVisible) {
-          event.stopPropagation();
-        }
-      },
-      onBlur(event: FocusEvent) {
-        if (restoringFocusVisibleRef.current) {
-          event.stopPropagation();
-          return;
-        }
+  function handleKeyDown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+    const { key } = event;
 
-        setActive(-1);
+    if (event.defaultPrevented || !ALL_KEYS.has(key)) {
+      return;
+    }
 
-        // Keep field-level blur logic from running while focus moves to another thumb
-        // of the same slider, so validation doesn't commit mid-interaction.
-        if (thumbRefs.current.some((thumb) => contains(thumb, event.relatedTarget as Element))) {
-          return;
-        }
+    if (COMPOSITE_KEYS.has(key)) {
+      event.stopPropagation();
+    }
 
-        setTouched(true);
-        setFocused(false);
+    untrack(() => {
+      const values = sliderValues();
+      const currentIndex = index();
+      const { min, max, step, minStepsBetweenValues } = state;
 
-        untrack(() => {
-          if (fieldRootContext.validationMode === 'onBlur') {
-            validation.commit(
-              getSliderValue(
-                thumbValue(),
-                index(),
-                state.min,
-                state.max,
-                rootContext.isArrayValue,
-                sliderValues(),
-              ),
-            );
-          }
-        });
-      },
-      onKeyDown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
-        const { key } = event;
+      let newValue: number;
+      if (key === END) {
+        newValue =
+          range() && Number.isFinite(values[currentIndex + 1])
+            ? values[currentIndex + 1] - step * minStepsBetweenValues
+            : max;
+      } else if (key === HOME) {
+        newValue =
+          range() && Number.isFinite(values[currentIndex - 1])
+            ? values[currentIndex - 1] + step * minStepsBetweenValues
+            : min;
+      } else {
+        // The remaining keys are the arrow and page keys.
+        const forward =
+          key === ARROW_UP || key === PAGE_UP || key === (rtl() ? ARROW_LEFT : ARROW_RIGHT);
+        newValue = getNewValue(
+          roundValueToStep(thumbValue(), step, min),
+          event.shiftKey || key === PAGE_UP || key === PAGE_DOWN
+            ? rootContext.largeStep
+            : step,
+          forward ? 1 : -1,
+          min,
+          max,
+        );
+      }
 
-        if (event.defaultPrevented || !ALL_KEYS.has(key)) {
-          return;
-        }
+      const input = event.currentTarget as HTMLInputElement;
 
-        if (COMPOSITE_KEYS.has(key)) {
-          event.stopPropagation();
-        }
+      if (!matchesFocusVisible(input)) {
+        restoringFocusVisibleRef.current = true;
+        input.blur();
+        input.focus({
+          preventScroll: true,
+          // Show `:focus-visible` after keyboard interaction, even if the
+          // thumb was previously focused by a pointer.
+          focusVisible: true,
+        } as FocusOptions);
+      }
 
-        untrack(() => {
-          const values = sliderValues();
-          const currentIndex = index();
-          const { min, max, step, minStepsBetweenValues } = state;
+      handleInputChange(newValue, currentIndex, event);
+    });
+    event.preventDefault();
+  }
 
-          let newValue: number;
-          if (key === END) {
-            newValue =
-              range() && Number.isFinite(values[currentIndex + 1])
-                ? values[currentIndex + 1] - step * minStepsBetweenValues
-                : max;
-          } else if (key === HOME) {
-            newValue =
-              range() && Number.isFinite(values[currentIndex - 1])
-                ? values[currentIndex - 1] + step * minStepsBetweenValues
-                : min;
-          } else {
-            // The remaining keys are the arrow and page keys.
-            const forward =
-              key === ARROW_UP || key === PAGE_UP || key === (rtl() ? ARROW_LEFT : ARROW_RIGHT);
-            newValue = getNewValue(
-              roundValueToStep(thumbValue(), step, min),
-              event.shiftKey || key === PAGE_UP || key === PAGE_DOWN
-                ? rootContext.largeStep
-                : step,
-              forward ? 1 : -1,
-              min,
-              max,
-            );
-          }
+  // The user's input handlers run first and can skip the thumb's with `preventBaseUIHandler()`,
+  // as `mergeProps` chains them. The synthetic blur/focus dispatched while restoring
+  // `:focus-visible` is internal and must not be forwarded to the user's handlers.
+  const onInputFocus = (nativeEvent: FocusEvent) => {
+    const event = makeEventPreventable(nativeEvent as ThumbInputEvent<FocusEvent>);
+    if (!restoringFocusVisibleRef.current) {
+      componentProps.onFocus?.(event);
+    }
+    if (!event.baseUIHandlerPrevented) {
+      handleFocus(event);
+    }
+  };
+  const onInputBlur = (nativeEvent: FocusEvent) => {
+    const event = makeEventPreventable(nativeEvent as ThumbInputEvent<FocusEvent>);
+    if (!restoringFocusVisibleRef.current) {
+      componentProps.onBlur?.(event);
+    }
+    if (!event.baseUIHandlerPrevented) {
+      handleBlur(event);
+    }
+  };
+  const onInputKeyDown = (nativeEvent: KeyboardEvent) => {
+    const event = makeEventPreventable(nativeEvent as ThumbInputEvent<KeyboardEvent>);
+    componentProps.onKeyDown?.(event);
+    if (!event.baseUIHandlerPrevented) {
+      handleKeyDown(event);
+    }
+  };
 
-          const input = event.currentTarget as HTMLInputElement;
-
-          if (!matchesFocusVisible(input)) {
-            restoringFocusVisibleRef.current = true;
-            input.blur();
-            input.focus({
-              preventScroll: true,
-              // Show `:focus-visible` after keyboard interaction, even if the
-              // thumb was previously focused by a pointer.
-              focusVisible: true,
-            } as FocusOptions);
-          }
-
-          handleInputChange(newValue, currentIndex, event);
-        });
-        event.preventDefault();
-      },
-      get step() {
-        return state.step;
-      },
-      get style() {
-        return {
-          ...visuallyHidden,
-          // So that VoiceOver's focus indicator matches the thumb's position and dimensions
-          top: '0',
-          width: '100%',
-          height: '100%',
-          'writing-mode': cssWritingMode(),
-        };
-      },
-      get tabindex() {
-        return componentProps.tabindex;
-      },
-      type: 'range',
-      get value() {
-        return thumbValue() ?? '';
-      },
+  // Upstream merges `getValidationProps` into the input props; only its `aria-describedby` and
+  // `aria-invalid` reach the input.
+  const describedProps = validation.getValidationProps(disabled, {
+    get 'aria-describedby'() {
+      return componentProps['aria-describedby'];
     },
-    (props: HTMLProps) => validation.getValidationProps(disabled, props),
-    {
-      // Attached to the `input` (not the thumb wrapper) so `event.currentTarget` is the
-      // input, matching `onKeyDown`. The synthetic blur/focus dispatched while restoring
-      // `:focus-visible` is internal and must not be forwarded to the user's handlers.
-      onFocus(event: FocusEvent & { currentTarget: HTMLInputElement }) {
-        if (!restoringFocusVisibleRef.current) {
-          componentProps.onFocus?.(event);
-        }
-      },
-      onBlur(event: FocusEvent & { currentTarget: HTMLInputElement }) {
-        if (!restoringFocusVisibleRef.current) {
-          componentProps.onBlur?.(event);
-        }
-      },
-      onKeyDown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
-        componentProps.onKeyDown?.(event);
-      },
-    },
-  );
+  } as HTMLProps);
 
   const mergedInputRef = useMergedRefs<HTMLInputElement>(
     inputRef,
@@ -565,11 +547,159 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
     (mergedInputRef as ((instance: HTMLInputElement | null) => void) | null)?.(null);
   });
 
-  const thumbState: SliderThumbState = merge(state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the root's state).
+  const thumbState: SliderThumbState = {
+    get touched() {
+      return state.touched;
+    },
+    get dirty() {
+      return state.dirty;
+    },
+    get valid() {
+      return state.valid;
+    },
+    get filled() {
+      return state.filled;
+    },
+    get focused() {
+      return state.focused;
+    },
+    get activeThumbIndex() {
+      return state.activeThumbIndex;
+    },
     get disabled() {
       return disabled();
     },
-  }) as SliderThumbState;
+    get dragging() {
+      return state.dragging;
+    },
+    get orientation() {
+      return state.orientation;
+    },
+    get max() {
+      return state.max;
+    },
+    get min() {
+      return state.min;
+    },
+    get minStepsBetweenValues() {
+      return state.minStepsBetweenValues;
+    },
+    get step() {
+      return state.step;
+    },
+    get values() {
+      return state.values;
+    },
+  };
+
+  const inputStyle = () => {
+    const writingMode = cssWritingMode();
+    return writingMode ? `${INPUT_CSS};writing-mode:${writingMode}` : INPUT_CSS;
+  };
+
+  const renderInput = () => {
+    return (
+      <input
+        type="range"
+        aria-label={ariaLabel()}
+        aria-labelledby={
+          componentProps['aria-labelledby'] ?? (ariaLabel() == null ? rootContext.labelId : undefined)
+        }
+        aria-describedby={describedProps['aria-describedby']}
+        aria-invalid={ariaValue(describedProps['aria-invalid'])}
+        aria-orientation={state.orientation}
+        aria-valuenow={thumbValue()}
+        aria-valuetext={ariaValueText()}
+        disabled={disabled()}
+        form={rootContext.form}
+        id={inputId()}
+        max={state.max}
+        min={state.min}
+        name={rootContext.name}
+        step={state.step}
+        style={inputStyle()}
+        tabindex={componentProps.tabindex}
+        value={thumbValue() ?? ''}
+        ref={mergedInputRef ?? undefined}
+        onInput={handleChange}
+        onChange={handleChange}
+        onFocus={onInputFocus}
+        onBlur={onInputBlur}
+        onKeyDown={onInputKeyDown}
+      />
+    );
+  };
+
+  const handlePointerDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    // Keep disabled thumbs from writing transient pointer state.
+    if (untrack(disabled)) {
+      return;
+    }
+
+    const isVertical = untrack(vertical);
+    pressedThumbIndexRef.current = untrack(index);
+    pressedThumbCenterOffsetRef.current =
+      (isVertical ? event.clientY : event.clientX) -
+      getMidpoint(event.currentTarget, isVertical);
+  };
+
+  // Solid-only: see the header.
+  const otherKeys = getOtherPropKeys(componentProps, THUMB_DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined
+  ) {
+    const ref = useMergedRefs<HTMLElement>(
+      untrack(() => componentProps.ref) as any,
+      listItemRef as any,
+      thumbRef,
+    );
+    // The user's handler runs first and can skip the thumb's with `preventBaseUIHandler()`, as
+    // `mergeProps` chains them.
+    const onPointerDown = (nativeEvent: PointerEvent) => {
+      const event = makeEventPreventable(
+        nativeEvent as BaseUIEvent<PointerEvent> & { currentTarget: HTMLElement },
+      );
+      (componentProps as Record<string, any>).onPointerDown?.(event);
+      if (!event.baseUIHandlerPrevented) {
+        handlePointerDown(event);
+      }
+    };
+    const style = () => {
+      const userStyle = resolveStyle(componentProps.style as any, thumbState);
+      // The user's style is merged over the thumb's, as `mergeProps` does.
+      return userStyle == null
+        ? thumbStyle()
+        : mergeProps<{ style: any }>({ style: thumbStyle() }, { style: userStyle }).style;
+    };
+    const valid = () => thumbState.valid;
+    const element = (
+      <div
+        id={id()}
+        data-index={index()}
+        data-disabled={thumbState.disabled ? '' : undefined}
+        data-touched={thumbState.touched ? '' : undefined}
+        data-dirty={thumbState.dirty ? '' : undefined}
+        data-valid={valid() === true ? '' : undefined}
+        data-invalid={valid() === false ? '' : undefined}
+        data-filled={thumbState.filled ? '' : undefined}
+        data-focused={thumbState.focused ? '' : undefined}
+        data-dragging={thumbState.dragging ? '' : undefined}
+        data-orientation={thumbState.orientation}
+        class={resolveClassName(componentProps.class as any, thumbState)}
+        style={style()}
+        ref={ref ?? undefined}
+        onPointerDown={onPointerDown}
+      >
+        {componentProps.children}
+        {renderInput()}
+      </div>
+    ) as HTMLDivElement;
+    spreadOtherProps(element, componentProps, otherKeys, THUMB_DIRECT_PROPS);
+    return element;
+  }
 
   return useRenderElement('div', componentProps, {
     state: thumbState,
@@ -582,33 +712,65 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
         children: (
           <>
             {componentProps.children}
-            <input ref={mergedInputRef ?? undefined} {...inputProps} />
+            {renderInput()}
             {/* React-only: the prehydration script rendered with the last `edge` thumb. */}
           </>
         ),
         get id() {
           return id();
         },
-        onPointerDown(event: PointerEvent & { currentTarget: HTMLElement }) {
-          // Keep disabled thumbs from writing transient pointer state.
-          if (untrack(disabled)) {
-            return;
-          }
-
-          const isVertical = untrack(vertical);
-          pressedThumbIndexRef.current = untrack(index);
-          pressedThumbCenterOffsetRef.current =
-            (isVertical ? event.clientY : event.clientX) -
-            getMidpoint(event.currentTarget, isVertical);
-        },
+        onPointerDown: handlePointerDown,
         get style() {
           return thumbStyle();
         },
       },
-      elementProps,
+      getElementProps(),
     ],
     stateAttributesMapping: sliderStateAttributesMapping,
   });
+}
+
+const THUMB_DIRECT_PROPS = createDirectProps(
+  [
+    'render',
+    'children',
+    'class',
+    'aria-describedby',
+    'aria-label',
+    'aria-labelledby',
+    'aria-valuetext',
+    'disabled',
+    'getAriaLabel',
+    'getAriaValueText',
+    'id',
+    'index',
+    'inputRef',
+    'onBlur',
+    'onFocus',
+    'onKeyDown',
+    'tabindex',
+    'style',
+    'ref',
+    // Chained with the thumb's handler, as the merged path does.
+    'onPointerDown',
+  ],
+  [
+    'data-index',
+    'data-disabled',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+    'data-dragging',
+    'data-orientation',
+  ],
+);
+
+/** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
+function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
 }
 
 export interface ThumbMetadata {

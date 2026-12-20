@@ -12,7 +12,10 @@
 //   attribute.
 import { createEffect, createMemo, For, onCleanup, Show, untrack, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { visuallyHiddenInput, visuallyHiddenInputPinned } from '../../base-utils/visuallyHidden';
+import {
+  visuallyHiddenInputCss,
+  visuallyHiddenInputPinnedCss,
+} from '../../base-utils/visuallyHidden';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import { usePreviousValue } from '../../base-utils/usePreviousValue';
 import { isElementDisabled } from '../../base-utils/isElementDisabled';
@@ -633,7 +636,7 @@ export function SelectRootInternal<Value, Multiple extends boolean | undefined =
     },
   };
 
-  const hiddenInputProps = validation.getValidationProps(disabled, {
+  const hiddenInputHandlers = {
     onFocus() {
       // Move focus to the trigger element when the hidden input is focused.
       store.state.triggerElement?.focus({
@@ -695,7 +698,10 @@ export function SelectRootInternal<Value, Multiple extends boolean | undefined =
       store.set('forceMounted', true);
       queueMicrotask(handleChange);
     },
-  });
+  };
+  // Solid: the hidden input binds each prop directly (no spread); these are its validation
+  // attributes (`aria-describedby`, `aria-invalid`).
+  const hiddenInputProps = validation.getValidationProps(disabled, hiddenInputHandlers);
 
   return (
     <SelectRootContext value={store}>
@@ -703,7 +709,10 @@ export function SelectRootInternal<Value, Multiple extends boolean | undefined =
         <SelectDisabledContext value={disabled}>{props.children}</SelectDisabledContext>
       </SelectSelectionContext>
       <input
-        {...hiddenInputProps}
+        onFocus={hiddenInputHandlers.onFocus}
+        onChange={hiddenInputHandlers.onChange}
+        aria-describedby={hiddenInputProps['aria-describedby']}
+        aria-invalid={hiddenInputProps['aria-invalid']}
         id={generatedId() && hiddenInputName() == null ? `${generatedId()}-hidden-input` : undefined}
         form={props.form}
         name={hiddenInputName()}
@@ -720,7 +729,7 @@ export function SelectRootInternal<Value, Multiple extends boolean | undefined =
         required={required() && !(multiple() && hasSelectedValue())}
         readonly={readOnly()}
         ref={ref ?? undefined}
-        style={name() ? visuallyHiddenInput : visuallyHiddenInputPinned}
+        style={name() ? visuallyHiddenInputCss : visuallyHiddenInputPinnedCss}
         onInvalid={handleHiddenInputInvalid}
         tabindex={-1}
         aria-hidden="true"

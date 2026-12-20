@@ -2,7 +2,13 @@
 // Solid: props are read lazily (getters); the component's `ref` stays in the element props. The
 // state and context value are static objects with getters. The element is rendered as the
 // list's child so its children resolve the contexts (PORTING.md).
-import { createEffect, omit, untrack } from 'solid-js';
+// Solid-only: without a `render` prop the element is rendered with its state attributes bound
+// directly and the user's other props spread separately (see `utils/directProps.ts`).
+import { createEffect, isStatic, omit, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { useControlled } from '../../base-utils/useControlled';
 import { warn } from '../../base-utils/warn';
 import { EMPTY_ARRAY } from '../../base-utils/empty';
@@ -24,22 +30,6 @@ const rootStateAttributesMapping = {
  * Documentation: [Base UI Accordion](https://base-ui.com/react/components/accordion)
  */
 export function AccordionRoot<Value = any>(componentProps: AccordionRoot.Props<Value>) {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'disabled',
-    'hiddenUntilFound',
-    'keepMounted',
-    'loopFocus',
-    'onValueChange',
-    'multiple',
-    'orientation',
-    'value',
-    'defaultValue',
-    'style',
-  );
-
   const disabled = () => componentProps.disabled ?? false;
   const orientation = () => componentProps.orientation ?? 'vertical';
 
@@ -119,15 +109,52 @@ export function AccordionRoot<Value = any>(componentProps: AccordionRoot.Props<V
     },
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
   // Solid: called from the list's children, see the header.
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement('div', componentProps, {
+    untrack(() => {
+      if (directPath) {
+        const element = (
+          <div
+            data-disabled={disabled() ? '' : undefined}
+            data-orientation={orientation()}
+            class={resolveClassName(componentProps.class as any, state)}
+            style={resolveStyle(componentProps.style as any, state)}
+            ref={useMergedRefs<HTMLElement>(componentProps.ref as any, undefined) ?? undefined}
+          >
+            {componentProps.children}
+          </div>
+        ) as HTMLElement;
+        spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+        return element;
+      }
+      return useRenderElement('div', componentProps, {
         state,
-        props: elementProps,
+        props: omit(
+          componentProps,
+          'render',
+          'class',
+          'disabled',
+          'hiddenUntilFound',
+          'keepMounted',
+          'loopFocus',
+          'onValueChange',
+          'multiple',
+          'orientation',
+          'value',
+          'defaultValue',
+          'style',
+        ),
         stateAttributesMapping: rootStateAttributesMapping,
-      }),
-    );
+      });
+    });
 
   return (
     <AccordionRootContext value={contextValue}>
@@ -135,6 +162,26 @@ export function AccordionRoot<Value = any>(componentProps: AccordionRoot.Props<V
     </AccordionRootContext>
   );
 }
+
+const DIRECT_PROPS = createDirectProps(
+  [
+    'render',
+    'class',
+    'disabled',
+    'hiddenUntilFound',
+    'keepMounted',
+    'loopFocus',
+    'onValueChange',
+    'multiple',
+    'orientation',
+    'value',
+    'defaultValue',
+    'style',
+    'ref',
+    'children',
+  ],
+  ['data-disabled', 'data-orientation'],
+);
 
 export type AccordionValue<Value = any> = Value[];
 

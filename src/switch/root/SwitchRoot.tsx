@@ -11,15 +11,31 @@
 //   cancels, or a controlled `checked` it doesn't update, leaves the input as it was, as React's
 //   controlled input does.
 // - refs are never called with `null`: the input refs are released on cleanup.
-import { createEffect, merge, omit, onCleanup, Show, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop (and with a non-native button), the root and the hidden
+//   input are rendered with each attribute bound directly and the user's other props spread
+//   separately (see `utils/directProps.ts` and `CheckboxRoot`).
+import { createRenderEffect, isStatic, omit, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../../base-utils/useControlled';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
-import { visuallyHiddenInput, visuallyHiddenInputPinned } from '../../base-utils/visuallyHidden';
-import { EMPTY_OBJECT } from '../../base-utils/empty';
+import {
+  visuallyHiddenInput,
+  visuallyHiddenInputCss,
+  visuallyHiddenInputPinned,
+  visuallyHiddenInputPinnedCss,
+} from '../../base-utils/visuallyHidden';
+import { EMPTY_OBJECT, NOOP } from '../../base-utils/empty';
 import { createLiveProps } from '../../base-utils/createLiveProps';
 import { useRenderElement } from '../../internals/useRenderElement';
-import type { BaseUIComponentProps, HTMLProps, NonNativeButtonProps } from '../../internals/types';
+import type {
+  BaseUIComponentProps,
+  BaseUIEvent,
+  HTMLProps,
+  NonNativeButtonProps,
+} from '../../internals/types';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { useBaseUiId } from '../../internals/useBaseUiId';
 import { useButton } from '../../internals/use-button';
 import { SwitchRootContext } from './SwitchRootContext';
@@ -39,7 +55,7 @@ import { REASONS } from '../../internals/reasons';
 import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { useValueChanged } from '../../internals/useValueChanged';
 import { handleHiddenInputInvalid } from '../../internals/handleHiddenInputInvalid';
-import { mergeProps } from '../../merge-props';
+import { makeEventPreventable, mergeProps } from '../../merge-props';
 
 type InputEvent<E extends Event> = E & { currentTarget: HTMLInputElement };
 type RefProp<T> = ((instance: T) => void) | { current: T | null } | undefined;
@@ -51,26 +67,27 @@ type RefProp<T> = ((instance: T) => void) | { current: T | null } | undefined;
  * Documentation: [Base UI Switch](https://base-ui.com/react/components/switch)
  */
 export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'checked',
-    'class',
-    'defaultChecked',
-    'aria-labelledby',
-    'form',
-    'id',
-    'inputRef',
-    'name',
-    'nativeButton',
-    'onCheckedChange',
-    'readOnly',
-    'required',
-    'disabled',
-    'render',
-    'uncheckedValue',
-    'value',
-    'style',
-  );
+  const getElementProps = () =>
+    omit(
+      componentProps,
+      'checked',
+      'class',
+      'defaultChecked',
+      'aria-labelledby',
+      'form',
+      'id',
+      'inputRef',
+      'name',
+      'nativeButton',
+      'onCheckedChange',
+      'readOnly',
+      'required',
+      'disabled',
+      'render',
+      'uncheckedValue',
+      'value',
+      'style',
+    );
 
   const nativeButton = () => componentProps.nativeButton ?? false;
   const readOnly = () => componentProps.readOnly ?? false;
@@ -122,14 +139,17 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
   // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
   onCleanup(fieldRootContext.registerFilledSource(checked));
 
-  useValueChanged(checked, () => {
-    // Solid: runs in an effect callback, so the latest values are read untracked.
-    const currentChecked = untrack(checked);
-    clearErrors(untrack(name));
-    setDirty(currentChecked !== untrack(() => fieldRootContext.validityData.initialValue));
+  // Solid: outside a form and a field there is nothing to notify, so the effect is not created.
+  if (clearErrors !== NOOP || setDirty !== NOOP || validation.change !== NOOP) {
+    useValueChanged(checked, () => {
+      // Solid: runs in an effect callback, so the latest values are read untracked.
+      const currentChecked = untrack(checked);
+      clearErrors(untrack(name));
+      setDirty(currentChecked !== untrack(() => fieldRootContext.validityData.initialValue));
 
-    validation.change(currentChecked);
-  });
+      validation.change(currentChecked);
+    });
+  }
 
   // Solid: refs are never called with `null`, so the element refs are released on cleanup.
   onCleanup(() => {
@@ -140,14 +160,15 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
     switchRef.current = null;
   });
 
-  const { getButtonProps, buttonRef } = useButton({
-    get disabled() {
-      return disabled();
-    },
-    get native() {
-      return nativeButton();
-    },
-  });
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } =
+    useButton({
+      get disabled() {
+        return disabled();
+      },
+      get native() {
+        return nativeButton();
+      },
+    });
   const ariaLabelledBy = useAriaLabelledBy(
     () => componentProps['aria-labelledby'],
     () => labelableContext.labelId,
@@ -236,7 +257,7 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
     setCheckedState(nextChecked);
   };
 
-  const inputProps = mergeProps<HTMLProps>(
+  const getInputProps = () => mergeProps<HTMLProps>(
     validation.getValidationProps(disabled),
     {
       get checked() {
@@ -283,7 +304,24 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
     ),
   );
 
-  const state: SwitchRootState = merge(fieldRootContext.state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: SwitchRootState = {
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
     get checked() {
       return checked();
     },
@@ -296,7 +334,7 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
     get required() {
       return required();
     },
-  }) as SwitchRootState;
+  };
 
   // Solid: called from the provider's children, see the header.
   const renderElement = () =>
@@ -306,7 +344,7 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
         ref: [switchRef, buttonRef],
         props: [
           rootProps,
-          elementProps,
+          getElementProps(),
           getButtonProps,
           // Solid: `getValidationProps` copies the props it receives into a memo, which would
           // re-create `children` whenever a prop changes, so they skip the copy.
@@ -321,21 +359,228 @@ export function SwitchRoot(componentProps: SwitchRoot.Props): JSX.Element {
       }),
     );
 
-  return (
-    <SwitchRootContext value={state}>
-      {renderElement()}
-      <Show when={!checked() && name() && componentProps.uncheckedValue !== undefined}>
-        <input
-          type="hidden"
-          form={componentProps.form}
-          name={name()}
-          value={componentProps.uncheckedValue}
-          disabled={disabled()}
-        />
-      </Show>
-      <input {...inputProps} />
-    </SwitchRootContext>
+  const renderUncheckedInput = () => (
+    <Show when={!checked() && name() && componentProps.uncheckedValue !== undefined}>
+      <input
+        type="hidden"
+        form={componentProps.form}
+        name={name()}
+        value={componentProps.uncheckedValue}
+        disabled={disabled()}
+      />
+    </Show>
   );
+
+  // Solid-only: see the header. The merged path is kept for a `render` prop, `nativeButton`,
+  // props passed through a spread and a prop that sets an attribute the root also sets.
+  const otherKeys = getOtherPropKeys(componentProps, ROOT_DIRECT_PROPS);
+  const fastPath =
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined &&
+    !untrack(nativeButton);
+
+  if (!fastPath) {
+    const inputProps = getInputProps();
+    return (
+      <SwitchRootContext value={state}>
+        {renderElement()}
+        {renderUncheckedInput()}
+        <input {...inputProps} />
+      </SwitchRootContext>
+    );
+  }
+
+  // The root's and the user's handlers, chained (the user's first), wrapped by the button's, as
+  // `mergeProps` chains them (see `CheckboxRoot`).
+  const chained =
+    <K extends 'onClick' | 'onFocus' | 'onBlur'>(key: K) =>
+    (event: BaseUIEvent<any>) => {
+      makeEventPreventable(event);
+      (componentProps as Record<string, any>)[key]?.(event);
+      if (!event.baseUIHandlerPrevented) {
+        (rootProps[key] as (event: any) => void)(event);
+      }
+    };
+  const buttonHandlers = getButtonEventHandlers({
+    onClick: chained('onClick'),
+    onKeyDown: (event) => (componentProps as Record<string, any>).onKeyDown?.(event),
+    onMouseDown: (event) => (componentProps as Record<string, any>).onMouseDown?.(event),
+    onKeyUp: (event) => (componentProps as Record<string, any>).onKeyUp?.(event),
+    onPointerDown: (event) => (componentProps as Record<string, any>).onPointerDown?.(event),
+  });
+  const onFocus = chained('onFocus');
+  const onBlur = chained('onBlur');
+  // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers, so its
+  // `onKeyDown` runs first.
+  const onKeyDown = (nativeEvent: KeyboardEvent) => {
+    const event = makeEventPreventable(nativeEvent as BaseUIEvent<KeyboardEvent>);
+    focusableWhenDisabledProps.onKeyDown(event);
+    if (!event.baseUIHandlerPrevented) {
+      buttonHandlers.onKeyDown(event);
+    }
+  };
+  const describedProps = validation.getValidationProps(disabled, componentProps as HTMLProps);
+  const inputDescribedProps = validation.getValidationProps(disabled);
+  const rootRef = useMergedRefs<HTMLElement>(
+    untrack(() => componentProps.ref) as RefProp<HTMLElement>,
+    switchRef,
+    buttonRef,
+  );
+
+  // Solid: the elements are created as the provider's children, so their children resolve the
+  // context.
+  const renderFastPath = () => {
+    const valid = () => state.valid;
+
+    const root = (
+      <span
+        id={id()}
+        role="switch"
+        aria-checked={checked() ? 'true' : 'false'}
+        aria-readonly={readOnly() ? 'true' : undefined}
+        aria-required={required() ? 'true' : undefined}
+        aria-labelledby={ariaLabelledBy()}
+        aria-describedby={describedProps['aria-describedby']}
+        aria-invalid={ariaValue(describedProps['aria-invalid'])}
+        aria-disabled={ariaValue(focusableWhenDisabledProps['aria-disabled'])}
+        tabindex={focusableWhenDisabledProps.tabindex}
+        data-checked={checked() ? '' : undefined}
+        data-unchecked={checked() ? undefined : ''}
+        data-disabled={disabled() ? '' : undefined}
+        data-readonly={readOnly() ? '' : undefined}
+        data-required={required() ? '' : undefined}
+        data-valid={valid() === true ? '' : undefined}
+        data-invalid={valid() === false ? '' : undefined}
+        data-touched={state.touched ? '' : undefined}
+        data-dirty={state.dirty ? '' : undefined}
+        data-filled={state.filled ? '' : undefined}
+        data-focused={state.focused ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={rootRef!}
+        onClick={buttonHandlers.onClick}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onKeyDown={onKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onPointerDown={buttonHandlers.onPointerDown}
+        onFocus={onFocus}
+        onBlur={onBlur}
+      >
+        {componentProps.children}
+      </span>
+    ) as HTMLSpanElement;
+    spreadOtherProps(root, componentProps, otherKeys, ROOT_DIRECT_PROPS);
+
+    const input = (
+      <input
+        type="checkbox"
+        tabindex={-1}
+        aria-hidden="true"
+        checked={checked()}
+        disabled={disabled()}
+        form={componentProps.form}
+        id={controlId()}
+        name={name()}
+        required={required()}
+        style={name() ? visuallyHiddenInputCss : visuallyHiddenInputPinnedCss}
+        aria-describedby={inputDescribedProps['aria-describedby']}
+        aria-invalid={ariaValue(inputDescribedProps['aria-invalid'])}
+        ref={handleInputRef!}
+        onInvalid={handleHiddenInputInvalid}
+        onClick={(event: InputEvent<MouseEvent>) => {
+          // The click dispatched from the root's `onClick` is an implementation detail
+          // and must not reach ancestors, which already receive the original click.
+          event.stopPropagation();
+          // Solid: see `handleInputChange`.
+          handleInputChange(event);
+        }}
+        onFocus={() => {
+          switchRef.current?.focus();
+        }}
+      />
+    ) as HTMLInputElement;
+    // React <19 sets an empty value if `undefined` is passed explicitly
+    // To avoid this, we only set the value if it's defined
+    if (!isStatic(componentProps, 'value') || untrack(() => componentProps.value) !== undefined) {
+      createRenderEffect(
+        () => componentProps.value,
+        (nextValue) => {
+          if (nextValue === undefined) {
+            input.removeAttribute('value');
+          } else {
+            input.value = nextValue;
+          }
+        },
+      );
+    }
+
+    return [root, renderUncheckedInput(), input];
+  };
+
+  return <SwitchRootContext value={state}>{untrack(renderFastPath)}</SwitchRootContext>;
+}
+
+const ROOT_DIRECT_PROPS = createDirectProps(
+  // The props the root reads itself.
+  [
+    'checked',
+    'class',
+    'defaultChecked',
+    'aria-labelledby',
+    'form',
+    'id',
+    'inputRef',
+    'name',
+    'nativeButton',
+    'onCheckedChange',
+    'readOnly',
+    'required',
+    'disabled',
+    'render',
+    'uncheckedValue',
+    'value',
+    'style',
+    'ref',
+    'children',
+    // Chained with the root's and the button's handlers, as the merged path does.
+    'onClick',
+    'onKeyDown',
+    'onKeyUp',
+    'onPointerDown',
+    'onMouseDown',
+    'onFocus',
+    'onBlur',
+    // Merged into the bound value by `getValidationProps`.
+    'aria-describedby',
+    'aria-invalid',
+  ],
+  // The attributes the root binds itself.
+  [
+    'role',
+    'aria-checked',
+    'aria-readonly',
+    'aria-required',
+    'aria-disabled',
+    'tabindex',
+    'tabIndex',
+    'data-checked',
+    'data-unchecked',
+    'data-disabled',
+    'data-readonly',
+    'data-required',
+    'data-valid',
+    'data-invalid',
+    'data-touched',
+    'data-dirty',
+    'data-filled',
+    'data-focused',
+  ],
+);
+
+/** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
+function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
 }
 
 export interface SwitchRootState extends FieldRootState {

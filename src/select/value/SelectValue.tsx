@@ -1,11 +1,22 @@
 // Port of packages/react/src/select/value/SelectValue.tsx
 // Solid: a plain function component; the component's `ref` stays in the element props. The
 // children are a reactive expression (merged `children` resolve untracked), and the
-// `hasNullItemLabel` selector, whose argument changes, is read through `store.select`.
-import { omit, onCleanup } from 'solid-js';
+// `hasNullItemLabel` selector, whose argument changes, is read through `store.select`. Without a
+// `render` prop, the element is rendered with its attributes bound directly (Solid-only, see
+// `CheckboxRoot`).
+import { omit, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import {
+  createDirectProps,
+  getOtherPropKeys,
+  spreadOtherProps,
+  isDefaultRender,
+} from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { useSelectRootContext } from '../root/SelectRootContext';
 import { resolveMultipleLabels, resolveSelectedLabel } from '../../internals/resolveValueLabel';
 import type { StateAttributesMapping } from '../../internals/getStateAttributesProps';
@@ -21,8 +32,6 @@ const stateAttributesMapping: StateAttributesMapping<SelectValueState> = {
  * Documentation: [Base UI Select](https://base-ui.com/react/components/select)
  */
 export function SelectValue(componentProps: SelectValue.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'class', 'render', 'children', 'placeholder', 'style');
-
   const store = useSelectRootContext();
 
   const value = store.useState('selectedValue');
@@ -69,18 +78,47 @@ export function SelectValue(componentProps: SelectValue.Props): JSX.Element {
     }
   });
 
+  const setValueElement = (element: HTMLSpanElement) => {
+    valueElement = element;
+  };
+
+  const otherKeys = getOtherPropKeys(componentProps, VALUE_DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    isDefaultRender(componentProps)
+  ) {
+    const ref = useMergedRefs<HTMLSpanElement>(
+      untrack(() => componentProps.ref) as any,
+      store.context.valueRef as { current: HTMLSpanElement | null },
+      setValueElement,
+    );
+    const element = (
+      <span
+        data-placeholder={state.placeholder ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={ref!}
+      >
+        {children()}
+      </span>
+    ) as HTMLSpanElement;
+    spreadOtherProps(element, componentProps, otherKeys, VALUE_DIRECT_PROPS);
+    return element;
+  }
+
+  const elementProps = omit(componentProps, 'class', 'render', 'children', 'placeholder', 'style');
   return useRenderElement('span', componentProps, {
     state,
-    ref: [
-      store.context.valueRef,
-      (element: HTMLSpanElement) => {
-        valueElement = element;
-      },
-    ],
+    ref: [store.context.valueRef, setValueElement],
     props: [{ children: <>{children()}</> }, elementProps],
     stateAttributesMapping,
   });
 }
+
+const VALUE_DIRECT_PROPS = createDirectProps(
+  ['render', 'class', 'style', 'ref', 'children', 'placeholder'],
+  ['data-placeholder'],
+);
 
 export interface SelectValueState {
   /**

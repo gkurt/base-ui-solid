@@ -1,13 +1,20 @@
 // Port of packages/react/src/field/label/FieldLabel.tsx
 // Solid: the state is a getter object and the label props are live; `ref` is a prop.
 // `nativeLabel` picks the label behavior once at setup (see `useLabel`).
-import { createEffect, merge, omit } from 'solid-js';
+// Solid-only: without a `render` prop the element is rendered with its attributes bound directly
+// and the user's other props spread separately (see `utils/directProps.ts`).
+import { createEffect, isStatic, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { makeEventPreventable } from '../../merge-props';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { error } from '../../base-utils/error';
 import type { FieldRootState } from '../root/FieldRoot';
 import { useFieldRootContext } from '../../internals/field-root-context/FieldRootContext';
 import { fieldValidityMapping } from '../../internals/field-constants/constants';
-import type { BaseUIComponentProps } from '../../internals/types';
+import type { BaseUIComponentProps, BaseUIEvent } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { useLabel } from '../../internals/labelable-provider/useLabel';
 import { useFieldItemContext } from '../item/FieldItemContext';
@@ -19,17 +26,33 @@ import { useFieldItemContext } from '../item/FieldItemContext';
  * Documentation: [Base UI Field](https://base-ui.com/react/components/field)
  */
 export function FieldLabel(componentProps: FieldLabel.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'render', 'class', 'style', 'id', 'nativeLabel');
   const nativeLabel = () => componentProps.nativeLabel ?? true;
 
   const fieldRootContext = useFieldRootContext(false);
   const fieldItemContext = useFieldItemContext();
 
-  const state: FieldLabelState = merge(fieldRootContext.state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: FieldLabelState = {
     get disabled() {
-      return fieldRootContext.disabled || fieldItemContext.disabled;
+      return (fieldRootContext.disabled || fieldItemContext.disabled) as boolean;
     },
-  }) as FieldLabelState;
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
+  };
 
   const labelRef = { current: null as HTMLElement | null };
   const labelProps = useLabel({
@@ -67,17 +90,94 @@ export function FieldLabel(componentProps: FieldLabel.Props): JSX.Element {
     });
   }
 
-  const element = useRenderElement('label', componentProps, {
-    ref: (el: HTMLElement) => {
-      labelRef.current = el;
-    },
-    state,
-    props: [labelProps, elementProps],
-    stateAttributesMapping: fieldValidityMapping,
-  });
+  const setLabelRef = (el: HTMLElement) => {
+    labelRef.current = el;
+  };
 
+  const otherKeys = getOtherPropKeys(componentProps, LABEL_DIRECT_PROPS);
+  if (
+    otherKeys === undefined ||
+    !isStatic(componentProps, 'render') ||
+    untrack(() => componentProps.render) !== undefined
+  ) {
+    const elementProps = omit(componentProps, 'render', 'class', 'style', 'id', 'nativeLabel');
+
+    return useRenderElement('label', componentProps, {
+      ref: setLabelRef,
+      state,
+      props: [labelProps, elementProps],
+      stateAttributesMapping: fieldValidityMapping,
+    });
+  }
+
+  const userProps = componentProps as Record<string, any>;
+  // The user's handler runs first and can skip the label's with `preventBaseUIHandler()`, as
+  // `mergeProps` chains them.
+  const chained = (key: 'onClick' | 'onMouseDown' | 'onPointerDown') => {
+    const internal = labelProps[key] as ((event: Event) => void) | undefined;
+    return (event: BaseUIEvent<any>) => {
+      makeEventPreventable(event);
+      userProps[key]?.(event);
+      if (internal && !event.baseUIHandlerPrevented) {
+        internal(event);
+      }
+    };
+  };
+  const ref = useMergedRefs<HTMLElement>(untrack(() => componentProps.ref) as any, setLabelRef);
+
+  const element = (
+    <label
+      id={labelProps.id}
+      for={labelProps.for}
+      data-disabled={state.disabled ? '' : undefined}
+      data-touched={state.touched ? '' : undefined}
+      data-dirty={state.dirty ? '' : undefined}
+      data-valid={state.valid === true ? '' : undefined}
+      data-invalid={state.valid === false ? '' : undefined}
+      data-filled={state.filled ? '' : undefined}
+      data-focused={state.focused ? '' : undefined}
+      class={resolveClassName(componentProps.class as any, state)}
+      style={resolveStyle(componentProps.style as any, state)}
+      ref={ref ?? undefined}
+      onClick={chained('onClick')}
+      onMouseDown={chained('onMouseDown')}
+      onPointerDown={chained('onPointerDown')}
+    >
+      {componentProps.children}
+    </label>
+  ) as HTMLLabelElement;
+  spreadOtherProps(element, componentProps, otherKeys, LABEL_DIRECT_PROPS);
   return element;
 }
+
+const LABEL_DIRECT_PROPS = createDirectProps(
+  // The props the label reads itself.
+  [
+    'render',
+    'class',
+    'style',
+    'id',
+    'nativeLabel',
+    'ref',
+    'children',
+    // Chained with the label's handlers, as the merged path does.
+    'onClick',
+    'onMouseDown',
+    'onPointerDown',
+  ],
+  // The attributes the label binds itself.
+  [
+    'for',
+    'htmlFor',
+    'data-disabled',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+  ],
+);
 
 export interface FieldLabelState extends FieldRootState {}
 

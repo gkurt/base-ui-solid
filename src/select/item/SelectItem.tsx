@@ -8,6 +8,8 @@
 //   the event itself.
 // - The context value is a static object with getters, and the element renders inside the
 //   provider so `Select.ItemText` and `Select.ItemIndicator` resolve it.
+// - Without a `render` prop, the element is rendered with its attributes bound directly (see
+//   `renderFastPath`).
 import { createMemo, omit, untrack } from 'solid-js';
 import { useSelection } from '../../base-utils/store/useStore';
 import type { JSX } from '@solidjs/web';
@@ -15,10 +17,20 @@ import { useSelectRootContext } from '../root/SelectRootContext';
 import { useCompositeListItem } from '../../internals/composite/list/useCompositeListItem';
 import type {
   BaseUIComponentProps,
-  HTMLProps,
   NonNativeButtonProps,
 } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
+import {
+  createDirectProps,
+  getOtherPropKeys,
+  spreadOtherProps,
+  isDefaultRender,
+} from '../../utils/directProps';
+import { useMergedRefsN } from '../../base-utils/useMergedRefs';
+import { makeEventPreventable } from '../../merge-props';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
+import type { BaseUIEvent } from '../../internals/types';
 import { SelectItemContext } from './SelectItemContext';
 import { useButton } from '../../internals/use-button';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
@@ -83,7 +95,7 @@ export function SelectItemPlain(componentProps: SelectItemPlainProps): JSX.Eleme
   const pointerTypeRef: { current: string } = { current: 'mouse' };
   const allowMouseSelectionRef = { current: false };
 
-  const { getButtonProps, buttonRef } = useButton({
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } = useButton({
     get disabled() {
       return disabled();
     },
@@ -138,7 +150,7 @@ export function SelectItemPlain(componentProps: SelectItemPlainProps): JSX.Eleme
     store.context.selectionRef.current.dragY = 0;
   }
 
-  const defaultProps: HTMLProps = {
+  const defaultProps = {
     role: 'option',
     get 'aria-selected'() {
       return selected() ? 'true' : 'false';
@@ -265,8 +277,145 @@ export function SelectItemPlain(componentProps: SelectItemPlainProps): JSX.Eleme
       ],
     });
 
-  return <SelectItemContext value={contextValue}>{renderElement()}</SelectItemContext>;
+  // Solid-only: the common case binds the element's attributes directly in JSX instead of merging
+  // the props layers (see `CheckboxRoot`). The values and handlers are the merged path's, chained
+  // in the order `mergeProps` chains them. The merged path is kept for a `render` prop,
+  // `nativeButton`, props passed through a spread and a prop that sets a bound attribute.
+  const otherKeys = getOtherPropKeys(componentProps, ITEM_DIRECT_PROPS);
+  const fastPath =
+    otherKeys !== undefined &&
+    isDefaultRender(componentProps) &&
+    !untrack(() => componentProps.nativeButton);
+
+  if (!fastPath) {
+    return <SelectItemContext value={contextValue}>{renderElement()}</SelectItemContext>;
+  }
+
+  // The root's item props (list navigation): a live bag whose handlers are read when the event
+  // fires, as the merged path reads them.
+  const itemProps = untrack(itemRoot).props as Record<string, ((event: any) => void) | undefined>;
+  const userProps = componentProps as Record<string, any>;
+  // `[elementProps, defaultProps, itemProps]` chained rightmost first, as `mergeProps` does.
+  const external =
+    (key: string, own: ((event: any) => void) | undefined, root: boolean) =>
+    (event: any) =>
+      runHandlers(event, userProps[key], own, root ? itemProps[key] : undefined);
+  const buttonHandlers = getButtonEventHandlers({
+    onClick: external('onClick', defaultProps.onClick, false),
+    onKeyDown: external('onKeyDown', defaultProps.onKeyDown, false),
+    onPointerDown: external('onPointerDown', defaultProps.onPointerDown, false),
+    onMouseDown: (event) => userProps.onMouseDown?.(event),
+    onKeyUp: (event) => userProps.onKeyUp?.(event),
+  });
+  // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers.
+  const onKeyDown = (event: KeyboardEvent) =>
+    runHandlers(event, focusableWhenDisabledProps.onKeyDown, buttonHandlers.onKeyDown);
+  const onFocus = external('onFocus', undefined, true);
+  const onMouseMove = external('onMouseMove', undefined, true);
+  const onPointerLeave = external('onPointerLeave', undefined, true);
+  const onPointerEnter = external('onPointerEnter', defaultProps.onPointerEnter, false);
+  const onPointerMove = external('onPointerMove', defaultProps.onPointerMove, false);
+  const onMouseUp = external('onMouseUp', defaultProps.onMouseUp, false);
+
+  const userRef = untrack(() => userProps.ref);
+  const setItemRef = (element: HTMLElement) => {
+    itemRef.current = element;
+  };
+  const ref = useMergedRefsN<HTMLElement>([userRef, buttonRef, listItem.ref, setItemRef]);
+
+  // Solid: the element is created as the provider's child, so its children resolve the context.
+  const renderFastPath = () => {
+    const element = (
+      <div
+        role="option"
+        aria-selected={selected() ? 'true' : 'false'}
+        aria-disabled={focusableWhenDisabledProps['aria-disabled'] ? 'true' : undefined}
+        tabindex={activeWhileOpen() ? 0 : -1}
+        data-disabled={disabled() ? '' : undefined}
+        data-selected={selected() ? '' : undefined}
+        data-highlighted={highlighted() ? '' : undefined}
+        class={resolveClassName(userProps.class, state)}
+        style={resolveStyle(userProps.style, state)}
+        ref={ref!}
+        onClick={buttonHandlers.onClick}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onKeyDown={onKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onPointerDown={buttonHandlers.onPointerDown}
+        onFocus={onFocus}
+        onMouseMove={onMouseMove}
+        onPointerLeave={onPointerLeave}
+        onPointerEnter={onPointerEnter}
+        onPointerMove={onPointerMove}
+        onMouseUp={onMouseUp}
+      >
+        {componentProps.children}
+      </div>
+    ) as HTMLDivElement;
+    spreadOtherProps(element, componentProps, otherKeys!, ITEM_DIRECT_PROPS);
+    return element;
+  };
+
+  return <SelectItemContext value={contextValue}>{renderFastPath()}</SelectItemContext>;
 }
+
+/**
+ * Solid-only: calls the handlers in order (the order `mergeProps` chains them, rightmost first)
+ * until one calls `event.preventBaseUIHandler()`.
+ */
+function runHandlers(
+  event: Event,
+  ...handlers: Array<((event: any) => void) | undefined>
+) {
+  const baseUIEvent = makeEventPreventable(event as BaseUIEvent<Event>);
+  for (let i = 0; i < handlers.length; i += 1) {
+    const handler = handlers[i];
+    if (handler) {
+      handler(event);
+      if (baseUIEvent.baseUIHandlerPrevented) {
+        return;
+      }
+    }
+  }
+}
+
+const ITEM_DIRECT_PROPS = createDirectProps(
+  // The props the item reads itself.
+  [
+    'render',
+    'class',
+    'style',
+    'value',
+    'label',
+    'disabled',
+    'nativeButton',
+    'ref',
+    'children',
+    // Chained with the item's, the root's and the button's handlers.
+    'onClick',
+    'onKeyDown',
+    'onKeyUp',
+    'onPointerDown',
+    'onMouseDown',
+    'onFocus',
+    'onMouseMove',
+    'onPointerLeave',
+    'onPointerEnter',
+    'onPointerMove',
+    'onMouseUp',
+  ],
+  // The attributes the item binds itself.
+  [
+    'role',
+    'aria-selected',
+    'aria-disabled',
+    'tabindex',
+    'tabIndex',
+    'data-disabled',
+    'data-selected',
+    'data-highlighted',
+  ],
+);
 
 /**
  * An individual option in the select popup.

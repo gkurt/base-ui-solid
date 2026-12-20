@@ -8,7 +8,13 @@
 // - The dev check for a disabled rendered element runs when `disabled` changes (upstream: after
 //   every commit).
 // - Events are native: `event.nativeEvent` is the event itself.
-import { createEffect, omit, onCleanup, Show, untrack } from 'solid-js';
+// - Solid-only: with no `render` prop (and outside a filterable menu) the `<div>` is rendered with
+//   its attributes bound directly (see the direct path at the end of `MenuSubmenuTriggerPlain`).
+import { createEffect, isStatic, omit, onCleanup, Show, untrack } from 'solid-js';
+import { useMergedRefsN } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { useSelection } from '../../base-utils/store/useStore';
 import type { JSX } from '@solidjs/web';
 import { isElementDisabled } from '../../base-utils/isElementDisabled';
@@ -18,7 +24,7 @@ import { platform } from '../../base-utils/platform';
 import { getTarget } from '../../base-utils/shadowDom';
 import { createLiveProps } from '../../base-utils/createLiveProps';
 import { useMenuFilterItem } from '../filter-root/MenuFilterContext';
-import { mergeProps } from '../../merge-props';
+import { mergeProps, mergePropsN } from '../../merge-props';
 import { safePolygon } from '../../utils/popups/interactions/safePolygon';
 import { useClick } from '../../utils/popups/interactions/useClick';
 import { useHoverTriggerInteraction } from '../../utils/popups/interactions/useHoverTriggerInteraction';
@@ -27,7 +33,7 @@ import { useMenuRootContext } from '../root/MenuRootContext';
 import { useBaseUiId } from '../../internals/useBaseUiId';
 import { triggerOpenStateMapping } from '../../utils/popups/popupStateMapping';
 import { useCompositeListItem } from '../../internals/composite/list/useCompositeListItem';
-import { useMenuItem } from '../item/useMenuItem';
+import { MENU_ITEM_EVENT_KEYS, useMenuItem } from '../item/useMenuItem';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { useMenuPositionerContext } from '../positioner/MenuPositionerContext';
 import { useTriggerRegistration } from '../../utils/popups/popupStoreUtils';
@@ -37,20 +43,18 @@ import { createChangeEventDetails } from '../../internals/createBaseUIEventDetai
 
 const VOICE_OVER_EXPANDED_PROPS = { 'aria-expanded': undefined };
 
-function MenuSubmenuTriggerPlain(componentProps: MenuSubmenuTrigger.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'style',
-    'label',
-    'id',
-    'nativeButton',
-    'openOnHover',
-    'delay',
-    'closeDelay',
-    'disabled',
-  );
+type RefCallback = (instance: HTMLElement) => void;
+
+// Solid: the user's props and the filter's ref (which wraps the user's `ref`) are passed apart, so
+// the direct path reads the user's own props object (a spread at the call site would make them a
+// merged proxy). A filterable menu passes its merged props (`direct: false`).
+function MenuSubmenuTriggerPlain(wrapperProps: {
+  props: MenuSubmenuTrigger.Props;
+  filterRef: RefCallback | undefined;
+  direct: boolean;
+}): JSX.Element {
+  // eslint-disable-next-line solid/reactivity
+  const { props: componentProps, filterRef, direct } = wrapperProps;
   const nativeButton = () => componentProps.nativeButton ?? false;
   const openOnHover = () => componentProps.openOnHover ?? true;
   const delay = () => componentProps.delay ?? 100;
@@ -174,7 +178,7 @@ function MenuSubmenuTriggerPlain(componentProps: MenuSubmenuTrigger.Props): JSX.
   // re-rendering it.
   const highlighted = useSelection(() => parentMenuStore.select('isActive', listItem.index()));
 
-  const { getItemProps, itemRef } = useMenuItem({
+  const { getItemProps, getItemEventHandlers, itemAttributes, itemRef } = useMenuItem({
     closeOnClick: false,
     get disabled() {
       return disabled();
@@ -277,17 +281,139 @@ function MenuSubmenuTriggerPlain(componentProps: MenuSubmenuTrigger.Props): JSX.
     triggerElementRef.current = null;
   });
 
-  return useRenderElement('div', componentProps, {
+  const mouseEnterProps = {
+    onMouseEnter(event: MouseEvent) {
+      if (parentMenuStore.select('highlightItemOnHover')) {
+        parentMenuStore.setActiveIndex(untrack(listItem.index), REASONS.pointer, event);
+      }
+    },
+  };
+  // Opening a submenu changes the trigger's expanded state while the trigger still holds
+  // focus, and VoiceOver announces that state change instead of the submenu item that focus
+  // moves to a moment later, so the first item is never announced. Dropping the state while
+  // the submenu is open avoids the announcement without claiming the submenu is collapsed;
+  // `aria-haspopup` still conveys that the item opens a submenu.
+  const voiceOverProps = createLiveProps(() =>
+    shouldOmitExpanded() ? VOICE_OVER_EXPANDED_PROPS : EMPTY_OBJECT,
+  );
+  // A virtually focused parent keeps real focus on its input, so the trigger must stay out
+  // of the tab order.
+  const tabIndex = () => (parentVirtualFocus || !(open() || highlighted()) ? -1 : 0);
+  const triggerProps = {
+    get 'aria-controls'() {
+      return popupId();
+    },
+    get tabindex() {
+      return tabIndex();
+    },
+    onFocus(event: FocusEvent) {
+      // Close when focus returns through the submenu's guard to its trigger. This also lets
+      // screen reader users move past the trigger in the parent menu. Direct focus from a
+      // submenu item, such as on hover, leaves the submenu open.
+      if (store.select('open') && focusReturnedThroughGuardRef.current) {
+        focusReturnedThroughGuardRef.current = false;
+        store.setOpen(false, createChangeEventDetails(REASONS.focusOut, event));
+      }
+    },
+    onBlur() {
+      if (untrack(highlighted)) {
+        parentMenuStore.setActiveIndex(null, REASONS.none);
+      }
+    },
+  };
+  const refs = [listItem.ref, itemRef, registerTrigger, handleTriggerElementRef] as Array<
+    (element: HTMLElement) => void
+  >;
+
+  // Solid-only: the common case binds the trigger's attributes directly in JSX (see
+  // `utils/directProps.ts`): every value comes from the same hooks as the merged path below. The
+  // interaction hooks' props and the store's trigger props are read through two merges: one for
+  // the event handlers, read when an event fires and chained as `mergeProps` chains them (see
+  // `getItemEventHandlers`), and one for the ARIA attributes the store's trigger props carry. The
+  // merged path is kept for a `render` prop, `nativeButton`, a filterable menu, props passed
+  // through a spread and a prop that sets an attribute this component binds.
+  const otherKeys = direct ? getOtherPropKeys(componentProps, SUBMENU_TRIGGER_DIRECT_PROPS) : undefined;
+  if (
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined &&
+    !untrack(nativeButton)
+  ) {
+    const layers = [
+      mouseEnterProps,
+      localInteractionProps,
+      hoverProps,
+      rootTriggerProps,
+      submenuKeyDownProps,
+      itemProps,
+      voiceOverProps,
+      triggerProps,
+    ] as HTMLProps[];
+    const handlers = getItemEventHandlers([...layers, componentProps as HTMLProps]);
+    const extraHandlers = mergePropsN<Record<string, any>>([...layers, componentProps]);
+    const on = (key: string) => (event: Event) => extraHandlers[key]?.(event);
+    const attributes = mergePropsN<Record<string, any>>([rootTriggerProps, voiceOverProps]);
+    const mergedRef = useMergedRefsN<HTMLElement>([filterRef, ...refs]);
+    const element = (
+      <div
+        id={itemAttributes.id}
+        role="menuitem"
+        tabindex={tabIndex()}
+        aria-selected={itemAttributes['aria-selected']}
+        aria-disabled={itemAttributes['aria-disabled']}
+        aria-haspopup={attributes['aria-haspopup']}
+        aria-expanded={attributes['aria-expanded']}
+        aria-activedescendant={attributes['aria-activedescendant']}
+        aria-controls={popupId()}
+        data-disabled={disabled() ? '' : undefined}
+        data-highlighted={highlighted() ? '' : undefined}
+        data-popup-open={open() ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={mergedRef!}
+        onClick={handlers.onClick}
+        onMouseDown={handlers.onMouseDown}
+        onKeyDown={handlers.onKeyDown}
+        onKeyUp={handlers.onKeyUp}
+        onPointerDown={handlers.onPointerDown}
+        onMouseMove={handlers.onMouseMove}
+        onMouseUp={handlers.onMouseUp}
+        onFocus={handlers.onFocus}
+        onPointerLeave={handlers.onPointerLeave}
+        onMouseEnter={on('onMouseEnter')}
+        onPointerEnter={on('onPointerEnter')}
+        onBlur={on('onBlur')}
+        onFocusOut={on('onFocusOut')}
+      >
+        {componentProps.children}
+      </div>
+    ) as HTMLDivElement;
+    spreadOtherProps(element, componentProps, otherKeys, SUBMENU_TRIGGER_DIRECT_PROPS);
+    return element;
+  }
+
+  // Solid: the filter's ref goes in the last layer; a JSX `ref` after a spread loses to the
+  // spread's own `ref`.
+  const mergedProps = mergeProps<MenuSubmenuTrigger.Props>(componentProps, { ref: filterRef });
+  const elementProps = omit(
+    mergedProps,
+    'render',
+    'class',
+    'style',
+    'label',
+    'id',
+    'nativeButton',
+    'openOnHover',
+    'delay',
+    'closeDelay',
+    'disabled',
+  );
+
+  return useRenderElement('div', mergedProps, {
     state,
     stateAttributesMapping: triggerOpenStateMapping,
     props: [
-      {
-        onMouseEnter(event: MouseEvent) {
-          if (parentMenuStore.select('highlightItemOnHover')) {
-            parentMenuStore.setActiveIndex(untrack(listItem.index), REASONS.pointer, event);
-          }
-        },
-      },
+      mouseEnterProps,
       localInteractionProps,
       hoverProps,
       rootTriggerProps,
@@ -295,45 +421,51 @@ function MenuSubmenuTriggerPlain(componentProps: MenuSubmenuTrigger.Props): JSX.
       // depend on both the parent and child menu orientations.
       submenuKeyDownProps,
       itemProps,
-      // Opening a submenu changes the trigger's expanded state while the trigger still holds
-      // focus, and VoiceOver announces that state change instead of the submenu item that focus
-      // moves to a moment later, so the first item is never announced. Dropping the state while
-      // the submenu is open avoids the announcement without claiming the submenu is collapsed;
-      // `aria-haspopup` still conveys that the item opens a submenu.
-      createLiveProps(() => (shouldOmitExpanded() ? VOICE_OVER_EXPANDED_PROPS : EMPTY_OBJECT)),
-      {
-        get 'aria-controls'() {
-          return popupId();
-        },
-        // A virtually focused parent keeps real focus on its input, so the trigger must stay out
-        // of the tab order.
-        get tabindex() {
-          return parentVirtualFocus || !(open() || highlighted()) ? -1 : 0;
-        },
-        onFocus(event: FocusEvent) {
-          // Close when focus returns through the submenu's guard to its trigger. This also lets
-          // screen reader users move past the trigger in the parent menu. Direct focus from a
-          // submenu item, such as on hover, leaves the submenu open.
-          if (store.select('open') && focusReturnedThroughGuardRef.current) {
-            focusReturnedThroughGuardRef.current = false;
-            store.setOpen(false, createChangeEventDetails(REASONS.focusOut, event));
-          }
-        },
-        onBlur() {
-          if (untrack(highlighted)) {
-            parentMenuStore.setActiveIndex(null, REASONS.none);
-          }
-        },
-      },
+      voiceOverProps,
+      triggerProps,
       elementProps,
       // `getItemProps` stays last so `useButton` keeps gating consumer handlers while disabled.
       getItemProps,
     ],
-    ref: [listItem.ref, itemRef, registerTrigger, handleTriggerElementRef] as Array<
-      (element: HTMLElement) => void
-    >,
+    ref: refs,
   });
 }
+
+const SUBMENU_TRIGGER_DIRECT_PROPS = createDirectProps(
+  [
+    'render',
+    'class',
+    'style',
+    'label',
+    'id',
+    'nativeButton',
+    'openOnHover',
+    'delay',
+    'closeDelay',
+    'disabled',
+    'ref',
+    'children',
+    ...MENU_ITEM_EVENT_KEYS,
+    'onMouseEnter',
+    'onPointerEnter',
+    'onBlur',
+    'onFocusOut',
+  ],
+  [
+    'role',
+    'tabindex',
+    'tabIndex',
+    'aria-selected',
+    'aria-disabled',
+    'aria-haspopup',
+    'aria-expanded',
+    'aria-activedescendant',
+    'aria-controls',
+    'data-disabled',
+    'data-highlighted',
+    'data-popup-open',
+  ],
+);
 
 /**
  * A menu item that opens a submenu.
@@ -344,15 +476,15 @@ function MenuSubmenuTriggerPlain(componentProps: MenuSubmenuTrigger.Props): JSX.
 export function MenuSubmenuTrigger(props: MenuSubmenuTrigger.Props): JSX.Element {
   const filterItem = useMenuFilterItem(props, 'submenu-trigger');
 
-  // Solid: the filter's ref goes in the last layer; a JSX `ref` after a spread loses to the
-  // spread's own `ref`.
-  const mergedProps = filterItem.props
-    ? mergeProps(filterItem.props, props, { ref: filterItem.ref ?? undefined })
-    : mergeProps(props, { ref: filterItem.ref ?? undefined });
+  const filterProps = filterItem.props;
 
   const element = () => (
     <MenuSubmenuTriggerPlain
-      {...(mergedProps as MenuSubmenuTrigger.Props)}
+      props={
+        (filterProps ? mergeProps(filterProps, props) : props) as MenuSubmenuTrigger.Props
+      }
+      filterRef={(filterItem.ref ?? undefined) as RefCallback | undefined}
+      direct={!filterProps}
     />
   );
 

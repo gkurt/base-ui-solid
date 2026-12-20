@@ -233,67 +233,68 @@ export function MenuRootInternal<Payload>(props: MenuRootInternalProps<Payload>)
     return store.registerTreeNode(nodeId);
   });
 
-  const runOnceAnimationsFinish = useAnimationsFinished(store.context.popupRef);
-
   // An inherited `instantType` is only for the initial reveal. A later controlled `open` flip
   // bypasses `setOpen`, so nothing would reset it and `[data-instant]` would wrongly suppress
   // every subsequent transition. Clear it once the enter phase settles, unless an interactive
   // open change already replaced it.
-  createEffect(
-    () => [open(), transitionStatus()] as const,
-    ([isOpen, status]) => {
-      if (seededInstantType === undefined) {
-        return undefined;
-      }
+  // Solid: `seededInstantType` is fixed at setup, so a Root without one (most) skips the effect.
+  const runOnceAnimationsFinish =
+    seededInstantType === undefined ? undefined : useAnimationsFinished(store.context.popupRef);
+  if (runOnceAnimationsFinish) {
+    createEffect(
+      () => [open(), transitionStatus()] as const,
+      ([isOpen, status]) => {
+        const clearSeededInstantType = () => {
+          if (store.state.instantType === seededInstantType) {
+            store.set('instantType', undefined);
+          }
+        };
 
-      const clearSeededInstantType = () => {
-        if (store.state.instantType === seededInstantType) {
-          store.set('instantType', undefined);
+        // A controlled close can interrupt the initial enter before the animations-finished
+        // cleanup below fires (its abort cancels the pending callback, and a closed popup schedules
+        // no new one). Nothing is left to protect once closing starts — the exit's suppression was
+        // already decided at its trigger commit — so clear now or the next reopen renders a stale
+        // `[data-instant]`.
+        if (!isOpen) {
+          clearSeededInstantType();
+          return undefined;
         }
-      };
 
-      // A controlled close can interrupt the initial enter before the animations-finished cleanup
-      // below fires (its abort cancels the pending callback, and a closed popup schedules no new
-      // one). Nothing is left to protect once closing starts — the exit's suppression was already
-      // decided at its trigger commit — so clear now or the next reopen renders a stale
-      // `[data-instant]`.
-      if (!isOpen) {
-        clearSeededInstantType();
-        return undefined;
-      }
+        if (status !== undefined) {
+          return undefined;
+        }
 
-      if (status !== undefined) {
-        return undefined;
-      }
+        // With no popup element (e.g. its subtree is suspended or waiting on data), there is no
+        // enter transition to protect, and `useAnimationsFinished` would return without invoking
+        // the callback — a ref assignment alone would never rerun this effect, leaving the seed
+        // stuck. Clear immediately: a popup that appears after the reveal settles is
+        // page-load-like content.
+        if (store.context.popupRef.current == null) {
+          clearSeededInstantType();
+          return undefined;
+        }
 
-      // With no popup element (e.g. its subtree is suspended or waiting on data), there is no
-      // enter transition to protect, and `useAnimationsFinished` would return without invoking the
-      // callback — a ref assignment alone would never rerun this effect, leaving the seed stuck.
-      // Clear immediately: a popup that appears after the reveal settles is page-load-like content.
-      if (store.context.popupRef.current == null) {
-        clearSeededInstantType();
-        return undefined;
-      }
+        const abortController = new AbortController();
+        runOnceAnimationsFinish!(clearSeededInstantType, abortController.signal);
 
-      const abortController = new AbortController();
-      runOnceAnimationsFinish(clearSeededInstantType, abortController.signal);
+        return () => {
+          abortController.abort();
+        };
+      },
+    );
+  }
 
-      return () => {
-        abortController.abort();
-      };
-    },
-  );
-
-  onSettled(() => {
-    if (contextMenuContext && !parentMenuRootContext) {
+  // Solid: both contexts are fixed at setup, so only a context menu root registers this.
+  if (contextMenuContext && !parentMenuRootContext) {
+    onSettled(() => {
       // This is a context menu root.
       // It doesn't support detached triggers yet, so we have to sync the parent context manually.
       store.set('parent', {
         type: 'context-menu',
         context: contextMenuContext,
       });
-    }
-  });
+    });
+  }
 
   createEffect(
     () => [open(), parent().type] as const,
@@ -375,33 +376,37 @@ export function MenuRootInternal<Payload>(props: MenuRootInternalProps<Payload>)
     return currentParent.type === 'context-menu' ? currentParent.context : undefined;
   };
 
+  // Solid: the parent is a context menu only under a `ContextMenu.Root` (see the `onSettled` above),
+  // a context fixed at setup, so other Roots skip both effects.
   // React.useImperativeHandle(ctx?.positionerRef, () => positionerElement)
-  createEffect(
-    () => [ctx()?.positionerRef, positionerElement()] as const,
-    ([positionerRef, element]) => {
-      if (!positionerRef) {
-        return undefined;
-      }
-      positionerRef.current = element;
-      return () => {
-        positionerRef.current = null;
-      };
-    },
-  );
+  if (contextMenuContext) {
+    createEffect(
+      () => [ctx()?.positionerRef, positionerElement()] as const,
+      ([positionerRef, element]) => {
+        if (!positionerRef) {
+          return undefined;
+        }
+        positionerRef.current = element;
+        return () => {
+          positionerRef.current = null;
+        };
+      },
+    );
 
-  // React.useImperativeHandle(ctx?.actionsRef, () => ({ setOpen: store.setOpen }))
-  createEffect(
-    () => ctx()?.actionsRef,
-    (actionsRef) => {
-      if (!actionsRef) {
-        return undefined;
-      }
-      actionsRef.current = { setOpen: store.setOpen };
-      return () => {
-        actionsRef.current = null;
-      };
-    },
-  );
+    // React.useImperativeHandle(ctx?.actionsRef, () => ({ setOpen: store.setOpen }))
+    createEffect(
+      () => ctx()?.actionsRef,
+      (actionsRef) => {
+        if (!actionsRef) {
+          return undefined;
+        }
+        actionsRef.current = { setOpen: store.setOpen };
+        return () => {
+          actionsRef.current = null;
+        };
+      },
+    );
+  }
 
   const dismiss = useDismiss(store, {
     get enabled() {

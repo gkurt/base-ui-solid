@@ -11,13 +11,39 @@
 //   as it was, as React's controlled input does).
 // - refs are never called with `null`: the merged input ref is detached on cleanup, which runs
 //   the registrations' cleanups as React's unmount does.
-import { createEffect, merge, omit, onCleanup, onSettled, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop (and with a non-native button), the root and the hidden
+//   input are rendered with each attribute bound directly and the user's other props spread
+//   separately (see `utils/directProps.ts` and `CheckboxRoot`). Inside a group, the root takes
+//   `useCompositeItem`'s props itself instead of rendering a `CompositeItem`.
+import {
+  createEffect,
+  createRenderEffect,
+  isStatic,
+  omit,
+  onCleanup,
+  onSettled,
+  untrack,
+} from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { useMergedRefs } from '../../base-utils/useMergedRefs';
-import { visuallyHiddenInput, visuallyHiddenInputPinned } from '../../base-utils/visuallyHidden';
+import { useMergedRefs, useMergedRefsN } from '../../base-utils/useMergedRefs';
+import {
+  visuallyHiddenInput,
+  visuallyHiddenInputCss,
+  visuallyHiddenInputPinned,
+  visuallyHiddenInputPinnedCss,
+} from '../../base-utils/visuallyHidden';
 import { EMPTY_OBJECT } from '../../base-utils/empty';
 import { createLiveProps } from '../../base-utils/createLiveProps';
-import type { BaseUIComponentProps, HTMLProps, NonNativeButtonProps } from '../../internals/types';
+import type {
+  BaseUIComponentProps,
+  BaseUIEvent,
+  HTMLProps,
+  NonNativeButtonProps,
+} from '../../internals/types';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
+import { useCompositeItem } from '../../internals/composite/item/useCompositeItem';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
 import { NOOP } from '../../internals/noop';
@@ -40,7 +66,7 @@ import { useLabelableId } from '../../internals/labelable-provider/useLabelableI
 import { useRadioGroupContext } from '../../radio-group/RadioGroupContext';
 import { serializeValue } from '../../internals/serializeValue';
 import { handleHiddenInputInvalid } from '../../internals/handleHiddenInputInvalid';
-import { mergeProps } from '../../merge-props';
+import { makeEventPreventable, mergeProps } from '../../merge-props';
 import { RadioRootContext } from './RadioRootContext';
 
 type InputEvent<E extends Event> = E & { currentTarget: HTMLInputElement };
@@ -53,20 +79,21 @@ type RefProp<T> = ((instance: T) => void) | { current: T | null } | undefined;
  * Documentation: [Base UI Radio](https://base-ui.com/react/components/radio-group)
  */
 export function RadioRoot<Value>(componentProps: RadioRoot.Props<Value>): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'disabled',
-    'readOnly',
-    'required',
-    'aria-labelledby',
-    'value',
-    'inputRef',
-    'nativeButton',
-    'id',
-    'style',
-  );
+  const getElementProps = () =>
+    omit(
+      componentProps,
+      'render',
+      'class',
+      'disabled',
+      'readOnly',
+      'required',
+      'aria-labelledby',
+      'value',
+      'inputRef',
+      'nativeButton',
+      'id',
+      'style',
+    );
 
   const nativeButton = () => componentProps.nativeButton ?? false;
 
@@ -130,28 +157,34 @@ export function RadioRoot<Value>(componentProps: RadioRoot.Props<Value>): JSX.El
     }
   });
 
-  createEffect(
-    () => [checked(), disabled()] as const,
-    ([currentChecked, currentDisabled]) => {
-      if (inputRef.current) {
-        const cleanup = registerInputRef(
-          currentDisabled && currentChecked ? null : inputRef.current,
-        );
-        // Solid: keep the cleanup for unmount (see `mergedInputRef`).
-        if (cleanup) {
-          unregisterInputRef = cleanup;
+  // Solid: outside a group `registerInputRef` is a no-op, so the effect is not created.
+  if (groupContext) {
+    createEffect(
+      () => [checked(), disabled()] as const,
+      ([currentChecked, currentDisabled]) => {
+        if (inputRef.current) {
+          const cleanup = registerInputRef(
+            currentDisabled && currentChecked ? null : inputRef.current,
+          );
+          // Solid: keep the cleanup for unmount (see `mergedInputRef`).
+          if (cleanup) {
+            unregisterInputRef = cleanup;
+          }
         }
-      }
-    },
-  );
+      },
+    );
+  }
 
   // The group's tab stop is chosen on mount, so it has to follow later changes.
-  createEffect(
-    () => [checked(), disabled()] as const,
-    () => {
-      syncTabStop?.();
-    },
-  );
+  // Solid: without a composite root there is no tab stop to sync, so the effect is not created.
+  if (syncTabStop) {
+    createEffect(
+      () => [checked(), disabled()] as const,
+      () => {
+        syncTabStop();
+      },
+    );
+  }
 
   const id = useBaseUiId();
   const inputId = useLabelableId({
@@ -227,18 +260,60 @@ export function RadioRoot<Value>(componentProps: RadioRoot.Props<Value>): JSX.El
     }
   }
 
-  const { getButtonProps, buttonRef } = useButton({
-    get disabled() {
-      return disabled();
-    },
-    get native() {
-      return nativeButton();
-    },
-    composite: false,
-  });
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } =
+    useButton({
+      get disabled() {
+        return disabled();
+      },
+      get native() {
+        return nativeButton();
+      },
+      composite: false,
+    });
 
   let lastClickEvent: MouseEvent | null = null;
-  const inputProps = mergeProps<HTMLProps>(
+  // Solid: upstream's input `onChange` and `onClick`, shared by both render paths.
+  const handleInputChange = (event: InputEvent<Event>) => {
+    // Solid: put the element back to the current state (see the header).
+    event.currentTarget.checked = untrack(checked);
+    const clickEvent = lastClickEvent;
+    lastClickEvent = null;
+
+    // Workaround for https://github.com/react/react/issues/9023
+    if (event.defaultPrevented) {
+      return;
+    }
+
+    const value = untrack(() => componentProps.value);
+    if (untrack(disabled) || untrack(readOnly) || value === undefined) {
+      return;
+    }
+
+    // Solid: React's `onChange` for radios is driven by the `click` event, so its native event
+    // is the click (with its modifier keys). Use the click that toggled the input.
+    const nativeEvent = clickEvent ?? event;
+    const details = createChangeEventDetails(REASONS.none, nativeEvent);
+
+    setCheckedValue(value, details);
+
+    if (details.isCanceled) {
+      return;
+    }
+
+    setFieldTouched(true);
+  };
+  const handleInputClick = (event: MouseEvent) => {
+    // Solid: remembered for `onChange` (see there).
+    lastClickEvent = event;
+    // Clicks dispatched on the input from the root's `onClick` and `onFocus` are an
+    // implementation detail and must not reach ancestors.
+    event.stopPropagation();
+  };
+  const handleInputFocus = () => {
+    radioRef.current?.focus();
+  };
+
+  const getInputProps = () => mergeProps<HTMLProps>(
     {
       type: 'radio',
       ref: mergedInputRef,
@@ -276,49 +351,30 @@ export function RadioRoot<Value>(componentProps: RadioRoot.Props<Value>): JSX.El
       get readonly() {
         return readOnly();
       },
-      onChange(event: InputEvent<Event>) {
-        // Solid: put the element back to the current state (see the header).
-        event.currentTarget.checked = untrack(checked);
-        const clickEvent = lastClickEvent;
-        lastClickEvent = null;
-
-        // Workaround for https://github.com/react/react/issues/9023
-        if (event.defaultPrevented) {
-          return;
-        }
-
-        const value = untrack(() => componentProps.value);
-        if (untrack(disabled) || untrack(readOnly) || value === undefined) {
-          return;
-        }
-
-        // Solid: React's `onChange` for radios is driven by the `click` event, so its native event
-        // is the click (with its modifier keys). Use the click that toggled the input.
-        const nativeEvent = clickEvent ?? event;
-        const details = createChangeEventDetails(REASONS.none, nativeEvent);
-
-        setCheckedValue(value, details);
-
-        if (details.isCanceled) {
-          return;
-        }
-
-        setFieldTouched(true);
-      },
-      onClick(event: MouseEvent) {
-        // Solid: remembered for `onChange` (see there).
-        lastClickEvent = event;
-        // Clicks dispatched on the input from the root's `onClick` and `onFocus` are an
-        // implementation detail and must not reach ancestors.
-        event.stopPropagation();
-      },
-      onFocus() {
-        radioRef.current?.focus();
-      },
+      onChange: handleInputChange,
+      onClick: handleInputClick,
+      onFocus: handleInputFocus,
     },
   );
 
-  const state: RadioRootState = merge(fieldRootContext.state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: RadioRootState = {
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
     get required() {
       return required();
     },
@@ -331,14 +387,14 @@ export function RadioRoot<Value>(componentProps: RadioRoot.Props<Value>): JSX.El
     get checked() {
       return checked();
     },
-  }) as RadioRootState;
+  };
 
   const isRadioGroup = groupContext !== undefined;
 
   const refs = [radioRef, buttonRef];
-  const props = [
+  const getProps = () => [
     rootProps,
-    elementProps,
+    getElementProps(),
     getButtonProps,
     getDescriptionProps,
     validation
@@ -364,25 +420,234 @@ export function RadioRoot<Value>(componentProps: RadioRoot.Props<Value>): JSX.El
           style={componentProps.style}
           state={state}
           refs={refs}
-          props={props}
+          props={getProps()}
           stateAttributesMapping={stateAttributesMapping}
         />
       ) : (
         useRenderElement('span', componentProps, {
           state,
           ref: refs,
-          props,
+          props: getProps(),
           stateAttributesMapping,
         })
       ),
     );
 
-  return (
-    <RadioRootContext value={state}>
-      {renderElement()}
-      <input {...inputProps} />
-    </RadioRootContext>
-  );
+  // Solid-only: see the header. The merged path is kept for a `render` prop, `nativeButton`,
+  // props passed through a spread and a prop that sets an attribute the root also sets.
+  const otherKeys = getOtherPropKeys(componentProps, ROOT_DIRECT_PROPS);
+  const fastPath =
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined &&
+    !untrack(nativeButton);
+
+  if (!fastPath) {
+    const inputProps = getInputProps();
+    return (
+      <RadioRootContext value={state}>
+        {renderElement()}
+        <input {...inputProps} />
+      </RadioRootContext>
+    );
+  }
+
+  const describedProps = validation
+    ? validation.getValidationProps(disabled, getDescriptionProps(componentProps as HTMLProps))
+    : getDescriptionProps(componentProps as HTMLProps);
+  const userHandler = (key: string) => (componentProps as Record<string, any>)[key];
+
+  // Solid: the elements are created as the provider's children, so their children resolve the
+  // context.
+  const renderFastPath = () => {
+    // Inside a group, upstream renders a `CompositeItem`, whose props and ref come first.
+    const composite = isRadioGroup ? useCompositeItem({}) : undefined;
+    const compositeProps = composite?.compositeProps as
+      | { tabindex: number; onFocus: () => void; onMouseMove: () => void }
+      | undefined;
+
+    // The user's handler first, then the root's, then the composite item's, each skipped once a
+    // handler calls `preventBaseUIHandler()`, as `mergeProps` chains them.
+    const chain =
+      (key: string, ...handlers: Array<((event: any) => void) | undefined>) =>
+      (event: BaseUIEvent<any>) => {
+        makeEventPreventable(event);
+        userHandler(key)?.(event);
+        for (const handler of handlers) {
+          if (event.baseUIHandlerPrevented) {
+            return;
+          }
+          handler?.(event);
+        }
+      };
+    const buttonHandlers = getButtonEventHandlers({
+      onClick: chain('onClick', handleClick),
+      onKeyDown: chain('onKeyDown', handleKeyDown),
+      onMouseDown: (event) => userHandler('onMouseDown')?.(event),
+      onKeyUp: (event) => userHandler('onKeyUp')?.(event),
+      onPointerDown: (event) => userHandler('onPointerDown')?.(event),
+    });
+    // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers, so its
+    // `onKeyDown` runs first.
+    const onKeyDown = (nativeEvent: KeyboardEvent) => {
+      const event = makeEventPreventable(nativeEvent as BaseUIEvent<KeyboardEvent>);
+      focusableWhenDisabledProps.onKeyDown(event);
+      if (!event.baseUIHandlerPrevented) {
+        buttonHandlers.onKeyDown(event);
+      }
+    };
+    const onFocus = chain('onFocus', handleFocus, compositeProps?.onFocus);
+    const onBlur = chain('onBlur', handleBlur);
+    const onMouseMove = chain('onMouseMove', compositeProps?.onMouseMove);
+    // The root's (and the composite item's) `tabindex` win over the button's.
+    const tabIndex = () =>
+      disabledGroup()
+        ? -1
+        : compositeProps
+          ? compositeProps.tabindex
+          : focusableWhenDisabledProps.tabindex;
+    const rootRef = useMergedRefsN<HTMLElement>([
+      untrack(() => componentProps.ref) as RefProp<HTMLElement>,
+      composite?.compositeRef,
+      radioRef,
+      buttonRef,
+    ]);
+    const valid = () => state.valid;
+
+    const root = (
+      <span
+        id={id()}
+        role="radio"
+        aria-checked={checked() ? 'true' : 'false'}
+        aria-labelledby={ariaLabelledBy()}
+        aria-describedby={describedProps['aria-describedby']}
+        aria-invalid={ariaValue(describedProps['aria-invalid'])}
+        aria-disabled={ariaValue(focusableWhenDisabledProps['aria-disabled'])}
+        tabindex={tabIndex()}
+        data-composite-item-active={checked() ? '' : undefined}
+        data-checked={checked() ? '' : undefined}
+        data-unchecked={checked() ? undefined : ''}
+        data-disabled={disabled() ? '' : undefined}
+        data-readonly={readOnly() ? '' : undefined}
+        data-required={required() ? '' : undefined}
+        data-valid={valid() === true ? '' : undefined}
+        data-invalid={valid() === false ? '' : undefined}
+        data-touched={state.touched ? '' : undefined}
+        data-dirty={state.dirty ? '' : undefined}
+        data-filled={state.filled ? '' : undefined}
+        data-focused={state.focused ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={rootRef!}
+        onClick={buttonHandlers.onClick}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onKeyDown={onKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onPointerDown={buttonHandlers.onPointerDown}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onMouseMove={onMouseMove}
+      >
+        {componentProps.children}
+      </span>
+    ) as HTMLSpanElement;
+    spreadOtherProps(root, componentProps, otherKeys, ROOT_DIRECT_PROPS);
+
+    const input = (
+      <input
+        type="radio"
+        tabindex={-1}
+        aria-hidden="true"
+        form={groupContext?.form}
+        id={inputId()}
+        name={groupContext?.name}
+        style={groupContext?.name ? visuallyHiddenInputCss : visuallyHiddenInputPinnedCss}
+        disabled={disabled()}
+        checked={checked()}
+        required={required()}
+        readonly={readOnly()}
+        ref={mergedInputRef!}
+        onInvalid={handleHiddenInputInvalid}
+        onChange={handleInputChange}
+        onClick={handleInputClick}
+        onFocus={handleInputFocus}
+      />
+    ) as HTMLInputElement;
+    if (!isStatic(componentProps, 'value') || untrack(() => componentProps.value) !== undefined) {
+      createRenderEffect(
+        () =>
+          componentProps.value !== undefined ? serializeValue(componentProps.value) : undefined,
+        (nextValue) => {
+          if (nextValue === undefined) {
+            input.removeAttribute('value');
+          } else {
+            input.value = nextValue;
+          }
+        },
+      );
+    }
+
+    return [root, input];
+  };
+
+  return <RadioRootContext value={state}>{untrack(renderFastPath)}</RadioRootContext>;
+}
+
+const ROOT_DIRECT_PROPS = createDirectProps(
+  // The props the root reads itself.
+  [
+    'render',
+    'class',
+    'disabled',
+    'readOnly',
+    'required',
+    'aria-labelledby',
+    'value',
+    'inputRef',
+    'nativeButton',
+    'id',
+    'style',
+    'ref',
+    'children',
+    // Chained with the root's, the composite item's and the button's handlers, as the merged
+    // path does.
+    'onClick',
+    'onKeyDown',
+    'onKeyUp',
+    'onPointerDown',
+    'onMouseDown',
+    'onFocus',
+    'onBlur',
+    'onMouseMove',
+    // Merged into the bound value by `getDescriptionProps`/`getValidationProps`.
+    'aria-describedby',
+    'aria-invalid',
+  ],
+  // The attributes the root binds itself.
+  [
+    'role',
+    'aria-checked',
+    'aria-disabled',
+    'tabindex',
+    'tabIndex',
+    ACTIVE_COMPOSITE_ITEM,
+    'data-checked',
+    'data-unchecked',
+    'data-disabled',
+    'data-readonly',
+    'data-required',
+    'data-valid',
+    'data-invalid',
+    'data-touched',
+    'data-dirty',
+    'data-filled',
+    'data-focused',
+  ],
+);
+
+/** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
+function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
 }
 
 export interface RadioRootState extends FieldRootState {

@@ -2,7 +2,13 @@
 // Solid: props are read lazily (getters); the component's `ref` stays in the element props. The
 // context value is a static object with getters. The element is rendered as the provider's child
 // so its children resolve the context (PORTING.md).
-import { createEffect, merge, omit, onCleanup, untrack } from 'solid-js';
+// Solid-only: without a `render` prop the element is rendered with its attributes bound directly
+// and the user's other props spread separately (see `utils/directProps.ts`).
+import { createEffect, isStatic, omit, onCleanup, untrack } from 'solid-js';
+import { useMergedRefs } from '../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../utils/directProps';
+import { resolveClassName } from '../utils/resolveClassName';
+import { resolveStyle } from '../utils/resolveStyle';
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../base-utils/useControlled';
 import { EMPTY_ARRAY } from '../base-utils/empty';
@@ -30,19 +36,6 @@ import { useValueChanged } from '../internals/useValueChanged';
  * Documentation: [Base UI Checkbox Group](https://base-ui.com/react/components/checkbox-group)
  */
 export function CheckboxGroup(componentProps: CheckboxGroup.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'allValues',
-    'class',
-    'defaultValue',
-    'disabled',
-    'id',
-    'onValueChange',
-    'render',
-    'value',
-    'style',
-  );
-
   const fieldRootContext = useFieldRootContext();
   const { validation, setDirty } = fieldRootContext;
   const labelableContext = useLabelableContext();
@@ -144,11 +137,28 @@ export function CheckboxGroup(componentProps: CheckboxGroup.Props): JSX.Element 
     validation.change(currentValue);
   });
 
-  const state: CheckboxGroupState = merge(fieldRootContext.state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: CheckboxGroupState = {
     get disabled() {
       return disabled();
     },
-  }) as CheckboxGroupState;
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
+  };
 
   const contextValue: CheckboxGroupContext = {
     get allValues() {
@@ -176,18 +186,92 @@ export function CheckboxGroup(componentProps: CheckboxGroup.Props): JSX.Element 
     },
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
   // Solid: called from the provider's children, see the header.
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement('div', componentProps, {
+    untrack(() => {
+      if (directPath) {
+        const describedProps = getDescriptionProps(componentProps as HTMLProps);
+        const element = (
+          <div
+            id={componentProps.id}
+            role="group"
+            aria-labelledby={labelableContext.labelId}
+            aria-describedby={describedProps['aria-describedby']}
+            data-disabled={state.disabled ? '' : undefined}
+            data-touched={state.touched ? '' : undefined}
+            data-dirty={state.dirty ? '' : undefined}
+            data-valid={state.valid === true ? '' : undefined}
+            data-invalid={state.valid === false ? '' : undefined}
+            data-filled={state.filled ? '' : undefined}
+            data-focused={state.focused ? '' : undefined}
+            class={resolveClassName(componentProps.class as any, state)}
+            style={resolveStyle(componentProps.style as any, state)}
+            ref={useMergedRefs<HTMLElement>(componentProps.ref as any, undefined) ?? undefined}
+          >
+            {componentProps.children}
+          </div>
+        ) as HTMLElement;
+        spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+        return element;
+      }
+      const elementProps = omit(
+        componentProps,
+        'allValues',
+        'class',
+        'defaultValue',
+        'disabled',
+        'id',
+        'onValueChange',
+        'render',
+        'value',
+        'style',
+      );
+      return useRenderElement('div', componentProps, {
         state,
         props: [defaultProps, elementProps, getDescriptionProps],
         stateAttributesMapping: fieldValidityMapping,
-      }),
-    );
+      });
+    });
 
   return <CheckboxGroupContext value={contextValue}>{renderElement()}</CheckboxGroupContext>;
 }
+
+const DIRECT_PROPS = createDirectProps(
+  [
+    'allValues',
+    'class',
+    'defaultValue',
+    'disabled',
+    'id',
+    'onValueChange',
+    'render',
+    'value',
+    'style',
+    'ref',
+    'children',
+    // Merged into the bound value by `getDescriptionProps`.
+    'aria-describedby',
+  ],
+  [
+    'role',
+    'aria-labelledby',
+    'data-disabled',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+  ],
+);
 
 export interface CheckboxGroupState extends FieldRootState {
   /**

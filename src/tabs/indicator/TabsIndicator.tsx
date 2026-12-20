@@ -6,7 +6,15 @@
 // - React-only: `PrehydrationScript`. `renderBeforeHydration` is accepted and ignored (no SSR
 //   hydration phase here), and `prehydrationScript.*` is not ported.
 // - Upstream returns `null` without a value; here the element renders inside `<Show>`.
-import { createMemo, omit, onSettled, Show, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the element is rendered with its attributes bound directly
+//   and the user's other props spread separately (see `utils/directProps.ts`). The style layers
+//   are still merged with `mergeProps`.
+import { createMemo, isStatic, omit, onSettled, Show, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
+import { mergeProps } from '../../merge-props';
 import type { JSX } from '@solidjs/web';
 import { ownerWindow } from '../../base-utils/owner';
 import { signal } from '../../base-utils/signal';
@@ -39,8 +47,6 @@ const MAX_LAYOUT_ROUNDING_ERROR = 2;
  * Documentation: [Base UI Tabs](https://base-ui.com/react/components/tabs)
  */
 export function TabsIndicator(componentProps: TabsIndicator.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'class', 'render', 'renderBeforeHydration', 'style');
-
   const rootContext = useTabsRootContext();
   const { getTabElementBySelectedValue } = rootContext;
 
@@ -145,9 +151,52 @@ export function TabsIndicator(componentProps: TabsIndicator.Props): JSX.Element 
     },
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
+  const renderDirectElement = () => {
+    // The merged path's style layers: the measured position, then the user's style.
+    const styleProps = mergeProps<{ style?: any }>(
+      {
+        get style() {
+          return measurement().style;
+        },
+      },
+      {
+        get style() {
+          return resolveStyle(componentProps.style as any, state);
+        },
+      },
+    );
+    const element = (
+      <span
+        role="presentation"
+        // do not display the indicator before the layout is settled
+        hidden={!measurement().displayIndicator}
+        data-orientation={rootContext.orientation}
+        data-activation-direction={rootContext.tabActivationDirection}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={styleProps.style}
+        ref={useMergedRefs<HTMLElement>(componentProps.ref as any, undefined) ?? undefined}
+      >
+        {componentProps.children}
+      </span>
+    ) as HTMLElement;
+    spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+    return element;
+  };
+
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement('span', componentProps, {
+    untrack(() => {
+      if (directPath) {
+        return renderDirectElement();
+      }
+      return useRenderElement('span', componentProps, {
         state,
         props: [
           {
@@ -159,15 +208,20 @@ export function TabsIndicator(componentProps: TabsIndicator.Props): JSX.Element 
               return !measurement().displayIndicator; // do not display the indicator before the layout is settled
             },
           } as HTMLProps,
-          elementProps,
+          omit(componentProps, 'class', 'render', 'renderBeforeHydration', 'style'),
           // React-only: `suppressHydrationWarning`.
         ],
         stateAttributesMapping,
-      }),
-    );
+      });
+    });
 
   return <Show when={rootContext.value != null}>{renderElement()}</Show>;
 }
+
+const DIRECT_PROPS = createDirectProps(
+  ['class', 'render', 'renderBeforeHydration', 'style', 'ref', 'children'],
+  ['role', 'hidden', 'data-orientation', 'data-activation-direction'],
+);
 
 export interface TabsIndicatorState extends TabsRootState {
   /**

@@ -9,12 +9,19 @@
 //   after every render).
 // - Attribute names follow Solid (`inputmode`, `autocomplete`, `autocorrect`, `spellcheck`,
 //   `readonly`).
-import { createEffect, omit, onCleanup, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the input is rendered with its attributes bound directly
+//   and the user's other props spread separately (see `utils/directProps.ts`).
+import { createEffect, isStatic, omit, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { makeEventPreventable } from '../../merge-props';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { warn } from '../../base-utils/warn';
 import { formatNumber } from '../../base-utils/formatNumber';
 import { useNumberFieldRootContext } from '../root/NumberFieldRootContext';
-import type { BaseUIComponentProps, HTMLProps } from '../../internals/types';
+import type { BaseUIComponentProps, BaseUIEvent, HTMLProps } from '../../internals/types';
 import { useFieldRootContext } from '../../internals/field-root-context/FieldRootContext';
 import { useSetFieldFocused } from '../../internals/field-root-context/useSetFieldFocused';
 import { useRegisterFieldControl } from '../../internals/field-register-control/useRegisterFieldControl';
@@ -58,8 +65,6 @@ const NAVIGATE_KEYS = new Set([
  * Documentation: [Base UI Number Field](https://base-ui.com/react/components/number-field)
  */
 export function NumberFieldInput(componentProps: NumberFieldInput.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'render', 'class', 'style');
-
   const rootContext = useNumberFieldRootContext();
   const {
     allowInputSyncRef,
@@ -470,16 +475,151 @@ export function NumberFieldInput(componentProps: NumberFieldInput.Props): JSX.El
     },
   } as HTMLProps;
 
-  return useRenderElement('input', componentProps, {
-    ref: [inputRef],
-    state,
-    props: [
-      inputProps,
-      elementProps,
-      (props: HTMLProps) => validation.getValidationProps(disabled, props),
-    ],
-    stateAttributesMapping,
+  const otherKeys = getOtherPropKeys(componentProps, INPUT_DIRECT_PROPS);
+  if (
+    otherKeys === undefined ||
+    !isStatic(componentProps, 'render') ||
+    untrack(() => componentProps.render) !== undefined
+  ) {
+    const elementProps = omit(componentProps, 'render', 'class', 'style');
+
+    return useRenderElement('input', componentProps, {
+      ref: [inputRef],
+      state,
+      props: [
+        inputProps,
+        elementProps,
+        (props: HTMLProps) => validation.getValidationProps(disabled, props),
+      ],
+      stateAttributesMapping,
+    });
+  }
+
+  const userProps = componentProps as Record<string, any>;
+  // The user's handler runs first and can skip the input's with `preventBaseUIHandler()`, as
+  // `mergeProps` chains them.
+  const chained = (key: string) => {
+    const internal = (inputProps as Record<string, any>)[key] as (event: Event) => void;
+    return (event: BaseUIEvent<any>) => {
+      makeEventPreventable(event);
+      userProps[key]?.(event);
+      if (!event.baseUIHandlerPrevented) {
+        internal(event);
+      }
+    };
+  };
+  // The user's `aria-describedby` and `aria-invalid` go through `getValidationProps`, which
+  // combines them with the field's, as on the merged path.
+  const validationProps = validation.getValidationProps(disabled, {
+    get 'aria-describedby'() {
+      return userProps['aria-describedby'];
+    },
+    get 'aria-invalid'() {
+      return 'aria-invalid' in componentProps ? userProps['aria-invalid'] : inputProps['aria-invalid'];
+    },
   });
+  const ref = useMergedRefs<HTMLInputElement>(untrack(() => componentProps.ref) as any, inputRef);
+
+  const element = (
+    <input
+      id={rootContext.id}
+      form={rootContext.form}
+      required={state.required}
+      disabled={disabled()}
+      readonly={readOnly()}
+      inputmode={rootContext.inputMode}
+      value={state.inputValue}
+      type="text"
+      autocomplete="off"
+      autocorrect="off"
+      spellcheck="false"
+      aria-roledescription={
+        'aria-roledescription' in componentProps
+          ? componentProps['aria-roledescription']
+          : 'Number field'
+      }
+      aria-invalid={ariaValue(validationProps['aria-invalid'])}
+      aria-describedby={validationProps['aria-describedby']}
+      aria-labelledby={labelableContext.labelId}
+      data-disabled={state.disabled ? '' : undefined}
+      data-readonly={state.readOnly ? '' : undefined}
+      data-required={state.required ? '' : undefined}
+      data-scrubbing={state.scrubbing ? '' : undefined}
+      data-valid={state.valid === true ? '' : undefined}
+      data-invalid={state.valid === false ? '' : undefined}
+      data-touched={state.touched ? '' : undefined}
+      data-dirty={state.dirty ? '' : undefined}
+      data-filled={state.filled ? '' : undefined}
+      data-focused={state.focused ? '' : undefined}
+      class={resolveClassName(componentProps.class as any, state)}
+      style={resolveStyle(componentProps.style as any, state)}
+      ref={ref ?? undefined}
+      onFocus={chained('onFocus')}
+      onBlur={chained('onBlur')}
+      onInput={chained('onInput')}
+      onKeyDown={chained('onKeyDown')}
+      onPaste={chained('onPaste')}
+    />
+  ) as HTMLInputElement;
+  spreadOtherProps(element, componentProps, otherKeys, INPUT_DIRECT_PROPS);
+  return element;
+}
+
+const INPUT_DIRECT_PROPS = createDirectProps(
+  // The props the input reads itself.
+  [
+    'render',
+    'class',
+    'style',
+    'ref',
+    'children',
+    // Replaces the default role description, as the merged path does.
+    'aria-roledescription',
+    // Merged into the bound value by `getValidationProps`.
+    'aria-describedby',
+    'aria-invalid',
+    // Chained with the input's handlers, as the merged path does.
+    'onFocus',
+    'onBlur',
+    'onInput',
+    'onKeyDown',
+    'onPaste',
+  ],
+  // The attributes the input binds itself.
+  [
+    'id',
+    'form',
+    'required',
+    'disabled',
+    'readonly',
+    'readOnly',
+    'inputmode',
+    'inputMode',
+    'value',
+    'type',
+    'autocomplete',
+    'autoComplete',
+    'autocorrect',
+    'autoCorrect',
+    'spellcheck',
+    'spellCheck',
+    'aria-labelledby',
+    'data-disabled',
+    'data-readonly',
+    'data-required',
+    'data-scrubbing',
+    'data-valid',
+    'data-invalid',
+    'data-touched',
+    'data-dirty',
+    'data-filled',
+    'data-focused',
+  ],
+);
+
+/** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
+function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
 }
 
 export interface NumberFieldInputState extends NumberFieldRootState {}

@@ -4,14 +4,32 @@
 //   context reads are accessors, the state is a getter object and the handlers read the latest
 //   values when they fire. Events are native.
 // - Solid never calls refs with `null`, so the trigger clears `triggerElement` in `onCleanup`.
-import { merge, omit, onCleanup, untrack } from 'solid-js';
+// - Without a `render` prop, the element is rendered with its attributes bound directly (see the
+//   fast path below).
+import { omit, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useTimeout } from '../../base-utils/useTimeout';
 import { ownerDocument } from '../../base-utils/owner';
 import { contains, getTarget } from '../../base-utils/shadowDom';
 import { createLiveProps } from '../../base-utils/createLiveProps';
-import type { BaseUIComponentProps, HTMLProps, NativeButtonProps } from '../../internals/types';
+import type {
+  BaseUIComponentProps,
+  BaseUIEvent,
+  HTMLProps,
+  NativeButtonProps,
+} from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
+import {
+  createDirectProps,
+  getOtherPropKeys,
+  spreadOtherProps,
+  isDefaultRender,
+  ariaValue,
+} from '../../utils/directProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { makeEventPreventable } from '../../merge-props';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { useButton } from '../../internals/use-button';
 import {
   useComboboxDisabledContext,
@@ -42,16 +60,6 @@ import { useListEmpty, usePopupSide } from '../utils/parts';
  * Documentation: [Base UI Combobox](https://base-ui.com/react/components/combobox)
  */
 export function ComboboxTrigger(componentProps: ComboboxTrigger.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'nativeButton',
-    'disabled',
-    'id',
-    'style',
-  );
-
   const fieldRootContext = useFieldRootContext();
   const { setTouched, validation } = fieldRootContext;
   const labelableContext = useLabelableContext();
@@ -141,7 +149,7 @@ export function ComboboxTrigger(componentProps: ComboboxTrigger.Props): JSX.Elem
     stickIfOpen: false,
   });
 
-  const { buttonRef, getButtonProps } = useButton({
+  const { buttonRef, getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps } = useButton({
     get native() {
       return componentProps.nativeButton ?? true;
     },
@@ -150,7 +158,24 @@ export function ComboboxTrigger(componentProps: ComboboxTrigger.Props): JSX.Elem
     },
   });
 
-  const state: ComboboxTriggerState = merge(fieldRootContext.state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: ComboboxTriggerState = {
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
     get readOnly() {
       return readOnly();
     },
@@ -169,7 +194,7 @@ export function ComboboxTrigger(componentProps: ComboboxTrigger.Props): JSX.Elem
     get placeholder() {
       return selectionMode() === 'none' ? false : !hasSelectedValue();
     },
-  }) as ComboboxTriggerState;
+  };
 
   const setTriggerElement = store.useStateSetter('triggerElement');
 
@@ -182,7 +207,7 @@ export function ComboboxTrigger(componentProps: ComboboxTrigger.Props): JSX.Elem
     }
   });
 
-  const defaultProps: HTMLProps = {
+  const defaultProps = {
     get id() {
       return id();
     },
@@ -304,25 +329,207 @@ export function ComboboxTrigger(componentProps: ComboboxTrigger.Props): JSX.Elem
     },
   };
 
-  return useRenderElement('button', componentProps, {
-    ref: [
+  const setTriggerRef = (element: HTMLElement) => {
+    triggerRef.current = element;
+  };
+
+  // Solid-only: the common case binds the element's attributes directly in JSX instead of merging
+  // the props layers (see `CheckboxRoot`). The interaction props (the store's trigger props, the
+  // trigger's click and typeahead props) hold only event handlers: they are read when the event
+  // fires and chained in the order `mergeProps` chains them. The merged path is kept for a
+  // `render` prop, `nativeButton={false}`, interaction props with other keys, props passed through
+  // a spread and a prop that sets a bound attribute.
+  const otherKeys = getOtherPropKeys(componentProps, TRIGGER_DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    isDefaultRender(componentProps) &&
+    untrack(() => componentProps.nativeButton) !== false &&
+    untrack(() =>
+      [triggerProps(), triggerClick.reference, triggerTypeahead.reference].every((bag) =>
+        Object.keys(bag ?? {}).every((key) => INTERACTION_HANDLERS.has(key)),
+      ),
+    )
+  ) {
+    type Handlers = Record<string, ((event: any) => void) | undefined> | undefined;
+    const userProps = componentProps as Record<string, any>;
+    // `[triggerProps, click, typeahead, defaultProps, elementProps]` chained rightmost first, as
+    // `mergeProps` does.
+    const external =
+      (key: string, own?: (event: any) => void) =>
+      (event: any): void =>
+        runHandlers(
+          event,
+          userProps[key],
+          own,
+          (triggerTypeahead.reference as Handlers)?.[key],
+          (triggerClick.reference as Handlers)?.[key],
+          (untrack(triggerProps) as Handlers)?.[key],
+        );
+    const buttonHandlers = getButtonEventHandlers({
+      onClick: external('onClick'),
+      onKeyDown: external('onKeyDown', defaultProps.onKeyDown),
+      onKeyUp: external('onKeyUp'),
+      onMouseDown: external('onMouseDown', defaultProps.onMouseDown),
+      onPointerDown: external('onPointerDown', defaultProps.onPointerDown),
+    });
+    // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers.
+    const onKeyDown = (event: KeyboardEvent) =>
+      runHandlers(event, focusableWhenDisabledProps.onKeyDown, buttonHandlers.onKeyDown);
+    const describedProps = validation.getValidationProps(disabled, componentProps as HTMLProps);
+    const ref = useMergedRefs<HTMLElement>(
+      untrack(() => userProps.ref),
       buttonRef,
-      (element: HTMLElement) => {
-        triggerRef.current = element;
-      },
+      setTriggerRef,
       setTriggerElement,
-    ],
+    );
+    const valid = () => state.valid;
+    const side = () => state.popupSide;
+
+    const element = (
+      <button
+        type="button"
+        id={id()}
+        tabindex={inputInsidePopup() ? 0 : -1}
+        role={defaultProps.role}
+        aria-expanded={open() ? 'true' : 'false'}
+        aria-haspopup={defaultProps['aria-haspopup']}
+        aria-controls={ariaControls()}
+        aria-required={defaultProps['aria-required']}
+        aria-readonly={defaultProps['aria-readonly']}
+        aria-labelledby={ariaLabelledBy()}
+        aria-describedby={describedProps['aria-describedby']}
+        aria-invalid={ariaValue(describedProps['aria-invalid'])}
+        disabled={focusableWhenDisabledProps.disabled}
+        data-touched={state.touched ? '' : undefined}
+        data-dirty={state.dirty ? '' : undefined}
+        data-valid={valid() === true ? '' : undefined}
+        data-invalid={valid() === false ? '' : undefined}
+        data-filled={state.filled ? '' : undefined}
+        data-focused={state.focused ? '' : undefined}
+        data-readonly={readOnly() ? '' : undefined}
+        data-popup-open={open() ? '' : undefined}
+        data-pressed={open() ? '' : undefined}
+        data-disabled={disabled() ? '' : undefined}
+        data-popup-side={side() ?? undefined}
+        data-list-empty={state.listEmpty ? '' : undefined}
+        data-placeholder={state.placeholder ? '' : undefined}
+        class={resolveClassName(userProps.class, state)}
+        style={resolveStyle(userProps.style, state)}
+        ref={ref!}
+        onClick={buttonHandlers.onClick}
+        onKeyDown={onKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onPointerDown={buttonHandlers.onPointerDown}
+        onPointerEnter={external('onPointerEnter', defaultProps.onPointerEnter)}
+        onFocus={external('onFocus', defaultProps.onFocus)}
+        onBlur={external('onBlur', defaultProps.onBlur)}
+        onFocusOut={external('onFocusOut')}
+      >
+        {componentProps.children}
+      </button>
+    ) as HTMLButtonElement;
+    spreadOtherProps(element, componentProps, otherKeys, TRIGGER_DIRECT_PROPS);
+    return element;
+  }
+
+  const elementProps = omit(
+    componentProps,
+    'render',
+    'class',
+    'nativeButton',
+    'disabled',
+    'id',
+    'style',
+  );
+  return useRenderElement('button', componentProps, {
+    ref: [buttonRef, setTriggerRef, setTriggerElement],
     state,
     props: [
       createLiveProps(() => triggerProps() as HTMLProps),
       createLiveProps(() => (triggerClick.reference ?? {}) as HTMLProps),
       createLiveProps(() => (triggerTypeahead.reference ?? {}) as HTMLProps),
-      defaultProps,
+      defaultProps as HTMLProps,
       validation.getValidationProps(disabled, elementProps as HTMLProps),
       getButtonProps,
     ],
     stateAttributesMapping: triggerStateAttributesMapping,
   });
+}
+
+/** The handler keys the trigger's interaction props can hold. */
+const INTERACTION_HANDLERS = new Set([
+  'onClick',
+  'onKeyDown',
+  'onKeyUp',
+  'onMouseDown',
+  'onPointerDown',
+  'onPointerEnter',
+  'onFocus',
+  'onBlur',
+  'onFocusOut',
+]);
+
+const TRIGGER_DIRECT_PROPS = createDirectProps(
+  // The props the trigger reads itself.
+  [
+    'render',
+    'class',
+    'style',
+    'id',
+    'disabled',
+    'nativeButton',
+    'ref',
+    'children',
+    // Chained with the trigger's, the interaction hooks' and the button's handlers.
+    ...INTERACTION_HANDLERS,
+    // Merged into the bound value by `getValidationProps`.
+    'aria-describedby',
+    'aria-invalid',
+  ],
+  // The attributes the trigger binds itself.
+  [
+    'type',
+    'tabindex',
+    'tabIndex',
+    'role',
+    'aria-expanded',
+    'aria-haspopup',
+    'aria-controls',
+    'aria-required',
+    'aria-readonly',
+    'aria-labelledby',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+    'data-readonly',
+    'data-popup-open',
+    'data-pressed',
+    'data-disabled',
+    'data-popup-side',
+    'data-list-empty',
+    'data-placeholder',
+  ],
+);
+
+/**
+ * Solid-only: calls the handlers in order (the order `mergeProps` chains them, rightmost first)
+ * until one calls `event.preventBaseUIHandler()`.
+ */
+function runHandlers(event: Event, ...handlers: Array<((event: any) => void) | undefined>) {
+  const baseUIEvent = makeEventPreventable(event as BaseUIEvent<Event>);
+  for (let i = 0; i < handlers.length; i += 1) {
+    const handler = handlers[i];
+    if (handler) {
+      handler(event);
+      if (baseUIEvent.baseUIHandlerPrevented) {
+        return;
+      }
+    }
+  }
 }
 
 export interface ComboboxTriggerState extends FieldRootState {

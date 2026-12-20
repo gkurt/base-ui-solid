@@ -23,7 +23,10 @@ import { createEffect, createMemo, For, onCleanup, Show, untrack } from 'solid-j
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../../base-utils/useControlled';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
-import { visuallyHiddenInput, visuallyHiddenInputPinned } from '../../base-utils/visuallyHidden';
+import {
+  visuallyHiddenInputCss,
+  visuallyHiddenInputPinnedCss,
+} from '../../base-utils/visuallyHidden';
 import { EMPTY_ARRAY, EMPTY_OBJECT } from '../../base-utils/empty';
 import { createLiveProps } from '../../base-utils/createLiveProps';
 import { signal } from '../../base-utils/signal';
@@ -1914,7 +1917,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     </Show>
   );
 
-  const hiddenInputProps = validation.getValidationProps(disabled, {
+  const hiddenInputHandlers = {
     // Move focus when the hidden input is focused.
     onFocus() {
       if (store.state.inputInsidePopup) {
@@ -2003,7 +2006,10 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
       }
       queueMicrotask(handleChange);
     },
-  });
+  };
+  // Solid: the hidden input binds each prop directly (no spread); these are its validation
+  // attributes (`aria-describedby`, `aria-invalid`).
+  const hiddenInputProps = validation.getValidationProps(disabled, hiddenInputHandlers);
 
   return (
     <ComboboxRootContext value={store}>
@@ -2013,7 +2019,10 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
             <ComboboxDisabledContext value={disabled}>
               {props.children}
               <input
-                {...hiddenInputProps}
+                onFocus={hiddenInputHandlers.onFocus}
+                onChange={hiddenInputHandlers.onChange}
+                aria-describedby={hiddenInputProps['aria-describedby']}
+                aria-invalid={hiddenInputProps['aria-invalid']}
                 id={id() && hiddenInputName() == null ? `${id()}-hidden-input` : undefined}
                 form={props.form}
                 name={hiddenInputName()}
@@ -2030,7 +2039,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
                 readonly={readOnly()}
                 value={serializedValue()}
                 ref={hiddenInputRef ?? undefined}
-                style={hiddenInputName() ? visuallyHiddenInput : visuallyHiddenInputPinned}
+                style={hiddenInputName() ? visuallyHiddenInputCss : visuallyHiddenInputPinnedCss}
                 onInvalid={handleHiddenInputInvalid}
                 tabindex={-1}
                 aria-hidden="true"

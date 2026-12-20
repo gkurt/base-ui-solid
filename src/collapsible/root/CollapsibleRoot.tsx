@@ -2,7 +2,13 @@
 // Solid: props are read lazily (getters into `useCollapsibleRoot`); the component's `ref` stays in
 // the element props. The element is rendered as the provider's child so its children resolve the
 // context (PORTING.md).
-import { omit, untrack } from 'solid-js';
+// Solid-only: without a `render` prop the element is rendered with its state attributes bound
+// directly and the user's other props spread separately (see `utils/directProps.ts`).
+import { isStatic, omit, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { useCollapsibleRoot } from './useCollapsibleRoot';
@@ -19,17 +25,6 @@ import type { REASONS } from '../../internals/reasons';
  * Documentation: [Base UI Collapsible](https://base-ui.com/react/components/collapsible)
  */
 export function CollapsibleRoot(componentProps: CollapsibleRoot.Props) {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'defaultOpen',
-    'disabled',
-    'onOpenChange',
-    'open',
-    'style',
-  );
-
   const collapsible = useCollapsibleRoot({
     get open() {
       return componentProps.open;
@@ -43,18 +38,69 @@ export function CollapsibleRoot(componentProps: CollapsibleRoot.Props) {
     },
   });
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
   // Solid: called from the provider's children, see the header.
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement('div', componentProps, {
-        state: collapsible.state,
-        props: elementProps,
+    untrack(() => {
+      const state = collapsible.state;
+      if (directPath) {
+        const element = (
+          <div
+            data-open={state.open ? '' : undefined}
+            data-closed={state.open ? undefined : ''}
+            data-disabled={state.disabled ? '' : undefined}
+            data-starting-style={state.transitionStatus === 'starting' ? '' : undefined}
+            data-ending-style={state.transitionStatus === 'ending' ? '' : undefined}
+            class={resolveClassName(componentProps.class as any, state)}
+            style={resolveStyle(componentProps.style as any, state)}
+            ref={useMergedRefs<HTMLElement>(componentProps.ref as any, undefined) ?? undefined}
+          >
+            {componentProps.children}
+          </div>
+        ) as HTMLElement;
+        spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+        return element;
+      }
+      return useRenderElement('div', componentProps, {
+        state,
+        props: omit(
+          componentProps,
+          'render',
+          'class',
+          'defaultOpen',
+          'disabled',
+          'onOpenChange',
+          'open',
+          'style',
+        ),
         stateAttributesMapping: collapsibleStateAttributesMapping,
-      }),
-    );
+      });
+    });
 
   return <CollapsibleRootContext value={collapsible}>{renderElement()}</CollapsibleRootContext>;
 }
+
+const DIRECT_PROPS = createDirectProps(
+  [
+    'render',
+    'class',
+    'defaultOpen',
+    'disabled',
+    'onOpenChange',
+    'open',
+    'style',
+    'ref',
+    'children',
+  ],
+  ['data-open', 'data-closed', 'data-disabled', 'data-starting-style', 'data-ending-style'],
+);
 
 export interface CollapsibleRootState extends Pick<
   UseCollapsibleRootReturnValue,

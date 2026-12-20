@@ -5,7 +5,16 @@
 //   element from its ref (React-tree portal propagation is lost).
 // - The resize-observer registration follows the element through the ref, and is released when
 //   the tab is disposed (Solid never calls refs with `null`).
-import { createEffect, createMemo, omit, onCleanup, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the button is rendered with its attributes bound directly
+//   and the user's other props spread separately (see `utils/directProps.ts`); its handlers are
+//   chained as the merged path's `mergeProps` chains them.
+import { createEffect, createMemo, isStatic, omit, onCleanup, untrack } from 'solid-js';
+import { useMergedRefsN } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
+import { makeEventPreventable } from '../../merge-props';
+import type { BaseUIEvent } from '../../internals/types';
 import type { JSX } from '@solidjs/web';
 import { ownerDocument } from '../../base-utils/owner';
 import { activeElement, contains } from '../../base-utils/shadowDom';
@@ -31,16 +40,6 @@ import { REASONS } from '../../internals/reasons';
  * Documentation: [Base UI Tabs](https://base-ui.com/react/components/tabs)
  */
 export function TabsTab(componentProps: TabsTab.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'class',
-    'disabled',
-    'render',
-    'value',
-    'id',
-    'nativeButton',
-    'style',
-  );
   const disabled = () => componentProps.disabled ?? false;
   const nativeButton = () => componentProps.nativeButton ?? true;
 
@@ -137,7 +136,7 @@ export function TabsTab(componentProps: TabsTab.Props): JSX.Element {
     },
   );
 
-  const { getButtonProps, buttonRef } = useButton({
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } = useButton({
     get disabled() {
       return disabled();
     },
@@ -215,6 +214,115 @@ export function TabsTab(componentProps: TabsTab.Props): JSX.Element {
     },
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined
+  ) {
+    const userProps = componentProps as Record<string, any>;
+    // The merged path's layers are `[compositeProps, own props, user props]`, wrapped by
+    // `getButtonProps`. `mergeProps` runs the rightmost handler first; the next ones run unless
+    // it called `preventBaseUIHandler()`.
+    const buttonHandlers = getButtonEventHandlers({
+      onClick(event: BaseUIEvent<MouseEvent>) {
+        makeEventPreventable(event);
+        userProps.onClick?.(event);
+        if (!event.baseUIHandlerPrevented) {
+          onClick(event);
+        }
+      },
+      onMouseDown: (event) => userProps.onMouseDown?.(event),
+      onKeyDown: (event) => userProps.onKeyDown?.(event),
+      onKeyUp: (event) => userProps.onKeyUp?.(event),
+      onPointerDown(event: BaseUIEvent<PointerEvent>) {
+        makeEventPreventable(event);
+        userProps.onPointerDown?.(event);
+        if (!event.baseUIHandlerPrevented) {
+          onPointerDown(event);
+        }
+      },
+    });
+    // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers, so its
+    // `onKeyDown` runs first.
+    const handleKeyDown = (nativeEvent: KeyboardEvent) => {
+      const event = makeEventPreventable(nativeEvent as BaseUIEvent<KeyboardEvent>);
+      focusableWhenDisabledProps.onKeyDown(event);
+      if (!event.baseUIHandlerPrevented) {
+        buttonHandlers.onKeyDown(event);
+      }
+    };
+    const handleFocus = (nativeEvent: FocusEvent) => {
+      const event = makeEventPreventable(nativeEvent as BaseUIEvent<FocusEvent>);
+      userProps.onFocus?.(event);
+      if (!event.baseUIHandlerPrevented) {
+        onFocus(event);
+        if (!event.baseUIHandlerPrevented) {
+          (compositeProps.onFocus as (event: FocusEvent) => void)(event);
+        }
+      }
+    };
+    const handleMouseMove = (nativeEvent: MouseEvent) => {
+      const event = makeEventPreventable(nativeEvent as BaseUIEvent<MouseEvent>);
+      userProps.onMouseMove?.(event);
+      if (!event.baseUIHandlerPrevented) {
+        (compositeProps.onMouseMove as (event: MouseEvent) => void)(event);
+      }
+    };
+    const ariaDisabled = () => focusableWhenDisabledProps['aria-disabled'];
+    const element = (
+      <button
+        type="button"
+        role="tab"
+        id={id()}
+        aria-controls={getTabPanelIdByValue(componentProps.value)}
+        aria-selected={active() ? 'true' : 'false'}
+        tabindex={compositeProps.tabindex as number}
+        disabled={focusableWhenDisabledProps.disabled}
+        aria-disabled={ariaDisabled() === undefined ? undefined : ariaDisabled() ? 'true' : 'false'}
+        data-composite-item-active={active() ? '' : undefined}
+        data-disabled={disabled() ? '' : undefined}
+        data-active={active() ? '' : undefined}
+        data-orientation={rootContext.orientation}
+        data-activation-direction={rootContext.tabActivationDirection}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={
+          useMergedRefsN<HTMLElement>([
+            untrack(() => componentProps.ref) as any,
+            buttonRef,
+            compositeRef,
+            observeTabElement,
+            keyDownCaptureRef,
+          ])!
+        }
+        onClick={buttonHandlers.onClick}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onKeyDown={handleKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onPointerDown={buttonHandlers.onPointerDown}
+        onFocus={handleFocus}
+        onMouseMove={handleMouseMove}
+      >
+        {componentProps.children}
+      </button>
+    ) as HTMLElement;
+    spreadOtherProps(element, componentProps, otherKeys, DIRECT_PROPS);
+    return element;
+  }
+
+  const elementProps = omit(
+    componentProps,
+    'class',
+    'disabled',
+    'render',
+    'value',
+    'id',
+    'nativeButton',
+    'style',
+  );
   const element = useRenderElement<TabsTabState, HTMLElement, 'button'>('button', componentProps, {
     state,
     ref: [buttonRef, compositeRef, observeTabElement, keyDownCaptureRef],
@@ -246,6 +354,43 @@ export function TabsTab(componentProps: TabsTab.Props): JSX.Element {
 
   return element;
 }
+
+const DIRECT_PROPS = createDirectProps(
+  // The props the component reads itself, and the handlers chained with its own.
+  [
+    'class',
+    'disabled',
+    'render',
+    'value',
+    'id',
+    'nativeButton',
+    'style',
+    'ref',
+    'children',
+    'onClick',
+    'onMouseDown',
+    'onKeyDown',
+    'onKeyUp',
+    'onPointerDown',
+    'onFocus',
+    'onMouseMove',
+  ],
+  // The attributes the component binds itself.
+  [
+    'type',
+    'role',
+    'aria-controls',
+    'aria-selected',
+    'tabindex',
+    'tabIndex',
+    'aria-disabled',
+    ACTIVE_COMPOSITE_ITEM,
+    'data-disabled',
+    'data-active',
+    'data-orientation',
+    'data-activation-direction',
+  ],
+);
 
 export type TabsTabValue = any | null;
 

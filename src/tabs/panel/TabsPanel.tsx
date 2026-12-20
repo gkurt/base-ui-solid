@@ -4,7 +4,13 @@
 //   element-scoped cleanups (list item and panel ref) run when `<Show>` removes it, since Solid
 //   never calls refs with `null`.
 // - The layout effect becomes a two-phase `createEffect`.
-import { createEffect, omit, onCleanup, Show, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the element is rendered with its attributes bound directly
+//   and the user's other props spread separately (see `utils/directProps.ts`).
+import { createEffect, isStatic, omit, onCleanup, Show, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import type { JSX } from '@solidjs/web';
 import { inertValue } from '../../base-utils/inertValue';
 import { useBaseUiId } from '../../internals/useBaseUiId';
@@ -34,7 +40,6 @@ const stateAttributesMapping: StateAttributesMapping<TabsPanelState> = {
  * Documentation: [Base UI Tabs](https://base-ui.com/react/components/tabs)
  */
 export function TabsPanel(componentProps: TabsPanel.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'class', 'value', 'render', 'keepMounted', 'style');
   const keepMounted = () => componentProps.keepMounted ?? false;
 
   const rootContext = useTabsRootContext();
@@ -65,6 +70,46 @@ export function TabsPanel(componentProps: TabsPanel.Props): JSX.Element {
 
   const panelRef = { current: null as HTMLDivElement | null };
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
+  const renderDirectElement = () => {
+    const element = (
+      <div
+        role="tabpanel"
+        id={id()}
+        aria-labelledby={getTabIdByPanelValue(componentProps.value)}
+        hidden={hidden()}
+        tabindex={open() ? 0 : -1}
+        inert={inertValue(!open())}
+        data-index={index()}
+        data-hidden={hidden() ? '' : undefined}
+        data-orientation={rootContext.orientation}
+        data-activation-direction={rootContext.tabActivationDirection}
+        data-starting-style={transitionStatus() === 'starting' ? '' : undefined}
+        data-ending-style={transitionStatus() === 'ending' ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={
+          useMergedRefs<HTMLDivElement>(
+            componentProps.ref as any,
+            listItemRef as (instance: HTMLDivElement) => void,
+            panelRef,
+          )!
+        }
+      >
+        {componentProps.children}
+      </div>
+    ) as HTMLDivElement;
+    spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+    return element;
+  };
+
   const renderElement = () => {
     // Solid: element-scoped cleanups (see the header).
     onCleanup(() => {
@@ -72,6 +117,11 @@ export function TabsPanel(componentProps: TabsPanel.Props): JSX.Element {
       panelRef.current = null;
     });
 
+    if (directPath) {
+      return untrack(renderDirectElement);
+    }
+
+    const elementProps = omit(componentProps, 'class', 'value', 'render', 'keepMounted', 'style');
     return untrack(() =>
       useRenderElement('div', componentProps, {
         state,
@@ -134,6 +184,25 @@ export function TabsPanel(componentProps: TabsPanel.Props): JSX.Element {
 
   return <Show when={keepMounted() || mounted()}>{renderElement()}</Show>;
 }
+
+const DIRECT_PROPS = createDirectProps(
+  ['class', 'value', 'render', 'keepMounted', 'style', 'ref', 'children'],
+  [
+    'role',
+    'id',
+    'aria-labelledby',
+    'hidden',
+    'tabindex',
+    'tabIndex',
+    'inert',
+    TabsPanelDataAttributes.index,
+    'data-hidden',
+    'data-orientation',
+    'data-activation-direction',
+    'data-starting-style',
+    'data-ending-style',
+  ],
+);
 
 export interface TabsPanelMetadata {
   id?: string | undefined;

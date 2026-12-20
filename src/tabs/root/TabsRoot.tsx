@@ -5,7 +5,13 @@
 //   effect, is a writable derived signal (PORTING.md: React's derived-state pattern).
 // - The element renders inside the providers (as `CompositeList`'s child) so the children
 //   resolve the contexts.
-import { createEffect, createMemo, createSignal, omit, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the element is rendered with its state attributes bound
+//   directly and the user's other props spread separately (see `utils/directProps.ts`).
+import { createEffect, createMemo, createSignal, isStatic, omit, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../../base-utils/useControlled';
 import { signal } from '../../base-utils/signal';
@@ -33,16 +39,6 @@ interface ActivationDirectionState {
  * Documentation: [Base UI Tabs](https://base-ui.com/react/components/tabs)
  */
 export function TabsRoot(componentProps: TabsRoot.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'class',
-    'defaultValue',
-    'onValueChange',
-    'orientation',
-    'render',
-    'value',
-    'style',
-  );
   const orientation = () => componentProps.orientation ?? 'horizontal';
 
   // Track whether the user explicitly provided a defined `defaultValue` prop.
@@ -315,15 +311,47 @@ export function TabsRoot(componentProps: TabsRoot.Props): JSX.Element {
     },
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
   // Solid: called from the list's children, so the element resolves the contexts.
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement('div', componentProps, {
+    untrack(() => {
+      if (directPath) {
+        const element = (
+          <div
+            data-orientation={orientation()}
+            data-activation-direction={tabActivationDirection()}
+            class={resolveClassName(componentProps.class as any, state)}
+            style={resolveStyle(componentProps.style as any, state)}
+            ref={useMergedRefs<HTMLElement>(componentProps.ref as any, undefined) ?? undefined}
+          >
+            {componentProps.children}
+          </div>
+        ) as HTMLElement;
+        spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+        return element;
+      }
+      return useRenderElement('div', componentProps, {
         state,
-        props: elementProps,
+        props: omit(
+          componentProps,
+          'class',
+          'defaultValue',
+          'onValueChange',
+          'orientation',
+          'render',
+          'value',
+          'style',
+        ),
         stateAttributesMapping: tabsStateAttributesMapping,
-      }),
-    );
+      });
+    });
 
   return (
     <TabsRootContext value={tabsContextValue}>
@@ -333,6 +361,21 @@ export function TabsRoot(componentProps: TabsRoot.Props): JSX.Element {
     </TabsRootContext>
   );
 }
+
+const DIRECT_PROPS = createDirectProps(
+  [
+    'class',
+    'defaultValue',
+    'onValueChange',
+    'orientation',
+    'render',
+    'value',
+    'style',
+    'ref',
+    'children',
+  ],
+  ['data-orientation', 'data-activation-direction'],
+);
 
 type TabMap = Map<Node, CompositeMetadata<TabsTab.Metadata>>;
 

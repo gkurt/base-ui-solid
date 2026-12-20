@@ -1,8 +1,14 @@
 // Port of packages/react/src/slider/value/SliderValue.tsx
 // Solid: the children are a reactive expression (merged `children` resolve untracked); `htmlFor`
 // is `for`.
-import { createMemo, omit } from 'solid-js';
+// Solid-only: without a `render` prop the element binds its attributes directly in JSX and
+// spreads only the user's other props (`utils/directProps.ts`).
+import { createMemo, isStatic, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { formatNumber } from '../../base-utils/formatNumber';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
@@ -18,8 +24,6 @@ import type { SliderRootState } from '../root/SliderRoot';
  * Documentation: [Base UI Slider](https://base-ui.com/react/components/slider)
  */
 export function SliderValue(componentProps: SliderValue.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'aria-live', 'render', 'class', 'children', 'style');
-
   const context = useSliderRootContext();
   const { state } = context;
   // Resolved here rather than in Root, since this part can hydrate later, e.g. inside Suspense.
@@ -43,6 +47,43 @@ export function SliderValue(componentProps: SliderValue.Props): JSX.Element {
       : defaultDisplayValue();
   };
 
+  // Solid-only: see the header.
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined
+  ) {
+    const ref = useMergedRefs<HTMLElement>(untrack(() => componentProps.ref) as any, undefined);
+    const valid = () => state.valid;
+    const element = (
+      <output
+        // off by default because it will keep announcing when the slider is being dragged
+        // and also when the value is changing (but not yet committed)
+        aria-live={componentProps['aria-live'] ?? 'off'}
+        for={outputFor()}
+        data-disabled={state.disabled ? '' : undefined}
+        data-touched={state.touched ? '' : undefined}
+        data-dirty={state.dirty ? '' : undefined}
+        data-valid={valid() === true ? '' : undefined}
+        data-invalid={valid() === false ? '' : undefined}
+        data-filled={state.filled ? '' : undefined}
+        data-focused={state.focused ? '' : undefined}
+        data-dragging={state.dragging ? '' : undefined}
+        data-orientation={state.orientation}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={ref ?? undefined}
+      >
+        {renderChildren()}
+      </output>
+    ) as HTMLOutputElement;
+    spreadOtherProps(element, componentProps, otherKeys, DIRECT_PROPS);
+    return element;
+  }
+
+  const elementProps = omit(componentProps, 'aria-live', 'render', 'class', 'children', 'style');
+
   return useRenderElement('output', componentProps, {
     state,
     props: [
@@ -63,6 +104,22 @@ export function SliderValue(componentProps: SliderValue.Props): JSX.Element {
     stateAttributesMapping: sliderStateAttributesMapping,
   });
 }
+
+const DIRECT_PROPS = createDirectProps(
+  ['aria-live', 'render', 'class', 'children', 'style', 'ref'],
+  [
+    'for',
+    'data-disabled',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+    'data-dragging',
+    'data-orientation',
+  ],
+);
 
 export interface SliderValueState extends SliderRootState {}
 

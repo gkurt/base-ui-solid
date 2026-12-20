@@ -10,6 +10,8 @@
 // - `ReactDOM.flushSync(fn)` becomes `fn(); flush()`.
 // - The context holds an accessor, and the element renders inside the provider so
 //   `Combobox.ItemIndicator` resolves it.
+// - Without a `render` prop, the element is rendered with its attributes bound directly (see
+//   `renderFastPath`).
 import { createEffect, flush, omit, untrack } from 'solid-js';
 import { useSelection } from '../../base-utils/store/useStore';
 import type { JSX } from '@solidjs/web';
@@ -19,8 +21,23 @@ import {
   useComboboxDerivedItemsContext,
 } from '../root/ComboboxRootContext';
 import { useCompositeListItem } from '../../internals/composite/list/useCompositeListItem';
-import type { BaseUIComponentProps, HTMLProps, NonNativeButtonProps } from '../../internals/types';
+import type {
+  BaseUIComponentProps,
+  BaseUIEvent,
+  HTMLProps,
+  NonNativeButtonProps,
+} from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
+import {
+  createDirectProps,
+  getOtherPropKeys,
+  spreadOtherProps,
+  isDefaultRender,
+} from '../../utils/directProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { makeEventPreventable } from '../../merge-props';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { ComboboxItemContext } from './ComboboxItemContext';
 import { useButton } from '../../internals/use-button';
 import { useComboboxRowContext } from '../row/ComboboxRowContext';
@@ -38,16 +55,6 @@ interface ComboboxItemInnerProps {
 
 function ComboboxItemInner(props: ComboboxItemInnerProps): JSX.Element {
   const { componentProps, virtualized, indexFromFilter } = props;
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'style',
-    'value',
-    'index',
-    'disabled',
-    'nativeButton',
-  );
   const itemValue = () => componentProps.value ?? null;
 
   const listItem = useCompositeListItem({
@@ -157,7 +164,7 @@ function ComboboxItemInner(props: ComboboxItemInnerProps): JSX.Element {
     },
   );
 
-  const { getButtonProps, buttonRef } = useButton({
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } = useButton({
     get disabled() {
       return disabled();
     },
@@ -206,7 +213,7 @@ function ComboboxItemInner(props: ComboboxItemInnerProps): JSX.Element {
     event.preventDefault();
   }
 
-  const defaultProps: HTMLProps = {
+  const defaultProps = {
     get id() {
       return id();
     },
@@ -253,28 +260,160 @@ function ComboboxItemInner(props: ComboboxItemInnerProps): JSX.Element {
     },
   };
 
+  const setItemRef = (element: HTMLDivElement) => {
+    itemRef.current = element;
+    element.addEventListener('pointerdown', handlePointerDownCapture, { capture: true });
+  };
+
+  // Solid-only: the common case binds the element's attributes directly in JSX instead of merging
+  // the props layers (see `CheckboxRoot`). The values and handlers are the merged path's; the
+  // handlers are chained in the order `mergeProps` chains them, and the root's item props (list
+  // navigation handlers) are read when the event fires. The merged path is kept for a `render`
+  // prop, `nativeButton`, props passed through a spread and a prop that sets a bound attribute.
+  const otherKeys = getOtherPropKeys(componentProps, ITEM_DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    isDefaultRender(componentProps) &&
+    !untrack(() => componentProps.nativeButton)
+  ) {
+    const itemProps = untrack(itemRoot).props as Record<string, ((event: any) => void) | undefined>;
+    const userProps = componentProps as Record<string, any>;
+    // `[itemProps, defaultProps, elementProps]` chained rightmost first, as `mergeProps` does.
+    const external =
+      (key: string, own?: (event: any) => void) =>
+      (event: any): void =>
+        runHandlers(event, userProps[key], own, itemProps[key]);
+    const buttonHandlers = getButtonEventHandlers({
+      onClick: external('onClick', defaultProps.onClick),
+      onKeyDown: external('onKeyDown'),
+      onKeyUp: external('onKeyUp'),
+      onMouseDown: external('onMouseDown', defaultProps.onMouseDown),
+      onPointerDown: external('onPointerDown'),
+    });
+    // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers.
+    const onKeyDown = (event: KeyboardEvent) =>
+      runHandlers(event, focusableWhenDisabledProps.onKeyDown, buttonHandlers.onKeyDown);
+    const ref = useMergedRefs<HTMLDivElement>(
+      untrack(() => userProps.ref),
+      buttonRef,
+      listItem.ref as any,
+      setItemRef,
+    );
+
+    // Solid: created as the provider's child, so the children resolve the context.
+    const renderFastPath = () => {
+      const element = (
+        <div
+          id={id()}
+          role={isRow ? 'gridcell' : 'option'}
+          aria-selected={defaultProps['aria-selected']}
+          aria-disabled={focusableWhenDisabledProps['aria-disabled'] ? 'true' : undefined}
+          data-disabled={disabled() ? '' : undefined}
+          data-selected={selected() ? '' : undefined}
+          data-highlighted={highlighted() ? '' : undefined}
+          class={resolveClassName(userProps.class, state)}
+          style={resolveStyle(userProps.style, state)}
+          ref={ref!}
+          onClick={buttonHandlers.onClick}
+          onKeyDown={onKeyDown}
+          onKeyUp={buttonHandlers.onKeyUp}
+          onMouseDown={buttonHandlers.onMouseDown}
+          onPointerDown={buttonHandlers.onPointerDown}
+          onMouseUp={external('onMouseUp', defaultProps.onMouseUp)}
+          onMouseMove={external('onMouseMove')}
+          onPointerLeave={external('onPointerLeave')}
+          onFocus={external('onFocus')}
+        >
+          {componentProps.children}
+        </div>
+      ) as HTMLDivElement;
+      spreadOtherProps(element, componentProps, otherKeys, ITEM_DIRECT_PROPS);
+      return element;
+    };
+
+    return <ComboboxItemContext value={selected}>{renderFastPath()}</ComboboxItemContext>;
+  }
+
+  const elementProps = omit(
+    componentProps,
+    'render',
+    'class',
+    'style',
+    'value',
+    'index',
+    'disabled',
+    'nativeButton',
+  );
+
   // Solid: rendered inside the provider, so the children resolve the context.
   const renderElement = () =>
     useRenderElement('div', componentProps, {
-      ref: [
-        buttonRef,
-        listItem.ref,
-        (element: HTMLDivElement) => {
-          itemRef.current = element;
-          element.addEventListener('pointerdown', handlePointerDownCapture, { capture: true });
-        },
-      ],
+      ref: [buttonRef, listItem.ref, setItemRef],
       state,
       props: [
         // The root's item props bag is fixed for the store's lifetime (a live props object).
         untrack(itemRoot).props,
-        defaultProps,
+        defaultProps as HTMLProps,
         elementProps,
         getButtonProps,
       ],
     });
 
   return <ComboboxItemContext value={selected}>{renderElement()}</ComboboxItemContext>;
+}
+
+const ITEM_DIRECT_PROPS = createDirectProps(
+  // The props the item reads itself.
+  [
+    'render',
+    'class',
+    'style',
+    'value',
+    'index',
+    'disabled',
+    'nativeButton',
+    'ref',
+    'children',
+    // Chained with the item's, the root's and the button's handlers.
+    'onClick',
+    'onKeyDown',
+    'onKeyUp',
+    'onMouseDown',
+    'onPointerDown',
+    'onMouseUp',
+    'onMouseMove',
+    'onPointerLeave',
+    'onFocus',
+  ],
+  // The attributes the item binds itself.
+  [
+    'id',
+    'role',
+    'aria-selected',
+    'aria-disabled',
+    'tabindex',
+    'tabIndex',
+    'data-disabled',
+    'data-selected',
+    'data-highlighted',
+  ],
+);
+
+/**
+ * Solid-only: calls the handlers in order (the order `mergeProps` chains them, rightmost first)
+ * until one calls `event.preventBaseUIHandler()`.
+ */
+function runHandlers(event: Event, ...handlers: Array<((event: any) => void) | undefined>) {
+  const baseUIEvent = makeEventPreventable(event as BaseUIEvent<Event>);
+  for (let i = 0; i < handlers.length; i += 1) {
+    const handler = handlers[i];
+    if (handler) {
+      handler(event);
+      if (baseUIEvent.baseUIHandlerPrevented) {
+        return;
+      }
+    }
+  }
 }
 
 function ComboboxItemVirtualizedIndex(props: { componentProps: ComboboxItem.Props }) {

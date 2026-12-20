@@ -8,7 +8,17 @@
 // - A controlled value the consumer rejects stays in the DOM: Solid has no controlled inputs, so
 //   `value` is only written to the element when it changes. The field state still follows the
 //   `value` prop, as upstream.
-import { createEffect, merge, omit, onCleanup, onSettled, untrack, useContext } from 'solid-js';
+// - Solid-only: `props` is built when first read, and `control` exposes the pieces `props` is
+//   built from, so `Field.Control` can bind them directly (see `utils/directProps.ts`).
+import {
+  createEffect,
+  omit,
+  onCleanup,
+  onSettled,
+  untrack,
+  useContext,
+  type Accessor,
+} from 'solid-js';
 import { createLiveProps } from '../../base-utils/createLiveProps';
 import { useTimeout } from '../../base-utils/useTimeout';
 import { useFieldRootContext } from '../../internals/field-root-context/FieldRootContext';
@@ -36,19 +46,20 @@ type InputEventWithTarget<E extends Event> = E & { currentTarget: HTMLInputEleme
  * `onValueChange` drive the Field, so set them on the owner.
  */
 export function useFieldControl(componentProps: FieldControl.Props): UseFieldControlReturnValue {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'id',
-    'name',
-    'value',
-    'disabled',
-    'onValueChange',
-    'defaultValue',
-    'autofocus',
-    'style',
-  );
+  const getElementProps = () =>
+    omit(
+      componentProps,
+      'render',
+      'class',
+      'id',
+      'name',
+      'value',
+      'disabled',
+      'onValueChange',
+      'defaultValue',
+      'autofocus',
+      'style',
+    );
 
   const fieldRootContext = useFieldRootContext();
   const { setTouched, setDirty, setFilled, validation } = fieldRootContext;
@@ -61,11 +72,28 @@ export function useFieldControl(componentProps: FieldControl.Props): UseFieldCon
   const disabled = () => fieldRootContext.disabled || (componentProps.disabled ?? false);
   const name = () => fieldRootContext.name ?? componentProps.name;
 
-  const state: FieldControlState = merge(fieldRootContext.state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: FieldControlState = {
     get disabled() {
       return disabled();
     },
-  }) as FieldControlState;
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
+  };
 
   const labelableContext = useLabelableContext();
 
@@ -143,117 +171,136 @@ export function useFieldControl(componentProps: FieldControl.Props): UseFieldCon
   });
 
   // Solid: the key set follows `isControlled`, so the props are live.
-  const baseProps = createLiveProps(() => ({
-    id: id(),
-    disabled: disabled(),
-    name: name(),
-    autofocus: componentProps.autofocus ?? false,
-    ...(isControlled()
-      ? { value: componentProps.value }
-      : { defaultValue: componentProps.defaultValue }),
-  }));
+  const getBaseProps = () =>
+    createLiveProps(() => ({
+      id: id(),
+      disabled: disabled(),
+      name: name(),
+      autofocus: componentProps.autofocus ?? false,
+      ...(isControlled()
+        ? { value: componentProps.value }
+        : { defaultValue: componentProps.defaultValue }),
+    }));
 
   if (owned) {
     return {
       state: ownerState,
       ref: inputRef,
-      props: [
-        baseProps,
-        {
-          onInput(event: InputEventWithTarget<InputEvent>) {
-            componentProps.onValueChange?.(
-              event.currentTarget.value,
-              createChangeEventDetails(REASONS.none, event),
-            );
+      owned,
+      get props() {
+        return [
+          getBaseProps(),
+          {
+            onInput(event: InputEventWithTarget<InputEvent>) {
+              componentProps.onValueChange?.(
+                event.currentTarget.value,
+                createChangeEventDetails(REASONS.none, event),
+              );
+            },
           },
-        },
-        elementProps,
-      ],
+          getElementProps(),
+        ] as UseFieldControlReturnValue['props'];
+      },
+      control: undefined,
     };
   }
 
-  const props: UseFieldControlReturnValue['props'] = [
-    baseProps,
-    {
-      ref: validation.inputRef,
-      get 'aria-labelledby'() {
-        return labelableContext.labelId;
-      },
-      onInput(event: InputEventWithTarget<InputEvent>) {
-        const inputValue = event.currentTarget.value;
-        const details = createChangeEventDetails(REASONS.none, event);
-        componentProps.onValueChange?.(inputValue, details);
-
-        // Controlled values sync from the `value` prop instead, so that a value the consumer
-        // rejects or rewrites never reaches the field state.
-        if (isControlled()) {
-          return;
-        }
-
-        // `validation.change` reads `markedDirtyRef`, so update dirty before validating.
-        setDirty(inputValue !== initialValue());
-        setFilled(inputValue !== '');
-
-        // Workaround for https://github.com/react/react/issues/9023
-        if (!event.defaultPrevented && !details.isCanceled) {
-          clearErrors(name());
-          validation.change(inputValue);
-        }
-      },
-      onFocus() {
-        setFocused(true);
-      },
-      onBlur(event: InputEventWithTarget<FocusEvent>) {
-        setTouched(true);
-        setFocused(false);
-
-        if (fieldRootContext.validationMode === 'onBlur') {
-          const inputValue = event.currentTarget.value;
-          const controlled = isControlled();
-          const currentInitialValue = initialValue();
-          validation.commit(inputValue);
-
-          if (controlled) {
-            // Controlled blur handlers can normalize the value before this microtask runs.
-            // A rewrite back to the initial value is a programmatic reset: the field looks
-            // pristine, so committing it would only surface `valueMissing` noise.
-            queueMicrotask(() => {
-              const nextValue = validation.inputRef.current?.value;
-              if (
-                nextValue !== undefined &&
-                nextValue !== inputValue &&
-                nextValue !== currentInitialValue
-              ) {
-                validation.commit(nextValue);
-              }
-            });
-          }
-        }
-      },
-      onKeyDown(event: InputEventWithTarget<KeyboardEvent>) {
-        const input = event.currentTarget;
-        if (input.tagName === 'INPUT' && event.key === 'Enter') {
-          setTouched(true);
-          if (input.form && input.form === formElementRef.current && !event.defaultPrevented) {
-            const submitCount = submitCountRef.current;
-
-            // Implicit submission runs after keydown. Fall back unless Form handles it first.
-            enterValidationTimeout.start(0, () => {
-              if (submitCountRef.current === submitCount) {
-                validation.commit(input.value);
-              }
-            });
-          } else {
-            validation.commit(input.value);
-          }
-        }
-      },
+  const controlProps = {
+    ref: validation.inputRef,
+    get 'aria-labelledby'() {
+      return labelableContext.labelId;
     },
-    elementProps,
-    (externalProps: any) => validation.getValidationProps(disabled, externalProps),
-  ];
+    onInput(event: InputEventWithTarget<InputEvent>) {
+      const inputValue = event.currentTarget.value;
+      const details = createChangeEventDetails(REASONS.none, event);
+      componentProps.onValueChange?.(inputValue, details);
 
-  return { state, ref: inputRef, props };
+      // Controlled values sync from the `value` prop instead, so that a value the consumer
+      // rejects or rewrites never reaches the field state.
+      if (isControlled()) {
+        return;
+      }
+
+      // `validation.change` reads `markedDirtyRef`, so update dirty before validating.
+      setDirty(inputValue !== initialValue());
+      setFilled(inputValue !== '');
+
+      // Workaround for https://github.com/react/react/issues/9023
+      if (!event.defaultPrevented && !details.isCanceled) {
+        clearErrors(name());
+        validation.change(inputValue);
+      }
+    },
+    onFocus() {
+      setFocused(true);
+    },
+    onBlur(event: InputEventWithTarget<FocusEvent>) {
+      setTouched(true);
+      setFocused(false);
+
+      if (fieldRootContext.validationMode === 'onBlur') {
+        const inputValue = event.currentTarget.value;
+        const controlled = isControlled();
+        const currentInitialValue = initialValue();
+        validation.commit(inputValue);
+
+        if (controlled) {
+          // Controlled blur handlers can normalize the value before this microtask runs.
+          // A rewrite back to the initial value is a programmatic reset: the field looks
+          // pristine, so committing it would only surface `valueMissing` noise.
+          queueMicrotask(() => {
+            const nextValue = validation.inputRef.current?.value;
+            if (
+              nextValue !== undefined &&
+              nextValue !== inputValue &&
+              nextValue !== currentInitialValue
+            ) {
+              validation.commit(nextValue);
+            }
+          });
+        }
+      }
+    },
+    onKeyDown(event: InputEventWithTarget<KeyboardEvent>) {
+      const input = event.currentTarget;
+      if (input.tagName === 'INPUT' && event.key === 'Enter') {
+        setTouched(true);
+        if (input.form && input.form === formElementRef.current && !event.defaultPrevented) {
+          const submitCount = submitCountRef.current;
+
+          // Implicit submission runs after keydown. Fall back unless Form handles it first.
+          enterValidationTimeout.start(0, () => {
+            if (submitCountRef.current === submitCount) {
+              validation.commit(input.value);
+            }
+          });
+        } else {
+          validation.commit(input.value);
+        }
+      }
+    },
+  };
+
+  return {
+    state,
+    ref: inputRef,
+    owned,
+    get props() {
+      return [
+        getBaseProps(),
+        controlProps,
+        getElementProps(),
+        (externalProps: any) => validation.getValidationProps(disabled, externalProps),
+      ] as UseFieldControlReturnValue['props'];
+    },
+    control: {
+      id,
+      disabled,
+      name,
+      isControlled,
+      props: controlProps,
+    },
+  };
 }
 
 export interface UseFieldControlReturnValue {
@@ -272,4 +319,30 @@ export interface UseFieldControlReturnValue {
     UseRenderElementParameters<FieldControlState, HTMLElement, 'input', undefined>['props'],
     readonly unknown[]
   >;
+  /**
+   * Solid-only: whether the control is the render element of another control (see
+   * `FieldControlOwnerContext`).
+   */
+  owned: boolean;
+  /**
+   * Solid-only: what `props` is built from, for a component that binds its element's props
+   * directly instead of merging them. `undefined` for an owned control.
+   */
+  control:
+    | {
+        id: Accessor<string>;
+        disabled: Accessor<boolean>;
+        name: Accessor<string | undefined>;
+        isControlled: Accessor<boolean>;
+        /** The control's own props: `ref`, `aria-labelledby` and the event handlers. */
+        props: {
+          ref: { current: HTMLInputElement | null };
+          readonly 'aria-labelledby': string | undefined;
+          onInput: (event: InputEventWithTarget<InputEvent>) => void;
+          onFocus: () => void;
+          onBlur: (event: InputEventWithTarget<FocusEvent>) => void;
+          onKeyDown: (event: InputEventWithTarget<KeyboardEvent>) => void;
+        };
+      }
+    | undefined;
 }

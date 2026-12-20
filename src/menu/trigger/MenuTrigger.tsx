@@ -8,12 +8,15 @@
 // - The focus guards are inserted next to the trigger while it opened the menu (see below), and
 //   publish their elements through ref callbacks, cleared when they unmount.
 // - Events are native: `event.nativeEvent` is the event itself.
+// - Solid-only: outside a Menubar and with no `render` prop the `<button>` is rendered with its
+//   attributes bound directly (see `renderDirect`).
 import {
   children,
   createEffect,
   createRoot,
   createSignal,
   getOwner,
+  isStatic,
   omit,
   onCleanup,
   runWithOwner,
@@ -27,6 +30,11 @@ import { ownerDocument } from '../../base-utils/owner';
 import { EMPTY_OBJECT } from '../../base-utils/empty';
 import { contains, getTarget } from '../../base-utils/shadowDom';
 import { createLiveProps } from '../../base-utils/createLiveProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { makeEventPreventable, mergePropsN } from '../../merge-props';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { safePolygon } from '../../utils/popups/interactions/safePolygon';
 import { useClick } from '../../utils/popups/interactions/useClick';
 import { usePopupTree, usePopupParentNodeId } from '../../utils/popups/tree/PopupTree';
@@ -34,7 +42,12 @@ import { useHoverTriggerInteraction } from '../../utils/popups/interactions/useH
 import { MenuDisabledContext, useMenuRootContext } from '../root/MenuRootContext';
 import { pressableTriggerOpenStateMapping } from '../../utils/popups/popupStateMapping';
 import { useRenderElement } from '../../internals/useRenderElement';
-import type { BaseUIComponentProps, HTMLProps, NativeButtonProps } from '../../internals/types';
+import type {
+  BaseUIComponentProps,
+  BaseUIEvent,
+  HTMLProps,
+  NativeButtonProps,
+} from '../../internals/types';
 import { useButton } from '../../internals/use-button/useButton';
 import { isMouseWithinBounds } from '../../utils/getPseudoElementBounds';
 import { useCompositeRootContext } from '../../internals/composite/root/CompositeRootContext';
@@ -64,20 +77,6 @@ const NO_PARENT: MenuParent = { type: undefined };
  * Documentation: [Base UI Menu](https://base-ui.com/react/components/menu)
  */
 export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'style',
-    'disabled',
-    'nativeButton',
-    'id',
-    'openOnHover',
-    'delay',
-    'closeDelay',
-    'handle',
-    'payload',
-  );
   const disabledProp = () => componentProps.disabled ?? false;
   const nativeButton = () => componentProps.nativeButton ?? true;
   const delay = () => componentProps.delay ?? 100;
@@ -144,7 +143,7 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
   const disabled = () =>
     disabledProp() || rootDisabled() || (isInMenubar && parent.context.disabled);
 
-  const { getButtonProps, buttonRef } = useButton({
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } = useButton({
     get disabled() {
       return disabled();
     },
@@ -262,6 +261,7 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
     },
   });
 
+  const clickProps = createLiveProps(() => (click.reference ?? EMPTY_OBJECT) as HTMLProps);
   const rootTriggerProps = createLiveProps(
     () => store().select('triggerProps', isMountedByThisTrigger()) as HTMLProps,
   );
@@ -295,8 +295,23 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
     triggerElementRef.current = null;
   });
 
+  const onTriggerMouseDown = (event: MouseEvent) => {
+    const currentStore = store();
+    if (currentStore.select('open')) {
+      return;
+    }
+
+    // mousedown -> mouseup on menu item should not trigger it within 200ms.
+    allowMouseUpTriggerTimeout.start(200, () => {
+      currentStore.context.allowMouseUpTriggerRef.current = true;
+    });
+
+    const doc = ownerDocument(event.currentTarget as Element);
+    doc.addEventListener('mouseup', handleDocumentMouseUp, { once: true });
+  };
+
   const getProps = (menubarProps?: HTMLProps) => [
-    createLiveProps(() => (click.reference ?? EMPTY_OBJECT) as HTMLProps),
+    clickProps,
     hoverProps ?? EMPTY_OBJECT,
     rootTriggerProps,
     {
@@ -307,24 +322,24 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
       get id() {
         return thisTriggerId();
       },
-      onMouseDown: (event: MouseEvent) => {
-        const currentStore = store();
-        if (currentStore.select('open')) {
-          return;
-        }
-
-        // mousedown -> mouseup on menu item should not trigger it within 200ms.
-        allowMouseUpTriggerTimeout.start(200, () => {
-          currentStore.context.allowMouseUpTriggerRef.current = true;
-        });
-
-        const doc = ownerDocument(event.currentTarget as Element);
-        doc.addEventListener('mouseup', handleDocumentMouseUp, { once: true });
-      },
+      onMouseDown: onTriggerMouseDown,
     },
     filterTriggerProps,
     menubarProps,
-    elementProps,
+    omit(
+      componentProps,
+      'render',
+      'class',
+      'style',
+      'disabled',
+      'nativeButton',
+      'id',
+      'openOnHover',
+      'delay',
+      'closeDelay',
+      'handle',
+      'payload',
+    ),
     getButtonProps,
   ];
 
@@ -345,12 +360,98 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
     );
   }
 
-  const element = useRenderElement('button', componentProps, {
-    stateAttributesMapping: pressableTriggerOpenStateMapping,
-    state,
-    ref,
-    props: getProps() as any,
-  });
+  // Solid-only: the common case binds the `<button>`'s attributes directly in JSX (see
+  // `utils/directProps.ts`). Every value comes from the same hooks as the merged path. The
+  // interaction hooks' props and the store's trigger props are read through two merges: one for
+  // the event handlers, read when an event fires (`mergeProps` chains them in the same order, the
+  // user's first) and wrapped by the button's handlers as `getButtonProps` does, and one for the
+  // ARIA attributes those props carry. The merged path is kept for a `render` prop,
+  // `nativeButton={false}`, props passed through a spread and a prop that sets an attribute this
+  // component binds.
+  const otherKeys = getOtherPropKeys(componentProps, TRIGGER_DIRECT_PROPS);
+  const element =
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined &&
+    untrack(nativeButton)
+      ? renderDirect(otherKeys)
+      : useRenderElement('button', componentProps, {
+          stateAttributesMapping: pressableTriggerOpenStateMapping,
+          state,
+          ref,
+          props: getProps() as any,
+        });
+
+  function renderDirect(keys: string[]) {
+    const handlers = mergePropsN<Record<string, any>>([
+      clickProps,
+      hoverProps,
+      rootTriggerProps,
+      { onMouseDown: onTriggerMouseDown },
+      filterTriggerProps,
+      componentProps,
+    ]);
+    const attributes = mergePropsN<Record<string, any>>([
+      rootTriggerProps,
+      { 'aria-haspopup': 'menu' },
+      filterTriggerProps,
+    ]);
+    const on = (key: string) => (event: Event) => handlers[key]?.(event);
+    const buttonHandlers = getButtonEventHandlers({
+      onClick: on('onClick'),
+      onMouseDown: on('onMouseDown'),
+      onKeyDown: on('onKeyDown'),
+      onKeyUp: on('onKeyUp'),
+      onPointerDown: on('onPointerDown'),
+    });
+    // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers, so its
+    // `onKeyDown` runs first.
+    const onKeyDown = (nativeEvent: KeyboardEvent) => {
+      const event = makeEventPreventable(nativeEvent as BaseUIEvent<KeyboardEvent>);
+      focusableWhenDisabledProps.onKeyDown(event);
+      if (!event.baseUIHandlerPrevented) {
+        buttonHandlers.onKeyDown(event);
+      }
+    };
+    const mergedRef = useMergedRefs<HTMLElement>(
+      untrack(() => (componentProps as HTMLProps).ref),
+      ref[0],
+      ref[1],
+      ref[2],
+    );
+    const button = (
+      <button
+        type="button"
+        id={thisTriggerId()}
+        aria-haspopup={attributes['aria-haspopup']}
+        aria-expanded={attributes['aria-expanded']}
+        aria-activedescendant={attributes['aria-activedescendant']}
+        aria-controls={controlsId()}
+        aria-disabled={ariaValue(focusableWhenDisabledProps['aria-disabled'])}
+        disabled={focusableWhenDisabledProps.disabled}
+        tabindex={focusableWhenDisabledProps.tabindex}
+        data-disabled={disabled() ? '' : undefined}
+        data-popup-open={isOpenedByThisTrigger() ? '' : undefined}
+        data-pressed={isOpenedByThisTrigger() ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={mergedRef!}
+        onClick={buttonHandlers.onClick}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onKeyDown={onKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onPointerDown={buttonHandlers.onPointerDown}
+        onPointerEnter={on('onPointerEnter')}
+        onMouseMove={on('onMouseMove')}
+        onFocus={on('onFocus')}
+        onFocusOut={on('onFocusOut')}
+      >
+        {componentProps.children}
+      </button>
+    ) as HTMLButtonElement;
+    spreadOtherProps(button, componentProps, keys, TRIGGER_DIRECT_PROPS);
+    return button as JSX.Element;
+  }
 
   // Solid: the focus guards are inserted next to the trigger imperatively. Rendered in `<Show>`
   // around `{element}`, the fragment is reconciled when they mount and the trigger `<button>` is
@@ -392,6 +493,57 @@ export function MenuTrigger<Payload>(componentProps: MenuTrigger.Props<Payload>)
   );
 
   return element;
+}
+
+// The event handlers the direct path binds: those the interaction hooks, the store's trigger props
+// (list navigation, typeahead, dismiss, open method), a filter's trigger props and the button can
+// produce. The user's are chained in.
+const TRIGGER_EVENT_KEYS = [
+  'onClick',
+  'onMouseDown',
+  'onKeyDown',
+  'onKeyUp',
+  'onPointerDown',
+  'onPointerEnter',
+  'onMouseMove',
+  'onFocus',
+  'onFocusOut',
+];
+
+const TRIGGER_DIRECT_PROPS = createDirectProps(
+  [
+    'render',
+    'class',
+    'style',
+    'disabled',
+    'nativeButton',
+    'id',
+    'openOnHover',
+    'delay',
+    'closeDelay',
+    'handle',
+    'payload',
+    'ref',
+    'children',
+    ...TRIGGER_EVENT_KEYS,
+  ],
+  [
+    'aria-haspopup',
+    'aria-expanded',
+    'aria-activedescendant',
+    'aria-controls',
+    'aria-disabled',
+    'tabindex',
+    'tabIndex',
+    'data-disabled',
+    'data-popup-open',
+    'data-pressed',
+  ],
+);
+
+/** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
+function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
 }
 
 /**

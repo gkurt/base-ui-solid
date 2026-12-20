@@ -4,7 +4,14 @@
 // - `shouldRender ? element : null` becomes a `<Show>`; the element is created inside it, and its
 //   owner releases the panel ref when it unmounts (Solid never calls refs with `null`).
 // - The dev warning effect follows the two props.
-import { createEffect, omit, onCleanup, Show, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the element is rendered with its attributes bound directly
+//   and the user's other props spread separately (see `utils/directProps.ts`). The style layers
+//   are still merged with `mergeProps`.
+import { createEffect, isStatic, omit, onCleanup, Show, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { mergeProps } from '../../merge-props';
 import { warn } from '../../base-utils/warn';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { resolveStyle } from '../../utils/resolveStyle';
@@ -23,15 +30,16 @@ import type { TransitionStatus } from '../../internals/useTransitionStatus';
  * Documentation: [Base UI Collapsible](https://base-ui.com/react/components/collapsible)
  */
 export function CollapsiblePanel(componentProps: CollapsiblePanel.Props) {
-  const elementProps = omit(
-    componentProps,
-    'class',
-    'hiddenUntilFound',
-    'keepMounted',
-    'render',
-    'id',
-    'style',
-  );
+  const getElementProps = () =>
+    omit(
+      componentProps,
+      'class',
+      'hiddenUntilFound',
+      'keepMounted',
+      'render',
+      'id',
+      'style',
+    );
 
   /* istanbul ignore else -- `process.env.NODE_ENV` is a build-time constant under test */
   if (process.env.NODE_ENV !== 'production') {
@@ -110,7 +118,7 @@ export function CollapsiblePanel(componentProps: CollapsiblePanel.Props) {
               };
             },
           },
-          elementProps,
+          getElementProps(),
           {
             // Solid: a `style` of `undefined` leaves the merged style unchanged.
             get style() {
@@ -129,15 +137,87 @@ export function CollapsiblePanel(componentProps: CollapsiblePanel.Props) {
       },
     );
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
+  const renderDirectElement = () => {
+    // The merged path's style layers: the size variables, the user's style, then the temporary
+    // `animation-name: none`.
+    const styleProps = mergeProps<{ style?: any }>(
+      {
+        get style() {
+          const h = height();
+          const w = width();
+          return {
+            [CollapsiblePanelCssVars.collapsiblePanelHeight as string]:
+              h === undefined ? 'auto' : `${h}px`,
+            [CollapsiblePanelCssVars.collapsiblePanelWidth as string]:
+              w === undefined ? 'auto' : `${w}px`,
+          };
+        },
+      },
+      {
+        get style() {
+          return resolveStyle(componentProps.style, panelState);
+        },
+      },
+      {
+        get style() {
+          return shouldPreventOpenAnimation() ? { 'animation-name': 'none' } : undefined;
+        },
+      },
+    );
+    const element = (
+      <div
+        id={props.id}
+        hidden={props.hidden}
+        data-disabled={panelState.disabled ? '' : undefined}
+        data-open={panelState.open ? '' : undefined}
+        data-closed={panelState.open ? undefined : ''}
+        data-starting-style={
+          panelState.transitionStatus === 'starting' ||
+          props['data-starting-style' as keyof typeof props] !== undefined
+            ? ''
+            : undefined
+        }
+        data-ending-style={panelState.transitionStatus === 'ending' ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, panelState)}
+        style={styleProps.style}
+        ref={useMergedRefs<HTMLDivElement>(untrack(() => componentProps.ref) as any, ref)!}
+      >
+        {componentProps.children}
+      </div>
+    ) as HTMLDivElement;
+    spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+    return element;
+  };
+
   return (
     <Show when={shouldRender()}>
       {(_shown) => {
         onCleanup(() => ref(null));
-        return untrack(renderElement);
+        return untrack(directPath ? renderDirectElement : renderElement);
       }}
     </Show>
   );
 }
+
+const DIRECT_PROPS = createDirectProps(
+  ['class', 'hiddenUntilFound', 'keepMounted', 'id', 'render', 'style', 'ref', 'children'],
+  [
+    'hidden',
+    'data-disabled',
+    'data-open',
+    'data-closed',
+    'data-starting-style',
+    'data-ending-style',
+  ],
+);
 
 export interface CollapsiblePanelState extends CollapsibleRootState {
   /**

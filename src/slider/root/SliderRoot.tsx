@@ -5,8 +5,15 @@
 // - `useStableCallback` callbacks are plain functions. They read reactive values untracked, since
 //   they can run inside effect apply phases.
 // - The `max > min` dev warning runs from an effect on `min`/`max` (upstream: every render).
-import { createEffect, createMemo, merge, omit, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the element binds its attributes directly in JSX and
+//   spreads only the user's other props (`utils/directProps.ts`).
+import { createEffect, createMemo, isStatic, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { NOOP } from '../../base-utils/empty';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { ownerDocument } from '../../base-utils/owner';
 import { useControlled } from '../../base-utils/useControlled';
 import { warn } from '../../base-utils/warn';
@@ -62,31 +69,32 @@ function areValuesEqual(
 export function SliderRoot<Value extends number | readonly number[]>(
   componentProps: SliderRoot.Props<Value>,
 ): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'aria-labelledby',
-    'class',
-    'defaultValue',
-    'disabled',
-    'id',
-    'format',
-    'largeStep',
-    'locale',
-    'render',
-    'max',
-    'min',
-    'minStepsBetweenValues',
-    'form',
-    'name',
-    'onValueChange',
-    'onValueCommitted',
-    'orientation',
-    'step',
-    'thumbCollisionBehavior',
-    'thumbAlignment',
-    'value',
-    'style',
-  );
+  const getElementProps = () =>
+    omit(
+      componentProps,
+      'aria-labelledby',
+      'class',
+      'defaultValue',
+      'disabled',
+      'id',
+      'format',
+      'largeStep',
+      'locale',
+      'render',
+      'max',
+      'min',
+      'minStepsBetweenValues',
+      'form',
+      'name',
+      'onValueChange',
+      'onValueCommitted',
+      'orientation',
+      'step',
+      'thumbCollisionBehavior',
+      'thumbAlignment',
+      'value',
+      'style',
+    );
   const disabledProp = () => componentProps.disabled ?? false;
   const largeStep = () => componentProps.largeStep ?? 10;
   const max = () => componentProps.max ?? 100;
@@ -193,21 +201,24 @@ export function SliderRoot<Value extends number | readonly number[]>(
     () => componentProps.name,
   );
 
-  useValueChanged(fieldValue, () => {
-    // Solid: runs in an effect callback, so the latest values are read untracked.
-    untrack(() => {
-      const currentFieldValue = fieldValue();
-      clearErrors(name());
+  // Solid: outside a form and a field there is nothing to notify, so the effect is not created.
+  if (clearErrors !== NOOP || setDirty !== NOOP || validation.change !== NOOP) {
+    useValueChanged(fieldValue, () => {
+      // Solid: runs in an effect callback, so the latest values are read untracked.
+      untrack(() => {
+        const currentFieldValue = fieldValue();
+        clearErrors(name());
 
-      validation.change(currentFieldValue);
+        validation.change(currentFieldValue);
 
-      const initialValue = fieldRootContext.validityData.initialValue as
-        | number
-        | readonly number[]
-        | undefined;
-      setDirty(!areValuesEqual(currentFieldValue, initialValue));
+        const initialValue = fieldRootContext.validityData.initialValue as
+          | number
+          | readonly number[]
+          | undefined;
+        setDirty(!areValuesEqual(currentFieldValue, initialValue));
+      });
     });
-  });
+  }
 
   const setValue = (newValue: number | number[], details: SliderRoot.ChangeEventDetails) => {
     if (Number.isNaN(newValue) || areValuesEqual(newValue, untrack(valueUnwrapped))) {
@@ -296,7 +307,24 @@ export function SliderRoot<Value extends number | readonly number[]>(
     },
   );
 
-  const state: SliderRootState = merge(fieldRootContext.state, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: SliderRootState = {
+    get touched() {
+      return fieldState.touched;
+    },
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
     get activeThumbIndex() {
       return active();
     },
@@ -324,7 +352,7 @@ export function SliderRoot<Value extends number | readonly number[]>(
     get values() {
       return values();
     },
-  }) as SliderRootState;
+  };
 
   const contextValue: SliderRootContext = {
     controlRef,
@@ -387,7 +415,7 @@ export function SliderRoot<Value extends number | readonly number[]>(
   };
 
   // Solid: called from the list's children, so the element resolves the contexts.
-  const renderElement = () =>
+  const renderMergedElement = () =>
     untrack(() =>
       useRenderElement('div', componentProps, {
         state,
@@ -402,7 +430,7 @@ export function SliderRoot<Value extends number | readonly number[]>(
             },
             role: 'group',
           },
-          elementProps,
+          getElementProps(),
           // Solid: `getValidationProps` copies the props it receives into a memo, which would
           // re-create `children` whenever a prop changes, so they skip the copy.
           (props: HTMLProps) =>
@@ -416,6 +444,53 @@ export function SliderRoot<Value extends number | readonly number[]>(
       }),
     );
 
+  // Solid-only: see the header. The merged path is kept for a `render` prop, props passed through
+  // a spread, and a prop that sets an attribute bound here.
+  const otherKeys = getOtherPropKeys(componentProps, ROOT_DIRECT_PROPS);
+  const renderElement =
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined
+      ? createRenderFastPath(otherKeys)
+      : renderMergedElement;
+
+  function createRenderFastPath(keys: string[]) {
+    const ref = useMergedRefs<HTMLDivElement>(
+      untrack(() => componentProps.ref) as any,
+      sliderRef as { current: HTMLDivElement | null },
+    );
+    const describedProps = validation.getValidationProps(disabled, componentProps as HTMLProps);
+    // Solid: called from the list's children, so the children resolve the contexts.
+    return () => {
+      const valid = () => state.valid;
+      const element = (
+        <div
+          id={id()}
+          role="group"
+          aria-labelledby={ariaLabelledby()}
+          aria-describedby={describedProps['aria-describedby']}
+          aria-invalid={ariaValue(describedProps['aria-invalid'])}
+          data-disabled={state.disabled ? '' : undefined}
+          data-touched={state.touched ? '' : undefined}
+          data-dirty={state.dirty ? '' : undefined}
+          data-valid={valid() === true ? '' : undefined}
+          data-invalid={valid() === false ? '' : undefined}
+          data-filled={state.filled ? '' : undefined}
+          data-focused={state.focused ? '' : undefined}
+          data-dragging={state.dragging ? '' : undefined}
+          data-orientation={state.orientation}
+          class={resolveClassName(componentProps.class as any, state)}
+          style={resolveStyle(componentProps.style as any, state)}
+          ref={ref ?? undefined}
+        >
+          {componentProps.children}
+        </div>
+      ) as HTMLDivElement;
+      spreadOtherProps(element, componentProps, keys, ROOT_DIRECT_PROPS);
+      return element;
+    };
+  }
+
   return (
     <SliderRootContext value={contextValue}>
       <CompositeList<ThumbMetadata>
@@ -426,6 +501,55 @@ export function SliderRoot<Value extends number | readonly number[]>(
       </CompositeList>
     </SliderRootContext>
   );
+}
+
+const ROOT_DIRECT_PROPS = createDirectProps(
+  [
+    'aria-labelledby',
+    'class',
+    'defaultValue',
+    'disabled',
+    'id',
+    'format',
+    'largeStep',
+    'locale',
+    'render',
+    'max',
+    'min',
+    'minStepsBetweenValues',
+    'form',
+    'name',
+    'onValueChange',
+    'onValueCommitted',
+    'orientation',
+    'step',
+    'thumbCollisionBehavior',
+    'thumbAlignment',
+    'value',
+    'style',
+    'ref',
+    'children',
+    // Merged into the bound value by `getValidationProps`.
+    'aria-describedby',
+    'aria-invalid',
+  ],
+  [
+    'role',
+    'data-disabled',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+    'data-dragging',
+    'data-orientation',
+  ],
+);
+
+/** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
+function ariaValue(value: unknown): any {
+  return typeof value === 'boolean' ? String(value) : value;
 }
 
 export interface SliderRootState extends FieldRootState {

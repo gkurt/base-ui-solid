@@ -2,7 +2,13 @@
 // Solid: props and contexts are read lazily (getters); the component's `ref` stays in the element
 // props. The state and context values are static objects with getters. The element is rendered
 // as the providers' child so its children resolve the contexts (PORTING.md).
-import { omit, untrack } from 'solid-js';
+// Solid-only: without a `render` prop the element is rendered with its state attributes bound
+// directly and the user's other props spread separately (see `utils/directProps.ts`).
+import { isStatic, omit, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { signal } from '../../base-utils/signal';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { useBaseUiId } from '../../internals/useBaseUiId';
@@ -26,16 +32,6 @@ import type { REASONS } from '../../internals/reasons';
  * Documentation: [Base UI Accordion](https://base-ui.com/react/components/accordion)
  */
 export function AccordionItem(componentProps: AccordionItem.Props) {
-  const elementProps = omit(
-    componentProps,
-    'class',
-    'disabled',
-    'onOpenChange',
-    'render',
-    'value',
-    'style',
-  );
-
   const { ref: listItemRef, index } = useCompositeListItem();
 
   const rootContext = useAccordionRootContext();
@@ -113,16 +109,43 @@ export function AccordionItem(componentProps: AccordionItem.Props) {
     },
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
   // Solid: called from the providers' children, see the header.
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement<AccordionItemState, HTMLElement, 'div'>('div', componentProps, {
+    untrack(() => {
+      if (directPath) {
+        const element = (
+          <div
+            data-disabled={disabled() ? '' : undefined}
+            data-orientation={state.orientation}
+            data-hidden={state.hidden ? '' : undefined}
+            data-index={String(index())}
+            data-open={isOpen() ? '' : undefined}
+            data-closed={isOpen() ? undefined : ''}
+            class={resolveClassName(componentProps.class as any, state)}
+            style={resolveStyle(componentProps.style as any, state)}
+            ref={useMergedRefs<HTMLElement>(componentProps.ref as any, listItemRef)!}
+          >
+            {componentProps.children}
+          </div>
+        ) as HTMLElement;
+        spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+        return element;
+      }
+      return useRenderElement<AccordionItemState, HTMLElement, 'div'>('div', componentProps, {
         state,
         ref: [listItemRef],
-        props: elementProps,
+        props: omit(componentProps, 'class', 'disabled', 'onOpenChange', 'render', 'value', 'style'),
         stateAttributesMapping: accordionStateAttributesMapping,
-      }),
-    );
+      });
+    });
 
   return (
     <CollapsibleRootContext value={collapsible}>
@@ -130,6 +153,11 @@ export function AccordionItem(componentProps: AccordionItem.Props) {
     </CollapsibleRootContext>
   );
 }
+
+const DIRECT_PROPS = createDirectProps(
+  ['class', 'disabled', 'onOpenChange', 'render', 'value', 'style', 'ref', 'children'],
+  ['data-disabled', 'data-orientation', 'data-hidden', 'data-index', 'data-open', 'data-closed'],
+);
 
 export interface AccordionItemState extends AccordionRootState {
   /**

@@ -1,8 +1,14 @@
 // Port of packages/react/src/fieldset/root/FieldsetRoot.tsx
 // Solid: the state and context value are getter objects; the element is rendered inside the
 // provider so its children resolve it. `ref` is a prop.
-import { omit, untrack } from 'solid-js';
+// Solid-only: without a `render` prop the element is rendered with its attributes bound directly
+// and the user's other props spread separately (see `utils/directProps.ts`).
+import { isStatic, omit, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { signal } from '../../base-utils/signal';
 import { FieldsetRootContext, useFieldsetRootContext } from './FieldsetRootContext';
 import type { BaseUIComponentProps } from '../../internals/types';
@@ -15,8 +21,6 @@ import { useRenderElement } from '../../internals/useRenderElement';
  * Documentation: [Base UI Fieldset](https://base-ui.com/react/components/fieldset)
  */
 export function FieldsetRoot(componentProps: FieldsetRoot.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'render', 'class', 'style', 'disabled');
-
   const [legendId, setLegendId] = signal<string | undefined>(undefined);
 
   const parentContext = useFieldsetRootContext(true);
@@ -28,23 +32,50 @@ export function FieldsetRoot(componentProps: FieldsetRoot.Props): JSX.Element {
     },
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, ROOT_DIRECT_PROPS);
+  const fastPath =
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement('fieldset', componentProps, {
-        state,
-        props: [
-          {
-            get 'aria-labelledby'() {
-              return legendId();
+    untrack(() => {
+      if (!fastPath) {
+        return useRenderElement('fieldset', componentProps, {
+          state,
+          props: [
+            {
+              get 'aria-labelledby'() {
+                return legendId();
+              },
+              get disabled() {
+                return disabled();
+              },
             },
-            get disabled() {
-              return disabled();
-            },
-          },
-          elementProps,
-        ],
-      }),
-    );
+            omit(componentProps, 'render', 'class', 'style', 'disabled'),
+          ],
+        });
+      }
+
+      const ref = useMergedRefs<HTMLFieldSetElement>(
+        untrack(() => componentProps.ref) as any,
+        undefined,
+      );
+      const element = (
+        <fieldset
+          aria-labelledby={legendId()}
+          disabled={disabled()}
+          data-disabled={disabled() ? '' : undefined}
+          class={resolveClassName(componentProps.class as any, state)}
+          style={resolveStyle(componentProps.style as any, state)}
+          ref={ref ?? undefined}
+        >
+          {componentProps.children}
+        </fieldset>
+      ) as HTMLFieldSetElement;
+      spreadOtherProps(element, componentProps, otherKeys!, ROOT_DIRECT_PROPS);
+      return element;
+    });
 
   const contextValue: FieldsetRootContext = {
     get legendId() {
@@ -58,6 +89,11 @@ export function FieldsetRoot(componentProps: FieldsetRoot.Props): JSX.Element {
 
   return <FieldsetRootContext value={contextValue}>{renderElement()}</FieldsetRootContext>;
 }
+
+const ROOT_DIRECT_PROPS = createDirectProps(
+  ['render', 'class', 'style', 'disabled', 'ref', 'children'],
+  ['aria-labelledby', 'data-disabled'],
+);
 
 export interface FieldsetRootState {
   /**

@@ -15,12 +15,33 @@
 //   `<Show>` in the same fragment re-inserts the input and drops its focus.
 // - With a positioner parent, the element is created inside the default `FieldRootContext`
 //   provider so its render prop resolves it, as upstream.
-import { children, createEffect, flush, merge, omit, onCleanup, onSettled, untrack } from 'solid-js';
+// - Without a `render` prop, the element is rendered with its attributes bound directly (see
+//   `renderFastPath`).
+import {
+  children,
+  createEffect,
+  flush,
+  omit,
+  onCleanup,
+  onSettled,
+  untrack,
+} from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
 import { platform } from '../../base-utils/platform';
 import { createLiveProps } from '../../base-utils/createLiveProps';
-import type { BaseUIComponentProps, HTMLProps } from '../../internals/types';
+import type { BaseUIComponentProps, BaseUIEvent, HTMLProps } from '../../internals/types';
+import {
+  createDirectProps,
+  getOtherPropKeys,
+  spreadOtherProps,
+  isDefaultRender,
+  ariaValue,
+} from '../../utils/directProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { makeEventPreventable } from '../../merge-props';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { useBaseUiId } from '../../internals/useBaseUiId';
 import { useRenderElement } from '../../internals/useRenderElement';
 import {
@@ -63,15 +84,6 @@ type InputEventWithTarget<E extends Event> = E & { currentTarget: HTMLInputEleme
  * Documentation: [Base UI Combobox](https://base-ui.com/react/components/combobox)
  */
 export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'disabled',
-    'id',
-    'style',
-  ) as HTMLProps;
-
   const fieldRootContext = useFieldRootContext();
   const { setTouched, validation } = fieldRootContext;
   const labelableContext = useLabelableContext();
@@ -161,10 +173,6 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
     inputElement = null;
   });
 
-  const validationProps: HTMLProps = hasPositionerParent
-    ? elementProps
-    : validation.getValidationProps(disabled, elementProps);
-
   function clearHighlight(event: Event) {
     store.context.setIndices({
       activeIndex: null,
@@ -201,7 +209,23 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
     });
   }
 
-  const state: ComboboxInputState = merge(fieldStateForInput, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const state: ComboboxInputState = {
+    get touched() {
+      return fieldStateForInput.touched;
+    },
+    get dirty() {
+      return fieldStateForInput.dirty;
+    },
+    get valid() {
+      return fieldStateForInput.valid;
+    },
+    get filled() {
+      return fieldStateForInput.filled;
+    },
+    get focused() {
+      return fieldStateForInput.focused;
+    },
     get open() {
       return open();
     },
@@ -217,11 +241,7 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
     get listEmpty() {
       return listEmpty();
     },
-  }) as ComboboxInputState;
-
-  const defaultProps: HTMLProps = createLiveProps(() => ({
-    ...(inputOwnsFormValue() && name() && { name: name() }),
-  }));
+  } as ComboboxInputState;
 
   const ownProps: Record<string, any> = {
     get 'aria-readonly'() {
@@ -504,15 +524,123 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
     },
   };
 
-  const renderElement = () =>
-    useRenderElement('input', componentProps, {
+  const setInputRef = (element: HTMLInputElement) => {
+    inputElement = element;
+  };
+
+  // Solid-only: the common case binds the element's attributes directly in JSX instead of merging
+  // the props layers (see `CheckboxRoot`). The root's input props and the store's trigger props
+  // hold a known set of attributes and event handlers: the attributes are bound from them and the
+  // handlers are read when the event fires, chained in the order `mergeProps` chains them. The
+  // merged path is kept for a `render` prop, root props with other keys, props passed through a
+  // spread and a prop that sets a bound attribute.
+  const otherKeys = getOtherPropKeys(componentProps, INPUT_DIRECT_PROPS);
+  const fastPath =
+    otherKeys !== undefined &&
+    isDefaultRender(componentProps) &&
+    untrack(() =>
+      [inputProps(), triggerProps()].every((bag) =>
+        Object.keys(bag ?? {}).every((key) => ROOT_INPUT_KEYS.has(key)),
+      ),
+    );
+
+  const renderFastPath = () => {
+    type Bag = Record<string, any> | undefined;
+    const userProps = componentProps as Record<string, any>;
+    // `[inputProps, triggerProps, ownProps, elementProps]` chained rightmost first, as
+    // `mergeProps` does.
+    const handler =
+      (key: string) =>
+      (event: any): void =>
+        runHandlers(
+          event,
+          userProps[key],
+          ownProps[key],
+          (untrack(triggerProps) as Bag)?.[key],
+          (untrack(inputProps) as Bag)?.[key],
+        );
+    const rootProp = (key: string) => ariaValue((inputProps() as Bag)?.[key]);
+    const describedProps = hasPositionerParent
+      ? userProps
+      : validation.getValidationProps(disabled, componentProps as HTMLProps);
+    const ref = useMergedRefs<HTMLInputElement>(
+      untrack(() => userProps.ref),
+      store.context.inputRef,
+      setInputRef,
+    );
+    const valid = () => state.valid;
+    const side = () => state.popupSide;
+
+    const element = (
+      <input
+        autocomplete={rootProp('autocomplete')}
+        spellcheck={rootProp('spellcheck')}
+        autocorrect={rootProp('autocorrect')}
+        autocapitalize={rootProp('autocapitalize')}
+        role={rootProp('role')}
+        aria-expanded={rootProp('aria-expanded')}
+        aria-haspopup={rootProp('aria-haspopup')}
+        aria-controls={rootProp('aria-controls')}
+        aria-autocomplete={rootProp('aria-autocomplete')}
+        aria-activedescendant={rootProp('aria-activedescendant')}
+        name={inputOwnsFormValue() && name() ? name() : undefined}
+        aria-readonly={ownProps['aria-readonly']}
+        aria-required={ownProps['aria-required']}
+        aria-labelledby={labelableContext.labelId}
+        aria-describedby={describedProps['aria-describedby']}
+        aria-invalid={ariaValue(describedProps['aria-invalid'])}
+        disabled={disabled()}
+        readonly={readOnly()}
+        required={ownProps.required}
+        form={form()}
+        id={id()}
+        data-touched={state.touched ? '' : undefined}
+        data-dirty={state.dirty ? '' : undefined}
+        data-valid={valid() === true ? '' : undefined}
+        data-invalid={valid() === false ? '' : undefined}
+        data-filled={state.filled ? '' : undefined}
+        data-focused={state.focused ? '' : undefined}
+        data-popup-open={open() ? '' : undefined}
+        data-pressed={open() ? '' : undefined}
+        data-disabled={disabled() ? '' : undefined}
+        data-readonly={readOnly() ? '' : undefined}
+        data-popup-side={side() ?? undefined}
+        data-list-empty={state.listEmpty ? '' : undefined}
+        class={resolveClassName(userProps.class, state)}
+        style={resolveStyle(userProps.style, state)}
+        ref={ref!}
+        onClick={handler('onClick')}
+        onFocus={handler('onFocus')}
+        onBlur={handler('onBlur')}
+        onFocusOut={handler('onFocusOut')}
+        onKeyDown={handler('onKeyDown')}
+        onKeyUp={handler('onKeyUp')}
+        onMouseDown={handler('onMouseDown')}
+        onPointerDown={handler('onPointerDown')}
+        onPointerEnter={handler('onPointerEnter')}
+        onCompositionStart={handler('onCompositionStart')}
+        onCompositionEnd={handler('onCompositionEnd')}
+        onInput={handler('onInput')}
+      />
+    ) as HTMLInputElement;
+    spreadOtherProps(element, componentProps, otherKeys!, INPUT_DIRECT_PROPS);
+    return element;
+  };
+
+  const renderElement = () => {
+    if (fastPath) {
+      return renderFastPath();
+    }
+    const elementProps = omit(componentProps, 'render', 'class', 'disabled', 'id', 'style') as HTMLProps;
+    const validationProps: HTMLProps = hasPositionerParent
+      ? elementProps
+      : validation.getValidationProps(disabled, elementProps);
+    const defaultProps: HTMLProps = createLiveProps(() => ({
+      ...(inputOwnsFormValue() && name() && { name: name() }),
+    }));
+    return useRenderElement('input', componentProps, {
       state,
-      ref: [
-        store.context.inputRef,
-        (element: HTMLInputElement) => {
-          inputElement = element;
-        },
-      ],
+      ref: [store.context.inputRef, setInputRef],
       props: [
         createLiveProps(() => inputProps() as HTMLProps),
         createLiveProps(() => triggerProps() as HTMLProps),
@@ -522,6 +650,7 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
       ],
       stateAttributesMapping: triggerStateAttributesMapping,
     });
+  };
 
   const renderedInput = hasPositionerParent ? (
     <FieldRootContext value={DEFAULT_FIELD_ROOT_CONTEXT}>{renderElement()}</FieldRootContext>
@@ -559,6 +688,99 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
   });
 
   return renderedInput;
+}
+
+/** The event handlers the input chains from the root's input props, its own and the user's. */
+const INPUT_HANDLERS = [
+  'onClick',
+  'onFocus',
+  'onBlur',
+  'onFocusOut',
+  'onKeyDown',
+  'onKeyUp',
+  'onMouseDown',
+  'onPointerDown',
+  'onPointerEnter',
+  'onCompositionStart',
+  'onCompositionEnd',
+  'onInput',
+];
+
+/** The attributes the root's input props can hold. */
+const ROOT_INPUT_ATTRIBUTES = [
+  'autocomplete',
+  'spellcheck',
+  'autocorrect',
+  'autocapitalize',
+  'role',
+  'aria-expanded',
+  'aria-haspopup',
+  'aria-controls',
+  'aria-autocomplete',
+  'aria-activedescendant',
+];
+
+/** The keys the root's input props and the store's trigger props can hold. */
+const ROOT_INPUT_KEYS = new Set([...INPUT_HANDLERS, ...ROOT_INPUT_ATTRIBUTES]);
+
+const INPUT_DIRECT_PROPS = createDirectProps(
+  // The props the input reads itself.
+  [
+    'render',
+    'class',
+    'style',
+    'disabled',
+    'id',
+    'ref',
+    'children',
+    // Chained with the input's and the root's handlers.
+    ...INPUT_HANDLERS,
+    // Merged into the bound value by `getValidationProps`.
+    'aria-describedby',
+    'aria-invalid',
+  ],
+  // The attributes the input binds itself.
+  [
+    ...ROOT_INPUT_ATTRIBUTES,
+    'name',
+    'aria-readonly',
+    'aria-required',
+    'aria-labelledby',
+    'readonly',
+    'readOnly',
+    'required',
+    'form',
+    'value',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+    'data-popup-open',
+    'data-pressed',
+    'data-disabled',
+    'data-readonly',
+    'data-popup-side',
+    'data-list-empty',
+  ],
+);
+
+/**
+ * Solid-only: calls the handlers in order (the order `mergeProps` chains them, rightmost first)
+ * until one calls `event.preventBaseUIHandler()`.
+ */
+function runHandlers(event: Event, ...handlers: Array<((event: any) => void) | undefined>) {
+  const baseUIEvent = makeEventPreventable(event as BaseUIEvent<Event>);
+  for (let i = 0; i < handlers.length; i += 1) {
+    const handler = handlers[i];
+    if (handler) {
+      handler(event);
+      if (baseUIEvent.baseUIHandlerPrevented) {
+        return;
+      }
+    }
+  }
 }
 
 export interface ComboboxInputState extends FieldRootState {

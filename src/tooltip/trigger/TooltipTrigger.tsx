@@ -8,14 +8,21 @@
 // - `useValueAsRef(disabled)` becomes an untracked read of the accessor.
 // - React's bubbling `onFocus` becomes `onFocusIn`, matching `useFocus`.
 // - The component's `ref` stays in its element props.
-import { omit, untrack, type Accessor } from 'solid-js';
+// - Solid-only: with no `render` prop the `<button>` is rendered with its attributes bound directly
+//   (see the direct path at the end).
+import { isStatic, omit, untrack, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isElement } from '@floating-ui/utils/dom';
 import { useTimeout } from '../../base-utils/useTimeout';
 import { closest, contains, getTarget } from '../../base-utils/shadowDom';
 import { createLiveProps } from '../../base-utils/createLiveProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { mergePropsN } from '../../merge-props';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { useTooltipRootContext } from '../root/TooltipRootContext';
-import type { BaseUIComponentProps, BaseUIEvent } from '../../internals/types';
+import type { BaseUIComponentProps, BaseUIEvent, HTMLProps } from '../../internals/types';
 import { triggerOpenStateMapping } from '../../utils/popups/popupStateMapping';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { usePopupHandleStore } from '../../utils/popups/usePopupHandleStore';
@@ -53,19 +60,6 @@ function getTargetElement(event: Event): Element | null {
  * Documentation: [Base UI Tooltip](https://base-ui.com/react/components/tooltip)
  */
 export function TooltipTrigger<Payload>(componentProps: TooltipTrigger.Props<Payload>): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'style',
-    'handle',
-    'payload',
-    'disabled',
-    'delay',
-    'closeOnClick',
-    'closeDelay',
-    'id',
-  );
   const closeOnClick = () => componentProps.closeOnClick ?? true;
 
   const rootStore = useTooltipRootContext(true);
@@ -239,49 +233,119 @@ export function TooltipTrigger<Payload>(componentProps: TooltipTrigger.Props<Pay
     },
   };
 
+  const triggerHandlers = {
+    onMouseOver(event: MouseEvent) {
+      handleNestedTriggerHover(event);
+    },
+    onFocusIn(event: FocusEvent) {
+      if (isEnabledNestedTriggerTarget(getTargetElement(event))) {
+        (event as BaseUIEvent<FocusEvent>).preventBaseUIHandler();
+      }
+    },
+    onMouseLeave() {
+      isNestedTriggerHoveredRef.current = false;
+      nestedTriggerOpenTimeout.clear();
+      pointerTypeRef.current = undefined;
+    },
+    onPointerEnter(event: PointerEvent) {
+      pointerTypeRef.current = event.pointerType;
+    },
+    onPointerDown(event: PointerEvent) {
+      const currentStore = untrack(store);
+      const shouldCloseOnClick = untrack(closeOnClick);
+      pointerTypeRef.current = event.pointerType;
+      currentStore.set('closeOnClick', shouldCloseOnClick);
+      if (shouldCloseOnClick && !currentStore.select('open')) {
+        currentStore.cancelPendingOpen(event);
+      }
+    },
+    onClick(event: MouseEvent) {
+      const currentStore = untrack(store);
+      if (untrack(closeOnClick) && !currentStore.select('open')) {
+        currentStore.cancelPendingOpen(event);
+      }
+    },
+  };
+
+  const setTriggerElement = (node: Element) => {
+    triggerElementRef.current = node;
+  };
+
+  // Solid-only: the common case binds the `<button>`'s attributes directly in JSX (see
+  // `utils/directProps.ts`). Every value comes from the same hooks as the merged path below. The
+  // interaction hooks' props hold only event handlers, so one listener per event they can produce
+  // reads the merged handlers when it fires: `mergeProps` chains them in the same order (the
+  // user's first). The merged path is kept for a `render` prop, props passed through a spread and
+  // a prop that sets an attribute this component binds.
+  const otherKeys = getOtherPropKeys(componentProps, TRIGGER_DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined
+  ) {
+    const handlers = mergePropsN<Record<string, any>>([
+      hoverProps,
+      focusProps,
+      rootTriggerProps,
+      triggerHandlers,
+      componentProps,
+    ]);
+    const on = (key: string) => (event: Event) => handlers[key]?.(event);
+    const ref = useMergedRefs<Element>(
+      untrack(() => (componentProps as HTMLProps).ref),
+      setTriggerElement,
+    );
+    const element = (
+      <button
+        type="button"
+        id={thisTriggerId()}
+        data-popup-open={isOpenedByThisTrigger() ? '' : undefined}
+        data-trigger-disabled={disabled() ? '' : undefined}
+        data-base-ui-tooltip-trigger={disabled() ? undefined : ''}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={ref!}
+        onClick={on('onClick')}
+        onKeyDown={on('onKeyDown')}
+        onPointerDown={on('onPointerDown')}
+        onPointerEnter={on('onPointerEnter')}
+        onMouseEnter={on('onMouseEnter')}
+        onMouseMove={on('onMouseMove')}
+        onMouseOver={on('onMouseOver')}
+        onMouseLeave={on('onMouseLeave')}
+        onFocusIn={on('onFocusIn')}
+        onFocusOut={on('onFocusOut')}
+      >
+        {componentProps.children}
+      </button>
+    ) as HTMLButtonElement;
+    spreadOtherProps(element, componentProps, otherKeys, TRIGGER_DIRECT_PROPS);
+    return element;
+  }
+
+  const elementProps = omit(
+    componentProps,
+    'render',
+    'class',
+    'style',
+    'handle',
+    'payload',
+    'disabled',
+    'delay',
+    'closeOnClick',
+    'closeDelay',
+    'id',
+  );
+
   const element = useRenderElement('button', componentProps, {
     state,
-    ref: [
-      (node: Element) => {
-        triggerElementRef.current = node;
-      },
-    ],
+    ref: [setTriggerElement],
     props: [
       hoverProps,
       focusProps,
       rootTriggerProps,
+      triggerHandlers,
       {
-        onMouseOver(event: MouseEvent) {
-          handleNestedTriggerHover(event);
-        },
-        onFocusIn(event: FocusEvent) {
-          if (isEnabledNestedTriggerTarget(getTargetElement(event))) {
-            (event as BaseUIEvent<FocusEvent>).preventBaseUIHandler();
-          }
-        },
-        onMouseLeave() {
-          isNestedTriggerHoveredRef.current = false;
-          nestedTriggerOpenTimeout.clear();
-          pointerTypeRef.current = undefined;
-        },
-        onPointerEnter(event: PointerEvent) {
-          pointerTypeRef.current = event.pointerType;
-        },
-        onPointerDown(event: PointerEvent) {
-          const currentStore = untrack(store);
-          const shouldCloseOnClick = untrack(closeOnClick);
-          pointerTypeRef.current = event.pointerType;
-          currentStore.set('closeOnClick', shouldCloseOnClick);
-          if (shouldCloseOnClick && !currentStore.select('open')) {
-            currentStore.cancelPendingOpen(event);
-          }
-        },
-        onClick(event: MouseEvent) {
-          const currentStore = untrack(store);
-          if (untrack(closeOnClick) && !currentStore.select('open')) {
-            currentStore.cancelPendingOpen(event);
-          }
-        },
         get id() {
           return thisTriggerId();
         },
@@ -299,6 +363,40 @@ export function TooltipTrigger<Payload>(componentProps: TooltipTrigger.Props<Pay
 
   return element;
 }
+
+// The event handlers the direct path binds: those the interaction hooks, the store's trigger
+// props (dismiss and client point) and the trigger itself can produce. The user's are chained in.
+const TRIGGER_EVENT_KEYS = [
+  'onClick',
+  'onKeyDown',
+  'onPointerDown',
+  'onPointerEnter',
+  'onMouseEnter',
+  'onMouseMove',
+  'onMouseOver',
+  'onMouseLeave',
+  'onFocusIn',
+  'onFocusOut',
+];
+
+const TRIGGER_DIRECT_PROPS = createDirectProps(
+  [
+    'render',
+    'class',
+    'style',
+    'handle',
+    'payload',
+    'disabled',
+    'delay',
+    'closeOnClick',
+    'closeDelay',
+    'id',
+    'ref',
+    'children',
+    ...TRIGGER_EVENT_KEYS,
+  ],
+  [TooltipTriggerDataAttributes.popupOpen, TooltipTriggerDataAttributes.triggerDisabled, TOOLTIP_TRIGGER_IDENTIFIER],
+);
 
 export interface TooltipTriggerState {
   /**

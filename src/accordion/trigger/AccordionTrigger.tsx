@@ -2,7 +2,16 @@
 // Solid: props and contexts are read lazily (getters); the component's `ref` stays in the
 // element props. The id registration layout effect is a two-phase `createEffect` on
 // `registeredId`.
-import { createEffect, omit } from 'solid-js';
+// Solid-only: without a `render` prop the button is rendered with its attributes bound directly and
+// the user's other props spread separately (see `utils/directProps.ts`); its handlers are chained
+// as the merged path's `mergeProps` chains them.
+import { createEffect, isStatic, omit, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
+import { makeEventPreventable } from '../../merge-props';
+import type { BaseUIEvent } from '../../internals/types';
 import { triggerOpenStateMapping } from '../../utils/collapsibleOpenStateMapping';
 import type { BaseUIComponentProps, NativeButtonProps } from '../../internals/types';
 import { useButton } from '../../internals/use-button';
@@ -27,22 +36,12 @@ const stateAttributesMapping: StateAttributesMapping<AccordionItemState> = {
  */
 
 export function AccordionTrigger(componentProps: AccordionTrigger.Props) {
-  const elementProps = omit(
-    componentProps,
-    'disabled',
-    'class',
-    'id',
-    'render',
-    'nativeButton',
-    'style',
-  );
-
   const collapsibleContext = useCollapsibleRootContext();
   const { handleTrigger } = collapsibleContext;
 
   const disabled = () => componentProps.disabled || collapsibleContext.disabled;
 
-  const { getButtonProps, buttonRef } = useButton({
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } = useButton({
     get disabled() {
       return disabled();
     },
@@ -89,28 +88,105 @@ export function AccordionTrigger(componentProps: AccordionTrigger.Props) {
     onClick: handleTrigger,
   };
 
-  const element = useRenderElement<AccordionTriggerState, HTMLElement, 'button'>('button', componentProps, {
-    // Solid: upstream spreads the item state, then overrides `disabled`.
-    state: {
-      get value() {
-        return state.value;
-      },
-      get disabled() {
-        return disabled();
-      },
-      get orientation() {
-        return state.orientation;
-      },
-      get hidden() {
-        return state.hidden;
-      },
-      get index() {
-        return state.index;
-      },
-      get open() {
-        return state.open;
-      },
+  // Solid: upstream spreads the item state, then overrides `disabled`.
+  const triggerState: AccordionTriggerState = {
+    get value() {
+      return state.value;
     },
+    get disabled() {
+      return disabled();
+    },
+    get orientation() {
+      return state.orientation;
+    },
+    get hidden() {
+      return state.hidden;
+    },
+    get index() {
+      return state.index;
+    },
+    get open() {
+      return state.open;
+    },
+  };
+
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined
+  ) {
+    const userProps = componentProps as Record<string, any>;
+    // `getButtonProps` reads `native` once, when it is called.
+    const native = untrack(() => componentProps.nativeButton ?? true);
+    const buttonHandlers = getButtonEventHandlers({
+      // The user's handler runs first and can skip the toggle with `preventBaseUIHandler()`.
+      onClick(event: BaseUIEvent<MouseEvent>) {
+        makeEventPreventable(event);
+        userProps.onClick?.(event);
+        if (!event.baseUIHandlerPrevented) {
+          handleTrigger(event);
+        }
+      },
+      onMouseDown: (event) => userProps.onMouseDown?.(event),
+      onKeyDown: (event) => userProps.onKeyDown?.(event),
+      onKeyUp: (event) => userProps.onKeyUp?.(event),
+      onPointerDown: (event) => userProps.onPointerDown?.(event),
+    });
+    // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers, so its
+    // `onKeyDown` runs first.
+    const onKeyDown = (nativeEvent: KeyboardEvent) => {
+      const event = makeEventPreventable(nativeEvent as BaseUIEvent<KeyboardEvent>);
+      focusableWhenDisabledProps.onKeyDown(event);
+      if (!event.baseUIHandlerPrevented) {
+        buttonHandlers.onKeyDown(event);
+      }
+    };
+    const ariaDisabled = () => focusableWhenDisabledProps['aria-disabled'];
+    const element = (
+      <button
+        type="button"
+        role={native ? undefined : 'button'}
+        id={id()}
+        aria-controls={props['aria-controls']}
+        aria-expanded={collapsibleContext.open ? 'true' : 'false'}
+        tabindex={focusableWhenDisabledProps.tabindex}
+        disabled={focusableWhenDisabledProps.disabled}
+        aria-disabled={ariaDisabled() === undefined ? undefined : ariaDisabled() ? 'true' : 'false'}
+        data-disabled={disabled() ? '' : undefined}
+        data-orientation={state.orientation}
+        data-hidden={state.hidden ? '' : undefined}
+        data-index={String(state.index)}
+        data-panel-open={state.open ? '' : undefined}
+        class={resolveClassName(componentProps.class as any, triggerState)}
+        style={resolveStyle(componentProps.style as any, triggerState)}
+        ref={useMergedRefs<HTMLElement>(untrack(() => componentProps.ref) as any, buttonRef)!}
+        onClick={buttonHandlers.onClick}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onKeyDown={onKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onPointerDown={buttonHandlers.onPointerDown}
+      >
+        {componentProps.children}
+      </button>
+    ) as HTMLElement;
+    spreadOtherProps(element, componentProps, otherKeys, DIRECT_PROPS);
+    return element;
+  }
+
+  const elementProps = omit(
+    componentProps,
+    'disabled',
+    'class',
+    'id',
+    'render',
+    'nativeButton',
+    'style',
+  );
+  const element = useRenderElement<AccordionTriggerState, HTMLElement, 'button'>('button', componentProps, {
+    state: triggerState,
     ref: [buttonRef],
     props: [props, elementProps, getButtonProps],
     stateAttributesMapping,
@@ -118,6 +194,40 @@ export function AccordionTrigger(componentProps: AccordionTrigger.Props) {
 
   return element;
 }
+
+const DIRECT_PROPS = createDirectProps(
+  // The props the component reads itself, and the handlers chained with the button's.
+  [
+    'disabled',
+    'class',
+    'id',
+    'render',
+    'nativeButton',
+    'style',
+    'ref',
+    'children',
+    'onClick',
+    'onMouseDown',
+    'onKeyDown',
+    'onKeyUp',
+    'onPointerDown',
+  ],
+  // The attributes the component binds itself.
+  [
+    'type',
+    'role',
+    'aria-controls',
+    'aria-expanded',
+    'tabindex',
+    'tabIndex',
+    'aria-disabled',
+    'data-disabled',
+    'data-orientation',
+    'data-hidden',
+    'data-index',
+    'data-panel-open',
+  ],
+);
 
 export interface AccordionTriggerState extends AccordionItemState {}
 

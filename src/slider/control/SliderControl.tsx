@@ -5,8 +5,15 @@
 // - `useValueAsRef(values)` becomes a `{ current }` object synced from an effect, as upstream's
 //   layout effect does (the drag handlers also write it).
 // - The mount effect that attaches the native `touchstart` listener runs in `onSettled`.
-import { createEffect, omit, onSettled, untrack } from 'solid-js';
+// - Solid-only: without a `render` prop the element binds its attributes directly in JSX and
+//   spreads only the user's other props (`utils/directProps.ts`).
+import { createEffect, isStatic, omit, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { makeEventPreventable } from '../../merge-props';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { isElement } from '@floating-ui/utils/dom';
 import type { Coords } from '@floating-ui/dom';
 import { addEventListener } from '../../base-utils/addEventListener';
@@ -14,7 +21,7 @@ import { ownerDocument, ownerWindow } from '../../base-utils/owner';
 import { useAnimationFrame } from '../../base-utils/useAnimationFrame';
 import { clamp } from '../../base-utils/clamp';
 import { activeElement, contains, getTarget } from '../../base-utils/shadowDom';
-import type { BaseUIComponentProps } from '../../internals/types';
+import type { BaseUIComponentProps, BaseUIEvent } from '../../internals/types';
 import {
   createChangeEventDetails,
   createGenericEventDetails,
@@ -72,8 +79,6 @@ function getFingerCoords(
  * Documentation: [Base UI Slider](https://base-ui.com/react/components/slider)
  */
 export function SliderControl(componentProps: SliderControl.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'render', 'class', 'style');
-
   const rootContext = useSliderRootContext();
   const {
     lastChangeReasonRef,
@@ -457,6 +462,116 @@ export function SliderControl(componentProps: SliderControl.Props): JSX.Element 
     },
   );
 
+  function handlePointerDown(event: PointerEvent) {
+    // Replace a flag left by a cancelled gesture that had no `touchstart` to consume it.
+    pointerGestureRef.current = false;
+    const control = controlRef.current;
+    const target = getTarget(event);
+
+    if (
+      !control ||
+      untrack(() => state.disabled) ||
+      event.defaultPrevented ||
+      !isElement(target) ||
+      // Only handle left clicks
+      event.button !== 0
+    ) {
+      return;
+    }
+
+    if (isTargetDisabledThumb(target)) {
+      resetPressedThumb();
+      return;
+    }
+
+    const finger = startPressing({ x: event.clientX, y: event.clientY });
+
+    if (finger == null) {
+      return;
+    }
+
+    const pressedOnFocusedThumb = contains(
+      thumbRefs.current[finger.thumbIndex],
+      activeElement(ownerDocument(control)),
+    );
+
+    if (pressedOnFocusedThumb) {
+      event.preventDefault();
+    } else {
+      focusFrame.request(() => {
+        focusThumb(finger.thumbIndex);
+      });
+    }
+
+    setDragging(true);
+
+    // Pressing on a thumb keeps its value until the pointer moves.
+    if (pressedThumbCenterOffsetRef.current == null) {
+      setValueFromPointer(finger, REASONS.trackPress, event);
+    }
+
+    if (event.pointerId) {
+      control.setPointerCapture(event.pointerId);
+    }
+
+    moveCountRef.current = 0;
+    // Touch and pen presses can be followed by a compatibility `touchstart` (Apple Pencil).
+    pointerGestureRef.current = isTouchLikePointerType(event.pointerType);
+    const doc = ownerDocument(control);
+    doc.addEventListener('pointermove', handleTouchMove, { passive: true });
+    doc.addEventListener('pointerup', handleTouchEnd, { once: true });
+    doc.addEventListener('pointercancel', handlePointerCancel, { once: true });
+  }
+
+  // Solid-only: see the header.
+  const otherKeys = getOtherPropKeys(componentProps, CONTROL_DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined
+  ) {
+    const ref = useMergedRefs<HTMLElement>(
+      untrack(() => componentProps.ref) as any,
+      registerFieldControlRef,
+      controlRef,
+      setStylesRef,
+    );
+    // The user's handler runs first and can skip the control's with `preventBaseUIHandler()`,
+    // as `mergeProps` chains them.
+    const onPointerDown = (nativeEvent: PointerEvent) => {
+      const event = makeEventPreventable(nativeEvent as BaseUIEvent<PointerEvent>);
+      (componentProps as Record<string, any>).onPointerDown?.(event);
+      if (!event.baseUIHandlerPrevented) {
+        handlePointerDown(event);
+      }
+    };
+    const valid = () => state.valid;
+    const element = (
+      <div
+        data-base-ui-slider-control={rootContext.renderBeforeHydration ? '' : undefined}
+        data-disabled={state.disabled ? '' : undefined}
+        data-touched={state.touched ? '' : undefined}
+        data-dirty={state.dirty ? '' : undefined}
+        data-valid={valid() === true ? '' : undefined}
+        data-invalid={valid() === false ? '' : undefined}
+        data-filled={state.filled ? '' : undefined}
+        data-focused={state.focused ? '' : undefined}
+        data-dragging={state.dragging ? '' : undefined}
+        data-orientation={state.orientation}
+        class={resolveClassName(componentProps.class as any, state)}
+        style={resolveStyle(componentProps.style as any, state)}
+        ref={ref ?? undefined}
+        onPointerDown={onPointerDown}
+      >
+        {componentProps.children}
+      </div>
+    ) as HTMLDivElement;
+    spreadOtherProps(element, componentProps, otherKeys, CONTROL_DIRECT_PROPS);
+    return element;
+  }
+
+  const elementProps = omit(componentProps, 'render', 'class', 'style');
+
   return useRenderElement('div', componentProps, {
     state,
     ref: [registerFieldControlRef, controlRef, setStylesRef],
@@ -465,72 +580,29 @@ export function SliderControl(componentProps: SliderControl.Props): JSX.Element 
         get 'data-base-ui-slider-control'() {
           return rootContext.renderBeforeHydration ? '' : undefined;
         },
-        onPointerDown(event: PointerEvent) {
-          // Replace a flag left by a cancelled gesture that had no `touchstart` to consume it.
-          pointerGestureRef.current = false;
-          const control = controlRef.current;
-          const target = getTarget(event);
-
-          if (
-            !control ||
-            untrack(() => state.disabled) ||
-            event.defaultPrevented ||
-            !isElement(target) ||
-            // Only handle left clicks
-            event.button !== 0
-          ) {
-            return;
-          }
-
-          if (isTargetDisabledThumb(target)) {
-            resetPressedThumb();
-            return;
-          }
-
-          const finger = startPressing({ x: event.clientX, y: event.clientY });
-
-          if (finger == null) {
-            return;
-          }
-
-          const pressedOnFocusedThumb = contains(
-            thumbRefs.current[finger.thumbIndex],
-            activeElement(ownerDocument(control)),
-          );
-
-          if (pressedOnFocusedThumb) {
-            event.preventDefault();
-          } else {
-            focusFrame.request(() => {
-              focusThumb(finger.thumbIndex);
-            });
-          }
-
-          setDragging(true);
-
-          // Pressing on a thumb keeps its value until the pointer moves.
-          if (pressedThumbCenterOffsetRef.current == null) {
-            setValueFromPointer(finger, REASONS.trackPress, event);
-          }
-
-          if (event.pointerId) {
-            control.setPointerCapture(event.pointerId);
-          }
-
-          moveCountRef.current = 0;
-          // Touch and pen presses can be followed by a compatibility `touchstart` (Apple Pencil).
-          pointerGestureRef.current = isTouchLikePointerType(event.pointerType);
-          const doc = ownerDocument(control);
-          doc.addEventListener('pointermove', handleTouchMove, { passive: true });
-          doc.addEventListener('pointerup', handleTouchEnd, { once: true });
-          doc.addEventListener('pointercancel', handlePointerCancel, { once: true });
-        },
+        onPointerDown: handlePointerDown,
       },
       elementProps,
     ],
     stateAttributesMapping: sliderStateAttributesMapping,
   });
 }
+
+const CONTROL_DIRECT_PROPS = createDirectProps(
+  ['render', 'class', 'style', 'ref', 'children', 'onPointerDown'],
+  [
+    'data-base-ui-slider-control',
+    'data-disabled',
+    'data-touched',
+    'data-dirty',
+    'data-valid',
+    'data-invalid',
+    'data-filled',
+    'data-focused',
+    'data-dragging',
+    'data-orientation',
+  ],
+);
 
 export interface SliderControlState extends SliderRootState {}
 

@@ -1,6 +1,12 @@
 // Port of packages/react/src/toolbar/group/ToolbarGroup.tsx
 // Solid: the element renders inside the provider so the children resolve the context.
-import { omit, untrack } from 'solid-js';
+// Solid-only: without a `render` prop the element is rendered with its attributes bound directly
+// and the user's other props spread separately (see `utils/directProps.ts`).
+import { isStatic, omit, untrack } from 'solid-js';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import type { JSX } from '@solidjs/web';
 import { useRenderElement } from '../../internals/useRenderElement';
 import type { BaseUIComponentProps } from '../../internals/types';
@@ -15,8 +21,6 @@ import { ToolbarGroupContext } from './ToolbarGroupContext';
  * Documentation: [Base UI Toolbar](https://base-ui.com/react/components/toolbar)
  */
 export function ToolbarGroup(componentProps: ToolbarGroup.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'class', 'disabled', 'render', 'style');
-
   const rootContext = useToolbarRootContext();
 
   const disabled = () => rootContext.disabled || (componentProps.disabled ?? false);
@@ -36,16 +40,45 @@ export function ToolbarGroup(componentProps: ToolbarGroup.Props): JSX.Element {
     },
   };
 
+  const otherKeys = getOtherPropKeys(componentProps, DIRECT_PROPS);
+  const directPath =
+    otherKeys !== undefined &&
+    // Other handlers go through the merged path, which makes their events preventable.
+    !otherKeys.some((key) => /^on[A-Z]/.test(key)) &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
+
   const renderElement = () =>
-    untrack(() =>
-      useRenderElement('div', componentProps, {
+    untrack(() => {
+      if (directPath) {
+        const element = (
+          <div
+            role="group"
+            data-disabled={disabled() ? '' : undefined}
+            data-orientation={rootContext.orientation}
+            class={resolveClassName(componentProps.class as any, state)}
+            style={resolveStyle(componentProps.style as any, state)}
+            ref={useMergedRefs<HTMLElement>(componentProps.ref as any, undefined) ?? undefined}
+          >
+            {componentProps.children}
+          </div>
+        ) as HTMLElement;
+        spreadOtherProps(element, componentProps, otherKeys!, DIRECT_PROPS);
+        return element;
+      }
+      return useRenderElement('div', componentProps, {
         state,
-        props: [{ role: 'group' }, elementProps],
-      }),
-    );
+        props: [{ role: 'group' }, omit(componentProps, 'class', 'disabled', 'render', 'style')],
+      });
+    });
 
   return <ToolbarGroupContext value={contextValue}>{renderElement()}</ToolbarGroupContext>;
 }
+
+const DIRECT_PROPS = createDirectProps(
+  ['class', 'disabled', 'render', 'style', 'ref', 'children'],
+  ['role', 'data-disabled', 'data-orientation'],
+);
 
 export interface ToolbarGroupState extends ToolbarRootState {}
 

@@ -1,12 +1,23 @@
 // Port of packages/react/src/combobox/group/ComboboxGroup.tsx
 // Solid: a plain function component; the component's `ref` stays in the element props. The
 // element renders inside the providers so its children resolve them; the group collection
-// context holds an accessor of `items`.
-import { omit, Show } from 'solid-js';
+// context holds an accessor of `items`. Without a `render` prop, the element is rendered with its
+// attributes bound directly (Solid-only, see `CheckboxRoot`).
+import { omit, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
+import {
+  createDirectProps,
+  getOtherPropKeys,
+  spreadOtherProps,
+  isDefaultRender,
+} from '../../utils/directProps';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
+import { EMPTY_OBJECT, NOOP } from '../../base-utils/empty';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import { ComboboxGroupContext } from './ComboboxGroupContext';
 import { GroupCollectionContext } from '../collection/GroupCollectionContext';
 import { useComboboxRootContext } from '../root/ComboboxRootContext';
@@ -18,15 +29,39 @@ import { useComboboxRootContext } from '../root/ComboboxRootContext';
  * Documentation: [Base UI Combobox](https://base-ui.com/react/components/combobox)
  */
 export function ComboboxGroup(componentProps: ComboboxGroup.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'render', 'class', 'style', 'items');
-
   const store = useComboboxRootContext();
   const grid = store.useState('grid');
 
   const [labelId, setLabelId] = signal<string | undefined>(undefined);
 
-  const renderElement = () =>
-    useRenderElement('div', componentProps, {
+  const otherKeys = getOtherPropKeys(componentProps, GROUP_DIRECT_PROPS);
+  const fastPath =
+    otherKeys !== undefined &&
+    isDefaultRender(componentProps);
+  const elementProps = fastPath
+    ? undefined
+    : omit(componentProps, 'render', 'class', 'style', 'items');
+  const ref = fastPath
+    ? useMergedRefs<HTMLElement>(untrack(() => componentProps.ref) as any, null)
+    : undefined;
+
+  const renderElement = () => {
+    if (fastPath) {
+      const element = (
+        <div
+          role={grid() ? 'rowgroup' : 'group'}
+          aria-labelledby={labelId()}
+          class={resolveClassName(componentProps.class as any, EMPTY_OBJECT)}
+          style={resolveStyle(componentProps.style as any, EMPTY_OBJECT)}
+          ref={ref ?? NOOP}
+        >
+          {componentProps.children}
+        </div>
+      ) as HTMLDivElement;
+      spreadOtherProps(element, componentProps, otherKeys!, GROUP_DIRECT_PROPS);
+      return element;
+    }
+    return useRenderElement('div', componentProps, {
       props: [
         {
           // `group` is not a valid owned element of `grid`, and `row` must be owned
@@ -41,6 +76,7 @@ export function ComboboxGroup(componentProps: ComboboxGroup.Props): JSX.Element 
         elementProps,
       ],
     });
+  };
 
   const wrappedElement = () => (
     <ComboboxGroupContext value={(value) => setLabelId(value as any)}>
@@ -56,6 +92,11 @@ export function ComboboxGroup(componentProps: ComboboxGroup.Props): JSX.Element 
     </Show>
   );
 }
+
+const GROUP_DIRECT_PROPS = createDirectProps(
+  ['render', 'class', 'style', 'items', 'ref', 'children'],
+  ['role', 'aria-labelledby'],
+);
 
 export interface ComboboxGroupState {}
 

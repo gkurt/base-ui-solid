@@ -13,6 +13,8 @@
 // - Handlers read reactive values when they fire. Events are native, so `event.nativeEvent` is
 //   the event itself.
 // - The element renders inside the item context, so `Listbox.ItemIndicator` resolves it.
+// - Without a `render` prop, the element is rendered with its attributes bound directly (see
+//   `renderFastPath`).
 import { createEffect, merge, omit, onCleanup, untrack } from 'solid-js';
 import { useSelection } from '../../base-utils/store/useStore';
 import type { JSX } from '@solidjs/web';
@@ -28,6 +30,15 @@ import { useRenderElement } from '../../internals/useRenderElement';
 import { useButton } from '../../internals/use-button';
 import { useCompositeListItem } from '../../internals/composite/list/useCompositeListItem';
 import { makeEventPreventable } from '../../merge-props';
+import {
+  createDirectProps,
+  getOtherPropKeys,
+  isDefaultRender,
+  spreadOtherProps,
+} from '../../utils/directProps';
+import { useMergedRefs } from '../../base-utils/useMergedRefs';
+import { resolveClassName } from '../../utils/resolveClassName';
+import { resolveStyle } from '../../utils/resolveStyle';
 import { isEventFromCurrentTarget } from '../../utils/popups/element';
 import { isMacToggleKey } from '../utils/listKeyCommand';
 import { useListboxRootContext } from '../root/ListboxRootContext';
@@ -40,16 +51,6 @@ import { ListboxItemContext } from './ListboxItemContext';
  * Documentation: [Base UI Listbox](https://base-ui.com/react/components/listbox)
  */
 export function ListboxItem(componentProps: ListboxItem.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'render',
-    'class',
-    'style',
-    'value',
-    'label',
-    'disabled',
-    'nativeButton',
-  );
   const itemValue = () => componentProps.value;
   const label = () => componentProps.label;
 
@@ -142,7 +143,7 @@ export function ListboxItem(componentProps: ListboxItem.Props): JSX.Element {
   // Whether the key being held is a repeat of Space or Enter.
   const repeatedPressRef = { current: false };
 
-  const { getButtonProps, buttonRef } = useButton({
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } = useButton({
     get disabled() {
       return disabled();
     },
@@ -217,7 +218,7 @@ export function ListboxItem(componentProps: ListboxItem.Props): JSX.Element {
     element?.removeEventListener('mousedown', onMouseDownCapture, true);
   });
 
-  const defaultProps: HTMLProps = {
+  const defaultProps = {
     role: 'option',
     get 'aria-selected'() {
       return selected() ? 'true' : 'false';
@@ -278,32 +279,167 @@ export function ListboxItem(componentProps: ListboxItem.Props): JSX.Element {
     },
   };
 
+  // Runs after the item's key handlers: a key the item's handlers prevented is finished here.
+  function finishPreventedKeyDown(event: BaseUIEvent<KeyboardEvent>) {
+    if (
+      !untrack(rootDisabled) &&
+      event.baseUIHandlerPrevented &&
+      isEventFromCurrentTarget(event)
+    ) {
+      store.context.finishPreventedKeyDown();
+    }
+  }
+
+  // Solid-only: the common case binds the element's attributes directly in JSX instead of merging
+  // the props layers (see `CheckboxRoot`). The values and handlers are the merged path's, chained
+  // in the order `mergeProps` chains them. The merged path is kept for a `render` prop,
+  // `nativeButton`, props passed through a spread and a prop that sets a bound attribute.
+  const otherKeys = getOtherPropKeys(componentProps, ITEM_DIRECT_PROPS);
+  if (
+    otherKeys !== undefined &&
+    isDefaultRender(componentProps) &&
+    !untrack(() => componentProps.nativeButton)
+  ) {
+    const userProps = componentProps as Record<string, any>;
+    // `[defaultProps, elementProps]` chained rightmost first, as `mergeProps` does.
+    const external =
+      (key: string, own?: (event: any) => void) =>
+      (event: any): void =>
+        runHandlers(event, userProps[key], own);
+    const buttonHandlers = getButtonEventHandlers({
+      onClick: external('onClick', defaultProps.onClick),
+      onKeyDown: external('onKeyDown', defaultProps.onKeyDown),
+      onKeyUp: external('onKeyUp', defaultProps.onKeyUp),
+      onMouseDown: external('onMouseDown'),
+      onPointerDown: external('onPointerDown'),
+    });
+    // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers, and the
+    // last props getter wraps the result.
+    const onKeyDown = (event: KeyboardEvent) => {
+      runHandlers(event, focusableWhenDisabledProps.onKeyDown, buttonHandlers.onKeyDown);
+      finishPreventedKeyDown(event as BaseUIEvent<KeyboardEvent>);
+    };
+    const ref = useMergedRefs<HTMLElement>(
+      untrack(() => userProps.ref),
+      buttonRef,
+      listItem.ref as any,
+      captureRef,
+    );
+
+    // Solid: created as the provider's child, so the children resolve the context.
+    const renderFastPath = () => {
+      const element = (
+        <div
+          role="option"
+          aria-selected={selected() ? 'true' : 'false'}
+          aria-disabled={focusableWhenDisabledProps['aria-disabled'] ? 'true' : undefined}
+          tabindex={active() && !rootDisabled() ? 0 : -1}
+          data-disabled={disabled() ? '' : undefined}
+          data-selected={selected() ? '' : undefined}
+          data-highlighted={highlighted() ? '' : undefined}
+          class={resolveClassName(userProps.class, state)}
+          style={resolveStyle(userProps.style, state)}
+          ref={ref!}
+          onClick={buttonHandlers.onClick}
+          onKeyDown={onKeyDown}
+          onKeyUp={buttonHandlers.onKeyUp}
+          onMouseDown={buttonHandlers.onMouseDown}
+          onPointerDown={buttonHandlers.onPointerDown}
+          onFocus={external('onFocus', defaultProps.onFocus)}
+          onBlur={external('onBlur', defaultProps.onBlur)}
+        >
+          {componentProps.children}
+        </div>
+      ) as HTMLDivElement;
+      spreadOtherProps(element, componentProps, otherKeys, ITEM_DIRECT_PROPS);
+      return element;
+    };
+
+    return <ListboxItemContext value={selected}>{renderFastPath()}</ListboxItemContext>;
+  }
+
+  const elementProps = omit(
+    componentProps,
+    'render',
+    'class',
+    'style',
+    'value',
+    'label',
+    'disabled',
+    'nativeButton',
+  );
+
   // Solid: rendered inside the provider, so the children resolve the context.
   const renderElement = () =>
     useRenderElement<ListboxItemState, HTMLElement, 'div'>('div', componentProps, {
       ref: [buttonRef, listItem.ref, captureRef],
       state,
       props: [
-        defaultProps,
+        defaultProps as HTMLProps,
         elementProps,
         getButtonProps,
         (otherProps: HTMLProps) =>
           merge(otherProps, {
             onKeyDown(event: BaseUIEvent<KeyboardEvent>) {
               (otherProps.onKeyDown as ((event: KeyboardEvent) => void) | undefined)?.(event);
-              if (
-                !untrack(rootDisabled) &&
-                event.baseUIHandlerPrevented &&
-                isEventFromCurrentTarget(event)
-              ) {
-                store.context.finishPreventedKeyDown();
-              }
+              finishPreventedKeyDown(event);
             },
           }),
       ],
     });
 
   return <ListboxItemContext value={selected}>{renderElement()}</ListboxItemContext>;
+}
+
+const ITEM_DIRECT_PROPS = createDirectProps(
+  // The props the item reads itself.
+  [
+    'render',
+    'class',
+    'style',
+    'value',
+    'label',
+    'disabled',
+    'nativeButton',
+    'ref',
+    'children',
+    // Chained with the item's and the button's handlers.
+    'onClick',
+    'onKeyDown',
+    'onKeyUp',
+    'onMouseDown',
+    'onPointerDown',
+    'onFocus',
+    'onBlur',
+  ],
+  // The attributes the item binds itself.
+  [
+    'role',
+    'aria-selected',
+    'aria-disabled',
+    'tabindex',
+    'tabIndex',
+    'data-disabled',
+    'data-selected',
+    'data-highlighted',
+  ],
+);
+
+/**
+ * Solid-only: calls the handlers in order (the order `mergeProps` chains them, rightmost first)
+ * until one calls `event.preventBaseUIHandler()`.
+ */
+function runHandlers(event: Event, ...handlers: Array<((event: any) => void) | undefined>) {
+  const baseUIEvent = makeEventPreventable(event as BaseUIEvent<Event>);
+  for (let i = 0; i < handlers.length; i += 1) {
+    const handler = handlers[i];
+    if (handler) {
+      handler(event);
+      if (baseUIEvent.baseUIHandlerPrevented) {
+        return;
+      }
+    }
+  }
 }
 
 export interface ListboxItemState {
