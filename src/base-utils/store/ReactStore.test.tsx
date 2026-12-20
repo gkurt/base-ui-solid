@@ -710,5 +710,77 @@ describe('ReactStore', () => {
         dispose();
       });
     });
+      describe('useSyncedValuesOnChange', () => {
+      it('derives the keys in the same flush as their source', () => {
+        createRoot((dispose) => {
+          const [value, setValue] = createSignal(1, { ownedWrite: true });
+          const store = makeStore();
+          store.useSyncedValuesOnChange(['value'], () => ({ value: value() }));
+          const seen: Array<[number, number]> = [];
+          createEffect(
+            () => [value(), store.state.value] as const,
+            ([source, synced]) => {
+              seen.push([source, synced]);
+            },
+          );
+          flush();
+          setValue(2);
+          flush();
+          expect(seen).toEqual([
+            [1, 1],
+            [2, 2],
+          ]);
+          dispose();
+        });
+      });
+
+      it('keeps a write until the values change again', () => {
+        createRoot((dispose) => {
+          const [value, setValue] = createSignal(1, { ownedWrite: true });
+          const [label, setLabel] = createSignal('a', { ownedWrite: true });
+          const store = makeStore();
+          store.useSyncedValuesOnChange(['value', 'label'], () => ({
+            value: value(),
+            label: label(),
+          }));
+          const read = createRoot(() => {
+            let latest = 0;
+            createEffect(
+              () => store.state.value,
+              (v) => {
+                latest = v;
+              },
+            );
+            return () => latest;
+          });
+          flush();
+          store.update({ value: 7 });
+          flush();
+          expect(store.state.value).toBe(7);
+          expect(read()).toBe(7);
+          // Any synced value changing re-syncs every key, as upstream's layout effect does.
+          setLabel('b');
+          flush();
+          expect(store.state.value).toBe(1);
+          expect(read()).toBe(1);
+          store.set('value', 1);
+          setValue(3);
+          flush();
+          expect(store.state.value).toBe(3);
+          dispose();
+        });
+      });
+
+      it('keeps the stored value for a key whose value is undefined', () => {
+        createRoot((dispose) => {
+          const store = makeStore();
+          store.useSyncedValuesOnChange(['value'], () => ({ value: undefined }));
+          expect(store.state.value).toBe(0);
+          store.set('value', 2);
+          expect(store.state.value).toBe(2);
+          dispose();
+        });
+      });
+    });
   });
 });

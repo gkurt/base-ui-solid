@@ -16,6 +16,13 @@ interface DerivedKey {
   read: () => unknown;
   /** When true, an `undefined` result falls back to the stored value (controlled props). */
   fallback: boolean;
+  /**
+   * Set for keys a layout effect syncs when its deps change (`ReactStore.useSyncedValuesOnChange`):
+   * a value that changes whenever the deps do. A write to the key holds until it changes again.
+   */
+  token?: (() => unknown) | undefined;
+  /** The `token` a write was made under; while it is current, the key reads the stored value. */
+  writtenUnder?: { token: unknown } | undefined;
 }
 
 /**
@@ -97,6 +104,9 @@ export class Store<State> {
       return;
     }
 
+    this.holdWrittenKeys(newState as object, (key) =>
+      !Object.is((this.raw as Record<PropertyKey, unknown>)[key], (newState as Record<PropertyKey, unknown>)[key]),
+    );
     const previous = this.raw;
     this.raw = newState;
     this.bumpChangedKeys(previous, newState);
@@ -113,6 +123,7 @@ export class Store<State> {
   update<const Key extends keyof State>(changes: Pick<State, Key>) {
     for (const key in changes) {
       if (!Object.is(this.state[key], changes[key])) {
+        this.holdWrittenKeys(changes, () => true);
         this.setState({ ...this.raw, ...changes });
         return;
       }
@@ -127,6 +138,7 @@ export class Store<State> {
    */
   set<Key extends keyof State>(key: Key, value: State[Key]) {
     if (!Object.is(this.state[key], value)) {
+      this.holdWrittenKeys({ [key]: value }, () => true);
       this.setState({ ...this.raw, [key]: value });
     }
   }
@@ -168,6 +180,15 @@ export class Store<State> {
     const tracking = getObserver() != null;
     const derived = this.derivedKeys.get(key);
     if (derived) {
+      if (derived.token) {
+        const token = tracking ? derived.token() : untrack(derived.token);
+        if (tracking) {
+          this.versionOf(key)[0]();
+        }
+        if (derived.writtenUnder && Object.is(derived.writtenUnder.token, token)) {
+          return (this.raw as Record<PropertyKey, unknown>)[key];
+        }
+      }
       const value = tracking ? derived.read() : untrack(derived.read);
       if (value !== undefined || !derived.fallback) {
         return value;
@@ -182,6 +203,21 @@ export class Store<State> {
   /** @internal */
   rawKeys(): PropertyKey[] {
     return Reflect.ownKeys(this.raw as object);
+  }
+
+  /**
+   * Solid: a write to a key synced with `useSyncedValuesOnChange` holds until its deps change
+   * again. `written` tells which of `changes`' keys the write sets.
+   */
+  private holdWrittenKeys(changes: object, written: (key: PropertyKey) => boolean) {
+    for (const key of Reflect.ownKeys(changes)) {
+      const derived = this.derivedKeys.get(key);
+      if (derived?.token && written(key)) {
+        derived.writtenUnder = { token: untrack(derived.token) };
+        // The stored value may already equal the write while the key read its source.
+        this.touchKey(key);
+      }
+    }
   }
 
   /** @internal Solid: re-runs the tracked readers of `key` (its source changed outside `setState`). */

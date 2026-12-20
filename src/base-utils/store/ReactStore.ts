@@ -6,7 +6,7 @@
 //   *derived* from them, so readers see the new value in the same flush. Listeners (`observe`,
 //   `subscribe`) are still notified when the source changes.
 // - `useContextCallback` takes an accessor, so the context always calls the latest prop handler.
-import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
 import { Store } from './Store';
 import { useStore } from './useStore';
 import { NOOP } from '../empty';
@@ -75,6 +75,29 @@ export class ReactStore<
   public useSyncedValues<const Key extends keyof State>(statePart: Pick<State, Key>) {
     for (const key of Object.keys(statePart) as Key[]) {
       this.deriveKey(key, () => statePart[key], false);
+    }
+  }
+
+  /**
+   * Solid-only: the port of a layout effect that writes `values` into the store whenever one of
+   * them changes (upstream's `useFloatingRootStore`). The keys read from `values` in the same flush
+   * instead of a flush later, so readers of both the source and the key don't run twice. A write
+   * through `set`/`update` (e.g. `clearPositioning`) holds until `values` changes again, when the
+   * effect would overwrite it. A key whose value is `undefined` keeps the stored value, as the
+   * effect skips it.
+   *
+   * @param keys The keys `values` may set.
+   * @param values Accessor of the values; read in a memo compared key by key.
+   */
+  useSyncedValuesOnChange<const Key extends keyof State>(
+    keys: readonly Key[],
+    values: Accessor<Partial<Pick<State, Key>>>,
+  ) {
+    const snapshot = createMemo(values, {
+      equals: (a, b) => keys.every((key) => Object.is(a[key], b[key])),
+    });
+    for (const key of keys) {
+      this.deriveKey(key, () => snapshot()[key], true, snapshot);
     }
   }
 
@@ -216,17 +239,24 @@ export class ReactStore<
   }
 
   /** Solid-only: makes `key` read from `read`, and notifies listeners when it changes. */
-  private deriveKey(key: PropertyKey, read: () => unknown, fallback: boolean) {
-    const entry = { read, fallback };
+  private deriveKey(
+    key: PropertyKey,
+    read: () => unknown,
+    fallback: boolean,
+    token?: () => unknown,
+  ) {
+    const entry = { read, fallback, token };
     this.derivedKeys.set(key, entry);
     // Readers that tracked the stored value before syncing started must switch to the source.
     this.touchKey(key);
     // A Solid effect re-runs on every notification of its sources, even when `read()` returns an
     // equal value; upstream's `useSyncedValue` effect (deps `[value]`) and `set` only notify on a
     // change, so compare against the last value here.
-    let lastValue = untrack(read);
+    // A key with a `token` reads the stored value while a write holds, so compare what it reads.
+    const current = token ? () => this.readKey(key) : read;
+    let lastValue = untrack(current);
     createEffect(
-      () => read(),
+      () => current(),
       (value) => {
         if (Object.is(value, lastValue)) {
           return;
@@ -241,7 +271,7 @@ export class ReactStore<
       if (this.derivedKeys.get(key) !== entry) {
         return;
       }
-      const last = untrack(read);
+      const last = untrack(current);
       this.derivedKeys.delete(key);
       if (last !== undefined || !fallback) {
         this.writeRawKey(key, last);
