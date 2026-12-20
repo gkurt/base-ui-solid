@@ -710,7 +710,8 @@ describe('ReactStore', () => {
         dispose();
       });
     });
-      describe('useSyncedValuesOnChange', () => {
+
+    describe('useSyncedValuesOnChange', () => {
       it('derives the keys in the same flush as their source', () => {
         createRoot((dispose) => {
           const [value, setValue] = createSignal(1, { ownedWrite: true });
