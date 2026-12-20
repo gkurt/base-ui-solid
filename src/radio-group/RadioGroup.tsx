@@ -5,7 +5,16 @@
 // - `onBlur` relies on React's bubbling: it becomes `onFocusOut` (PORTING.md).
 // - `onKeyDownCapture` has no Solid counterpart: a native capture listener is attached to the
 //   element (React-tree portal propagation is lost).
-import { createEffect, createMemo, merge, omit, onCleanup, untrack, type Accessor } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  merge,
+  omit,
+  onCleanup,
+  runWithOwner,
+  untrack,
+  type Accessor,
+} from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useControlled } from '../base-utils/useControlled';
 import { useMergedRefs } from '../base-utils/useMergedRefs';
@@ -102,11 +111,19 @@ export function RadioGroup<Value>(componentProps: RadioGroup.Props<Value>): JSX.
   const firstEnabledInputRef = { current: null as HTMLInputElement | null };
   // Solid: `useMergedRefs` keeps no state between calls, so a changed `inputRef` gets a new merged
   // ref here and the previously applied one is detached explicitly (upstream's merged ref shares
-  // one fork whose cleanup runs when the new callback is applied).
-  const mergedInputRef = createMemo(() =>
-    useMergedRefs<HTMLInputElement>(groupInputRef, componentProps.inputRef as RefProp<HTMLInputElement>),
-  ) as Accessor<InputRefCallback>;
+  // one fork whose cleanup runs when the new callback is applied). The fork is made without an
+  // owner, so a re-run of the memo doesn't clear refs the input is about to be re-applied to; the
+  // last applied one is detached on unmount below.
+  const mergedInputRef = createMemo(() => {
+    const inputRef = componentProps.inputRef as RefProp<HTMLInputElement>;
+    return runWithOwner(null, () => useMergedRefs<HTMLInputElement>(groupInputRef, inputRef));
+  }) as Accessor<InputRefCallback>;
   const lastAppliedInputRef = { current: null as InputRefCallback };
+  // Solid: React calls the applied ref with `null` on unmount.
+  onCleanup(() => {
+    lastAppliedInputRef.current?.(null);
+    lastAppliedInputRef.current = null;
+  });
 
   // Only forwards the public `inputRef` and tracks the current representative for that forwarding.
   // The registry (`validation.registeredInputs`) is authoritative for validation and form-value

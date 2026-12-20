@@ -1,4 +1,6 @@
 // Port of packages/utils/src/useMergedRefs.ts (Solid: refs are callbacks or { current } objects)
+import { getOwner, onCleanup } from 'solid-js';
+
 type RefObject<I> = { current: I | null };
 type RefCallback<I> = (instance: I) => void | (() => void);
 
@@ -11,6 +13,8 @@ type ForkRef<I> = {
   callback: RefCallback<I> | null;
   cleanup: Cleanup | null;
   refs: InputRef<I>[];
+  /** Solid-only: the element the refs are attached to, cleared on disposal. */
+  instance: I | null;
 };
 
 /**
@@ -55,11 +59,40 @@ export function useMergedRefsN<I>(refs: InputRef<I>[]): Result<I> {
 }
 
 function createForkRef<I>(): ForkRef<I> {
-  return {
+  const forkRef: ForkRef<I> = {
     callback: null,
     cleanup: null as Cleanup | null,
     refs: [],
+    instance: null,
   };
+  // Solid-only: React calls a callback ref with `null` when the element unmounts, which detaches
+  // every merged ref. Solid never calls a ref again, so object refs are cleared when the owner is
+  // disposed instead; without it, an object ref that outlives the component (a context default's
+  // `inputRef`, say) keeps the removed DOM tree alive. Solid disposes the old owner after a
+  // replacing element attached its refs, so only refs still holding this element are cleared,
+  // and callback refs are left alone: calling them with `null` then would undo the new attach.
+  if (getOwner()) {
+    onCleanup(() => {
+      if (forkRef.instance != null) {
+        detachObjectRefs(forkRef.refs, forkRef.instance);
+        forkRef.instance = null;
+      }
+    });
+  }
+  return forkRef;
+}
+
+/**
+ * Solid-only: clears the object refs that still hold `instance`. Used when an owner is disposed,
+ * where React would have called the ref with `null` on unmount.
+ */
+export function detachObjectRefs<I>(refs: InputRef<I>[], instance: I) {
+  for (let i = 0; i < refs.length; i += 1) {
+    const ref = refs[i];
+    if (ref != null && typeof ref === 'object' && ref.current === instance) {
+      ref.current = null;
+    }
+  }
 }
 
 function didChange<I>(
@@ -98,6 +131,7 @@ function update<I>(forkRef: ForkRef<I>, refs: InputRef<I>[]) {
       forkRef.cleanup();
       forkRef.cleanup = null;
     }
+    forkRef.instance = instance ?? null;
 
     if (instance != null) {
       const cleanupCallbacks = Array(refs.length).fill(null) as Array<Cleanup | null>;

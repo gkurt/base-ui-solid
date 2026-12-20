@@ -121,4 +121,31 @@ describe('useMergedRefs', () => {
     expect(setup2.mock.calls.length).toBe(1);
     expect(nullHandler.mock.calls.length).toBe(0);
   });
+
+  // Solid-only: React detaches merged refs by calling the callback ref with `null` on unmount.
+  // Solid never calls a ref again, so the port clears the object refs still holding the element
+  // when the owner is disposed. Without it, an object ref that outlives the component keeps the
+  // removed element alive. Callback refs are left alone (see `createForkRef`).
+  it('clears object refs still holding the element when the owner is disposed', () => {
+    const objectRef: { current: HTMLDivElement | null } = { current: null };
+    const takenOverRef: { current: HTMLDivElement | null } = { current: null };
+    const callbackRef = vi.fn();
+    const other = document.createElement('div');
+
+    function App() {
+      const ref = useMergedRefs<HTMLDivElement>(objectRef, takenOverRef, callbackRef);
+      return <div ref={ref!} />;
+    }
+
+    const { unmount } = render(() => <App />);
+    expect(objectRef.current).toBeInstanceOf(HTMLDivElement);
+    takenOverRef.current = other;
+    callbackRef.mockClear();
+
+    unmount();
+
+    expect(objectRef.current).toBe(null);
+    expect(takenOverRef.current).toBe(other);
+    expect(callbackRef.mock.calls.length).toBe(0);
+  });
 });

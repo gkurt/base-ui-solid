@@ -10,10 +10,10 @@
 //   `enabled` mounts or unmounts the element and a change of `ref` re-attaches the element to the
 //   new refs (calling the replaced ones with `null`), as upstream does across rerenders. Most
 //   conditional parts are wrapped in `<Show>` by their caller instead.
-import { createEffect, createMemo, untrack } from 'solid-js';
+import { createEffect, createMemo, onCleanup, runWithOwner, untrack } from 'solid-js';
 import { createLiveProps } from '../base-utils/createLiveProps';
 import { dynamic, type JSX } from '@solidjs/web';
-import { useMergedRefs, useMergedRefsN } from '../base-utils/useMergedRefs';
+import { detachObjectRefs, useMergedRefs, useMergedRefsN } from '../base-utils/useMergedRefs';
 import { warn } from '../base-utils/warn';
 import { EMPTY_OBJECT } from '../base-utils/empty';
 import type { ClassValue, ComponentRenderFn, ElementType, HTMLProps, StyleValue } from './types';
@@ -69,6 +69,18 @@ export function useRenderElement<
 
   let attachedElement: RenderedElementType | null = null;
   let attachedRef: ((instance: RenderedElementType | null) => void) | null = null;
+  // Solid: React calls the ref with `null` when the element unmounts; Solid never calls it again,
+  // so the object refs attached through `trackedRef` are cleared when this owner is disposed
+  // (see `useMergedRefs`).
+  onCleanup(() => {
+    if (attachedElement !== null) {
+      const currentRef = untrack(ref);
+      detachObjectRefs<RenderedElementType>(
+        [mergedPropsRef(), ...(Array.isArray(currentRef) ? currentRef : [currentRef])],
+        attachedElement,
+      );
+    }
+  });
 
   const result = createMemo(() => {
     const currentRender = renderProp();
@@ -135,7 +147,9 @@ export function useRenderElement<
       liveEnabled || liveRef
         ? (instance: RenderedElementType) => {
             attachedElement = instance;
-            attachedRef = getOutRef(ref()) as typeof attachedRef;
+            // Solid: `onCleanup` is forbidden in a ref callback, so the merged ref is made
+            // without an owner; the cleanup registered above clears its object refs.
+            attachedRef = runWithOwner(null, () => getOutRef(ref())) as typeof attachedRef;
             attachedRef?.(instance);
           }
         : outRef;
