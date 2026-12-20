@@ -61,7 +61,6 @@ Upstream's CI runs the unit suite in jsdom and Chromium; both are green here. `p
 
 Each is commented where it shows, and skipped tests say why in the test file:
 
-- `useDismiss` and `useHoverPopupInteraction` take a fixed store; `NavigationMenu.List` re-creates them per store in a memo (`useClick`, `useFocus`, `useTriggerFocusGuards` and `useHoverTriggerInteraction` accept a store accessor).
 - Which detached trigger claims an already-open popup follows effect order, not tree order.
 - A Combobox Input/Trigger is still disabled when a parent's effect runs in the same flush (1 test).
 - Listbox: reordering items around the focused one blurs it, since Solid's keyed `For` moves both nodes of a swap (1 test).
