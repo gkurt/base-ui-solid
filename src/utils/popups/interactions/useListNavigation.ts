@@ -467,27 +467,12 @@ export function useListNavigation(
     // open.
     // Solid: `activeIndex` is read only while open, since a closed run ignores it. The effect above
     // resets it a flush after the close, which would otherwise re-run this one for nothing
-    // (EFFECT_RELAY_TEAR).
+    // (EFFECT_RELAY_TEAR). Upstream's initial sync, which highlights the first or last item when
+    // the list opens with no active item, is the effect below: it writes `activeIndex`, which this
+    // effect reads, so as one effect it re-ran on its own write (EFFECT_WRITES_OWN_SOURCE).
     createEffect(
-      () =>
-        [
-          enabled(),
-          open(),
-          positionerElement(),
-          open() ? activeIndex() : null,
-          nested(),
-          triggerOrientation(),
-          rtl(),
-        ] as const,
-      ([
-        isEnabled,
-        isOpen,
-        positioner,
-        currentActiveIndex,
-        isNested,
-        currentTriggerOrientation,
-        isRtl,
-      ]) => {
+      () => [enabled(), open(), positionerElement(), open() ? activeIndex() : null] as const,
+      ([isEnabled, isOpen, positioner, currentActiveIndex]) => {
         if (!isEnabled) {
           return;
         }
@@ -511,54 +496,69 @@ export function useListNavigation(
             indexRef.current = -1;
             focusItem();
           }
-
-          // Initial sync.
-          // Solid: an explicit `focusItemOnOpen` that changes in the same flush as `open` (a filterable
-          // select's `keyboardOpen`) may reach the effect above after this one; apply it here too.
-          const explicitFocusItemOnOpen = untrack(focusItemOnOpen);
-          if (explicitFocusItemOnOpen !== 'auto') {
-            focusItemOnOpenRef.current = explicitFocusItemOnOpen;
-          }
-          if (
-            (!previousOpenRef.current || !previousMountedRef.current) &&
-            focusItemOnOpenRef.current &&
-            (keyRef.current != null || focusItemOnOpenRef.current === true)
-          ) {
-            let runs = 0;
-            const waitForListPopulated = () => {
-              if (listRef.current[0] == null) {
-                // Avoid letting the browser paint if possible on the first try,
-                // otherwise use rAF. Don't try more than twice, since something
-                // is wrong otherwise.
-                if (runs === 0) {
-                  queueMicrotask(waitForListPopulated);
-                } else if (runs === 1) {
-                  waitForListPopulatedFrame.request(waitForListPopulated);
-                }
-                runs += 1;
-              } else {
-                // Initially focus the first non-disabled item. `disabledIndices` is deliberately
-                // omitted here so attribute-disabled items (`disabled`/`aria-disabled`) are skipped
-                // on open even when the consumer passes an empty `disabledIndices` array. Passing it
-                // would regress that behavior (see mui/base-ui#2604).
-                // The key came from the trigger, so it is read on the trigger's orientation.
-                indexRef.current =
-                  keyRef.current == null ||
-                  isMainOrientationToEndKey(keyRef.current, currentTriggerOrientation, isRtl) ||
-                  isNested
-                    ? getMinListIndex(listRef)
-                    : getMaxListIndex(listRef);
-                keyRef.current = null;
-                onNavigate();
-              }
-            };
-
-            waitForListPopulated();
-          }
         } else if (!isIndexOutOfListBounds(listRef.current, currentActiveIndex)) {
           indexRef.current = currentActiveIndex;
           focusItem();
           forceScrollIntoViewRef.current = false;
+        }
+      },
+    );
+
+    // Initial sync.
+    // Solid: part of the effect above upstream (see there). It runs when the list opens or mounts,
+    // before the effect below records the previous state, and reads `activeIndex` untracked.
+    createEffect(
+      () =>
+        [enabled(), open(), positionerElement(), nested(), triggerOrientation(), rtl()] as const,
+      ([isEnabled, isOpen, positioner, isNested, currentTriggerOrientation, isRtl]) => {
+        if (!isEnabled || !isOpen || !positioner || untrack(activeIndex) != null) {
+          return;
+        }
+        if (selectedIndexRef.current != null) {
+          return;
+        }
+
+        // Solid: an explicit `focusItemOnOpen` that changes in the same flush as `open` (a filterable
+        // select's `keyboardOpen`) may reach the effect that records it after this one; apply it here too.
+        const explicitFocusItemOnOpen = untrack(focusItemOnOpen);
+        if (explicitFocusItemOnOpen !== 'auto') {
+          focusItemOnOpenRef.current = explicitFocusItemOnOpen;
+        }
+        if (
+          (!previousOpenRef.current || !previousMountedRef.current) &&
+          focusItemOnOpenRef.current &&
+          (keyRef.current != null || focusItemOnOpenRef.current === true)
+        ) {
+          let runs = 0;
+          const waitForListPopulated = () => {
+            if (listRef.current[0] == null) {
+              // Avoid letting the browser paint if possible on the first try,
+              // otherwise use rAF. Don't try more than twice, since something
+              // is wrong otherwise.
+              if (runs === 0) {
+                queueMicrotask(waitForListPopulated);
+              } else if (runs === 1) {
+                waitForListPopulatedFrame.request(waitForListPopulated);
+              }
+              runs += 1;
+            } else {
+              // Initially focus the first non-disabled item. `disabledIndices` is deliberately
+              // omitted here so attribute-disabled items (`disabled`/`aria-disabled`) are skipped
+              // on open even when the consumer passes an empty `disabledIndices` array. Passing it
+              // would regress that behavior (see mui/base-ui#2604).
+              // The key came from the trigger, so it is read on the trigger's orientation.
+              indexRef.current =
+                keyRef.current == null ||
+                isMainOrientationToEndKey(keyRef.current, currentTriggerOrientation, isRtl) ||
+                isNested
+                  ? getMinListIndex(listRef)
+                  : getMaxListIndex(listRef);
+              keyRef.current = null;
+              onNavigate();
+            }
+          };
+
+          waitForListPopulated();
         }
       },
     );
