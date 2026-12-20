@@ -2,6 +2,7 @@
 // Solid: `disabled` is an accessor (upstream re-renders with a new value); the returned function is
 // a plain, stable function and doubles as the focus owner identity, as upstream.
 import { createEffect, type Accessor, untrack } from 'solid-js';
+import { NOOP } from '../noop';
 import { useFieldRootContext } from './FieldRootContext';
 
 /**
@@ -28,6 +29,12 @@ export function useSetFieldFocused(
       setFocused(focused);
     }
   };
+
+  // Solid: outside a `Field.Root` there is no focused state to keep in sync, so the effect is
+  // skipped (the context is fixed for the component's lifetime).
+  if (setFocused === NOOP && onFocusedChange === undefined) {
+    return setFieldFocused;
+  }
 
   // Re-run when `disabled` changes so a focused control releases the field even when the browser
   // does not fire `blur`. The setup reclaims focus that no focus event reported: StrictMode

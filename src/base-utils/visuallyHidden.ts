@@ -35,3 +35,17 @@ export const visuallyHiddenInputPinned: JSX.CSSProperties = {
   height: '0',
   top: '0',
 };
+
+/**
+ * Solid-only: the hidden input styles as CSS text. Solid applies a style string with one
+ * `cssText` write, where an object costs one `setProperty` per property; that adds up for
+ * components that mount many hidden inputs (a table of checkboxes).
+ */
+export const visuallyHiddenInputCss = toCssText(visuallyHiddenInput);
+export const visuallyHiddenInputPinnedCss = toCssText(visuallyHiddenInputPinned);
+
+function toCssText(style: JSX.CSSProperties) {
+  return Object.entries(style)
+    .map(([property, value]) => `${property}:${value}`)
+    .join(';');
+}

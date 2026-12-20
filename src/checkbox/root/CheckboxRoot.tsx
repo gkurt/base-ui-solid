@@ -17,12 +17,27 @@
 // - React-only: reading the rendered element's `id` from its props. Render callbacks are expected
 //   to use the `id` they are passed (see `internals/resolveRenderedId.ts`), so it is the root id.
 // - refs are never called with `null`: the input registration is released on cleanup.
-import { createEffect, createMemo, isStatic, merge, omit, onCleanup, Show, untrack } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createRenderEffect,
+  isStatic,
+  omit,
+  onCleanup,
+  Show,
+  untrack,
+} from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { EMPTY_OBJECT } from '../../base-utils/empty';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
+import { EMPTY_OBJECT, NOOP } from '../../base-utils/empty';
 import { useControlled } from '../../base-utils/useControlled';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
-import { visuallyHiddenInput, visuallyHiddenInputPinned } from '../../base-utils/visuallyHidden';
+import {
+  visuallyHiddenInput,
+  visuallyHiddenInputCss,
+  visuallyHiddenInputPinned,
+  visuallyHiddenInputPinnedCss,
+} from '../../base-utils/visuallyHidden';
 import { ownerWindow } from '../../base-utils/owner';
 import { getDefaultFormSubmitter } from '../../base-utils/getDefaultFormSubmitter';
 import { createLiveProps } from '../../base-utils/createLiveProps';
@@ -36,7 +51,7 @@ import type {
   HTMLProps,
   NonNativeButtonProps,
 } from '../../internals/types';
-import { mergeProps } from '../../merge-props';
+import { makeEventPreventable, mergeProps } from '../../merge-props';
 import { resolveClassName } from '../../utils/resolveClassName';
 import { resolveStyle } from '../../utils/resolveStyle';
 import { useButton } from '../../internals/use-button/useButton';
@@ -70,29 +85,30 @@ export const PARENT_CHECKBOX = 'data-parent';
  * Documentation: [Base UI Checkbox](https://base-ui.com/react/components/checkbox)
  */
 export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
-  const elementProps = omit(
-    componentProps,
-    'checked',
-    'class',
-    'defaultChecked',
-    'aria-labelledby',
-    'disabled',
-    'form',
-    'id',
-    'indeterminate',
-    'inputRef',
-    'name',
-    'onCheckedChange',
-    'parent',
-    'readOnly',
-    'render',
-    'required',
-    'uncheckedValue',
-    'value',
-    'nativeButton',
-    'style',
-    'ref',
-  );
+  const getElementProps = () =>
+    omit(
+      componentProps,
+      'checked',
+      'class',
+      'defaultChecked',
+      'aria-labelledby',
+      'disabled',
+      'form',
+      'id',
+      'indeterminate',
+      'inputRef',
+      'name',
+      'onCheckedChange',
+      'parent',
+      'readOnly',
+      'render',
+      'required',
+      'uncheckedValue',
+      'value',
+      'nativeButton',
+      'style',
+      'ref',
+    );
 
   const indeterminate = () => componentProps.indeterminate ?? false;
   const parent = () => componentProps.parent ?? false;
@@ -138,8 +154,14 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
 
   const rootId = () => (nativeButton() ? controlId() : id());
 
-  const groupProps = createMemo(
-    (): Partial<Omit<CheckboxRoot.Props, 'class'>> & { 'aria-controls'?: string | undefined } => {
+  // Solid: the group context is fixed for the component's lifetime, so a checkbox outside a group
+  // skips the group's memo and effects below.
+  type GroupProps = Partial<Omit<CheckboxRoot.Props, 'class'>> & {
+    'aria-controls'?: string | undefined;
+  };
+  const groupProps: () => GroupProps = !groupContext
+    ? () => EMPTY_OBJECT
+    : createMemo((): GroupProps => {
       const currentParentContext = parentContext();
       if (currentParentContext !== undefined) {
         if (parent()) {
@@ -151,32 +173,35 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
         }
       }
       return EMPTY_OBJECT;
-    },
-  );
+    });
 
   const groupChecked = () => groupProps().checked ?? componentProps.checked;
   const groupIndeterminate = () => groupProps().indeterminate ?? indeterminate();
-  const otherGroupProps = createLiveProps(() => {
-    const {
-      checked: _checked,
-      indeterminate: _indeterminate,
-      onCheckedChange: _onCheckedChange,
-      ...other
-    } = groupProps();
-    return other;
-  });
+  const getOtherGroupProps = () =>
+    !groupContext
+      ? EMPTY_OBJECT
+      : createLiveProps(() => {
+          const {
+            checked: _checked,
+            indeterminate: _indeterminate,
+            onCheckedChange: _onCheckedChange,
+            ...other
+          } = groupProps();
+          return other;
+        });
 
   const controlRef = { current: null as HTMLElement | null };
   const setFocused = useSetFieldFocused(disabled, controlRef);
 
-  const { getButtonProps, buttonRef } = useButton({
-    get disabled() {
-      return disabled();
-    },
-    get native() {
-      return nativeButton();
-    },
-  });
+  const { getButtonProps, getButtonEventHandlers, focusableWhenDisabledProps, buttonRef } =
+    useButton({
+      get disabled() {
+        return disabled();
+      },
+      get native() {
+        return nativeButton();
+      },
+    });
 
   const validation = groupContext?.validation ?? localValidation;
 
@@ -219,15 +244,17 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
       value: untrack(registeredInputValue),
     });
   };
-  createEffect(
-    registeredInputValue,
-    () => {
-      if (inputRef.current && !untrack(parent)) {
-        registerInput(inputRef.current);
-      }
-    },
-    { defer: true },
-  );
+  if (groupContext) {
+    createEffect(
+      registeredInputValue,
+      () => {
+        if (inputRef.current && !untrack(parent)) {
+          registerInput(inputRef.current);
+        }
+      },
+      { defer: true },
+    );
+  }
   onCleanup(() => {
     unregisterInput?.();
     unregisterInput = undefined;
@@ -246,15 +273,19 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     () => resolveRenderedAriaLabel(componentProps as { 'aria-label'?: string | undefined }),
   );
 
-  createEffect(
-    () => [checked(), computedIndeterminate()] as const,
-    ([, currentIndeterminate]) => {
-      if (inputRef.current) {
-        // Re-assert on `checked` changes too: clicking the input natively resets `indeterminate`.
-        inputRef.current.indeterminate = currentIndeterminate;
-      }
-    },
-  );
+  // Solid: a checkbox that can never be indeterminate (no `indeterminate` prop and no group)
+  // keeps the input's default `indeterminate = false`, so the effect is not created.
+  if (groupContext || !isStatic(componentProps, 'indeterminate') || untrack(indeterminate)) {
+    createEffect(
+      () => [checked(), computedIndeterminate()] as const,
+      ([, currentIndeterminate]) => {
+        if (inputRef.current) {
+          // Re-assert on `checked` changes too: clicking the input natively resets `indeterminate`.
+          inputRef.current.indeterminate = currentIndeterminate;
+        }
+      },
+    );
+  }
 
   // Inside a group, the group derives the filled state from its value.
   // Solid: the filled state is a source FieldRoot reads (upstream: `setFilled` from an effect).
@@ -262,18 +293,18 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     onCleanup(fieldRootContext.registerFilledSource(checked));
   }
 
-  useValueChanged(checked, () => {
-    if (groupContext) {
-      return;
-    }
+  // Solid: outside a form, a field and a group there is nothing to notify, so the effect is not
+  // created.
+  if (!groupContext && (clearErrors !== NOOP || setDirty !== NOOP || validation.change !== NOOP)) {
+    useValueChanged(checked, () => {
+      // Solid: runs in an effect callback, so the latest values are read untracked.
+      const currentChecked = untrack(checked);
+      clearErrors(untrack(name));
+      setDirty(currentChecked !== untrack(() => fieldRootContext.validityData.initialValue));
 
-    // Solid: runs in an effect callback, so the latest values are read untracked.
-    const currentChecked = untrack(checked);
-    clearErrors(untrack(name));
-    setDirty(currentChecked !== untrack(() => fieldRootContext.validityData.initialValue));
-
-    validation.change(currentChecked);
-  });
+      validation.change(currentChecked);
+    });
+  }
 
   // Solid: upstream's input `onChange`. React's checkbox `onChange` listens to the native `click`
   // (which carries the modifier keys of `dispatchClickWithModifiers`), not to `change`, so the
@@ -380,23 +411,42 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     (props: HTMLProps) => validation.getValidationProps(disabled, props),
   );
 
-  createEffect(
-    () => [parentContext(), disabled(), value()] as const,
-    ([currentParentContext, currentDisabled, currentValue]) => {
-      if (!currentParentContext || currentValue === undefined) {
-        return undefined;
-      }
+  if (groupContext) {
+    createEffect(
+      () => [parentContext(), disabled(), value()] as const,
+      ([currentParentContext, currentDisabled, currentValue]) => {
+        if (!currentParentContext || currentValue === undefined) {
+          return undefined;
+        }
 
-      const disabledStates = currentParentContext.disabledStatesRef.current;
-      disabledStates.set(currentValue, currentDisabled);
+        const disabledStates = currentParentContext.disabledStatesRef.current;
+        disabledStates.set(currentValue, currentDisabled);
 
-      return () => {
-        disabledStates.delete(currentValue);
-      };
+        return () => {
+          disabledStates.delete(currentValue);
+        };
+      },
+    );
+  }
+
+  // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
+  const fieldState = fieldRootContext.state;
+  const state: CheckboxRootState = {
+    get touched() {
+      return fieldState.touched;
     },
-  );
-
-  const state: CheckboxRootState = merge(fieldRootContext.state, {
+    get dirty() {
+      return fieldState.dirty;
+    },
+    get valid() {
+      return fieldState.valid;
+    },
+    get filled() {
+      return fieldState.filled;
+    },
+    get focused() {
+      return fieldState.focused;
+    },
     get checked() {
       return computedChecked();
     },
@@ -412,22 +462,24 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     get indeterminate() {
       return computedIndeterminate();
     },
-  }) as CheckboxRootState;
+  };
 
   const stateAttributesMapping = getCheckboxStateAttributesMapping(state);
 
   // Solid: the rendered id (see the header).
   const renderedId = rootId;
-  createEffect(
-    () => [parentContext()?.registerChildId, parent(), value(), renderedId()] as const,
-    ([registerChildId, isParent, currentValue, currentRenderedId]) => {
-      if (!registerChildId || isParent || currentValue === undefined || !currentRenderedId) {
-        return undefined;
-      }
+  if (groupContext) {
+    createEffect(
+      () => [parentContext()?.registerChildId, parent(), value(), renderedId()] as const,
+      ([registerChildId, isParent, currentValue, currentRenderedId]) => {
+        if (!registerChildId || isParent || currentValue === undefined || !currentRenderedId) {
+          return undefined;
+        }
 
-      return registerChildId(currentValue, currentRenderedId);
-    },
-  );
+        return registerChildId(currentValue, currentRenderedId);
+      },
+    );
+  }
 
   const rootProps = {
     get id() {
@@ -528,8 +580,8 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
         ref: [buttonRef, controlRef, componentProps.ref as ((instance: HTMLElement) => void) | undefined],
         props: [
           rootProps,
-          elementProps,
-          otherGroupProps,
+          getElementProps(),
+          getOtherGroupProps(),
           getButtonProps,
           getDescriptionProps,
           // Solid: `getValidationProps` copies the props it receives into a memo, which would
@@ -545,14 +597,19 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
       }),
     );
 
-  // Solid-only (prototype): the common case renders its elements with each prop bound directly.
+  // Solid-only: the common case renders its elements with each attribute bound directly in JSX.
   // Upstream merges the element's props from several layers on every render; Solid's `spread`
-  // instead walks those layers key by key on mount (proxies over proxies), which made mounting a
-  // checkbox about 2.5x slower than React. Every value still comes from the same hooks and
-  // getters as the merged path; only how they reach the element differs. The merged path is kept
-  // for the cases this one doesn't cover: a `render` prop, `nativeButton`, and a checkbox wired
-  // to a parent checkbox (whose group props are dynamic).
+  // instead walks those layers key by key on mount (proxies over proxies), and a JSX element with
+  // any spread compiles every attribute into that spread. Every value still comes from the same
+  // hooks and getters as the merged path; only how they reach the element differs. The user's
+  // other props (e.g. `title`, `data-testid`, their own listeners) are spread on the element
+  // separately. The merged path is kept for the cases this one doesn't cover: a `render` prop,
+  // `nativeButton`, a checkbox wired to a parent checkbox (whose group props are dynamic), props
+  // passed through a spread (their keys can change), and a prop that sets an attribute this
+  // component also sets (the merge decides which one wins).
+  const otherKeys = getOtherPropKeys(componentProps, ROOT_DIRECT_PROPS);
   const fastPath =
+    otherKeys !== undefined &&
     isStatic(componentProps, 'render') &&
     untrack(() => componentProps.render) === undefined &&
     !untrack(nativeButton) &&
@@ -569,67 +626,52 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     );
   }
 
-  const userProps = omit(
-    componentProps,
-    'checked',
-    'class',
-    'defaultChecked',
-    'aria-labelledby',
-    'disabled',
-    'form',
-    'id',
-    'indeterminate',
-    'inputRef',
-    'name',
-    'onCheckedChange',
-    'parent',
-    'readOnly',
-    'render',
-    'required',
-    'uncheckedValue',
-    'value',
-    'nativeButton',
-    'style',
-    'ref',
-    // Chained below with the root's and the button's handlers, as the merged path does.
-    'onClick',
-    'onKeyDown',
-    'onKeyUp',
-    'onPointerDown',
-    'onMouseDown',
-    'onFocus',
-    'onBlur',
-    'aria-describedby',
-    'aria-invalid',
-  );
   // The root's and the user's handlers, chained (the user's first), wrapped by the button's.
-  const buttonProps = getButtonProps(
-    mergeProps<HTMLProps>(
-      {
-        onFocus: rootProps.onFocus,
-        onBlur: rootProps.onBlur,
-        onKeyDown: rootProps.onKeyDown,
-        onClick: rootProps.onClick,
-      },
-      componentProps as HTMLProps,
-    ),
+  // The user's handler runs first and can skip the root's with `preventBaseUIHandler()`, as
+  // `mergeProps` chains them; the button's handlers wrap the result.
+  const chained =
+    <K extends 'onClick' | 'onKeyDown' | 'onFocus' | 'onBlur'>(key: K) =>
+    (event: BaseUIEvent<any>) => {
+      makeEventPreventable(event);
+      (componentProps as Record<string, any>)[key]?.(event);
+      if (!event.baseUIHandlerPrevented) {
+        (rootProps[key] as (event: any) => void)(event);
+      }
+    };
+  const buttonHandlers = getButtonEventHandlers({
+    onClick: chained('onClick'),
+    onKeyDown: chained('onKeyDown'),
+    onMouseDown: (event) => (componentProps as Record<string, any>).onMouseDown?.(event),
+    onKeyUp: (event) => (componentProps as Record<string, any>).onKeyUp?.(event),
+    onPointerDown: (event) => (componentProps as Record<string, any>).onPointerDown?.(event),
+  });
+  const onFocus = chained('onFocus');
+  const onBlur = chained('onBlur');
+  // `getButtonProps` merges `focusableWhenDisabledProps` after the button's handlers, so its
+  // `onKeyDown` runs first.
+  const onKeyDown = (nativeEvent: KeyboardEvent) => {
+    const event = makeEventPreventable(nativeEvent as BaseUIEvent<KeyboardEvent>);
+    focusableWhenDisabledProps.onKeyDown(event);
+    if (!event.baseUIHandlerPrevented) {
+      buttonHandlers.onKeyDown(event);
+    }
+  };
+  const describedProps = validation.getValidationProps(
+    disabled,
+    getDescriptionProps(componentProps as HTMLProps),
   );
-  const describedProps = validation.getValidationProps(disabled, getDescriptionProps(componentProps as HTMLProps));
   const inputDescribedProps = validation.getValidationProps(disabled, getDescriptionProps({}));
   const rootRef = useMergedRefs<HTMLElement>(
     buttonRef,
     controlRef,
     untrack(() => componentProps.ref) as RefProp<HTMLElement>,
   );
-  const valueProps = createLiveProps(() =>
-    componentProps.value !== undefined
-      ? { value: (groupContext ? checked() && componentProps.value : componentProps.value) || '' }
-      : EMPTY_OBJECT,
-  );
-  const valid = () => state.valid;
+  // Solid: the elements are created as the provider's children, so their children resolve the
+  // context.
+  const renderFastPath = () => {
+    const valid = () => state.valid;
 
-  return (
-    <CheckboxRootContext value={state}>
+    const root = (
       <span
         id={rootId()}
         role="checkbox"
@@ -639,8 +681,8 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
         aria-labelledby={ariaLabelledBy()}
         aria-describedby={describedProps['aria-describedby']}
         aria-invalid={ariaValue(describedProps['aria-invalid'])}
-        aria-disabled={ariaValue(buttonProps['aria-disabled'])}
-        tabindex={buttonProps.tabindex}
+        aria-disabled={ariaValue(focusableWhenDisabledProps['aria-disabled'])}
+        tabindex={focusableWhenDisabledProps.tabindex}
         data-parent={parent() ? '' : undefined}
         data-checked={!computedIndeterminate() && computedChecked() ? '' : undefined}
         data-unchecked={!computedIndeterminate() && !computedChecked() ? '' : undefined}
@@ -657,16 +699,20 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
         class={resolveClassName(componentProps.class as any, state)}
         style={resolveStyle(componentProps.style as any, state)}
         ref={rootRef!}
-        onClick={buttonProps.onClick}
-        onMouseDown={buttonProps.onMouseDown}
-        onKeyDown={buttonProps.onKeyDown}
-        onKeyUp={buttonProps.onKeyUp}
-        onPointerDown={buttonProps.onPointerDown}
-        onFocus={buttonProps.onFocus}
-        onBlur={buttonProps.onBlur}
-        {...(userProps as JSX.HTMLAttributes<HTMLSpanElement>)}
-      />
-      {renderUncheckedInput()}
+        onClick={buttonHandlers.onClick}
+        onMouseDown={buttonHandlers.onMouseDown}
+        onKeyDown={onKeyDown}
+        onKeyUp={buttonHandlers.onKeyUp}
+        onPointerDown={buttonHandlers.onPointerDown}
+        onFocus={onFocus}
+        onBlur={onBlur}
+      >
+        {componentProps.children}
+      </span>
+    ) as HTMLSpanElement;
+    spreadOtherProps(root, componentProps, otherKeys, ROOT_DIRECT_PROPS);
+
+    const input = (
       <input
         type="checkbox"
         tabindex={-1}
@@ -679,7 +725,7 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
         // Set `id` to stop Chrome warning about an unassociated input.
         id={controlId()}
         required={required()}
-        style={name() ? visuallyHiddenInput : visuallyHiddenInputPinned}
+        style={name() ? visuallyHiddenInputCss : visuallyHiddenInputPinnedCss}
         aria-describedby={inputDescribedProps['aria-describedby']}
         aria-invalid={ariaValue(inputDescribedProps['aria-invalid'])}
         ref={mergedInputRef!}
@@ -694,10 +740,30 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
         onFocus={() => {
           controlRef.current?.focus();
         }}
-        {...valueProps}
       />
-    </CheckboxRootContext>
-  );
+    ) as HTMLInputElement;
+    // React <19 sets an empty value if `undefined` is passed explicitly
+    // To avoid this, we only set the value if it's defined
+    if (!isStatic(componentProps, 'value') || untrack(() => componentProps.value) !== undefined) {
+      createRenderEffect(
+        () =>
+          componentProps.value !== undefined
+            ? (groupContext ? checked() && componentProps.value : componentProps.value) || ''
+            : undefined,
+        (nextValue) => {
+          if (nextValue === undefined) {
+            input.removeAttribute('value');
+          } else {
+            input.value = nextValue;
+          }
+        },
+      );
+    }
+
+    return [root, renderUncheckedInput(), input];
+  };
+
+  return <CheckboxRootContext value={state}>{renderFastPath()}</CheckboxRootContext>;
 
   function renderUncheckedInput() {
     return (
@@ -721,6 +787,67 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     );
   }
 }
+
+const ROOT_DIRECT_PROPS = createDirectProps(
+  // The props the root reads itself.
+  [
+    'checked',
+    'class',
+    'defaultChecked',
+    'aria-labelledby',
+    'disabled',
+    'form',
+    'id',
+    'indeterminate',
+    'inputRef',
+    'name',
+    'onCheckedChange',
+    'parent',
+    'readOnly',
+    'render',
+    'required',
+    'uncheckedValue',
+    'value',
+    'nativeButton',
+    'style',
+    'ref',
+    'children',
+    // Chained with the root's and the button's handlers, as the merged path does.
+    'onClick',
+    'onKeyDown',
+    'onKeyUp',
+    'onPointerDown',
+    'onMouseDown',
+    'onFocus',
+    'onBlur',
+    // Merged into the bound value by `getDescriptionProps`/`getValidationProps`.
+    'aria-describedby',
+    'aria-invalid',
+  ],
+  // The attributes the root binds itself.
+  [
+    'role',
+    'aria-checked',
+    'aria-readonly',
+    'aria-required',
+    'aria-disabled',
+    'tabindex',
+    'tabIndex',
+    PARENT_CHECKBOX,
+    'data-checked',
+    'data-unchecked',
+    'data-indeterminate',
+    'data-disabled',
+    'data-readonly',
+    'data-required',
+    'data-valid',
+    'data-invalid',
+    'data-touched',
+    'data-dirty',
+    'data-filled',
+    'data-focused',
+  ],
+);
 
 /** Solid: booleans become `"true"`/`"false"`, as `mergeProps` does for `aria-*` props. */
 function ariaValue(value: unknown): any {

@@ -2,15 +2,17 @@
 
 This is a Solid 2.0 port of Base UI (`@base-ui/react`). The upstream clone is the source of truth.
 
-## Stay close to Base UI's own code
+## Same behaviour as Base UI, idiomatic Solid inside
 
-The goal is to keep upstream updates easy to port, so the port should be a translation, not a redesign.
+Base UI is the source of truth for **what** each component does: its parts, props, state, data attributes, ARIA, keyboard and focus behaviour, and its tests. **How** it does it should be idiomatic Solid, not a line-by-line translation of React. Performance matters: the port has to be worth switching to.
 
-- **Mirror upstream structure.** Use the same module boundaries, file names, function and type names, state shapes and code order as Base UI, adapted to the paths below. An upstream diff should map onto one obvious file here.
-- **Translate the mechanism, keep the design.** Replace React machinery with its Solid 2.0 equivalent: hooks run once at setup and return accessors, refs and `useStableCallback` become plain values, and `ReactStore`/selectors are ported in `src/base-utils/store` on top of signals. Keep Base UI's state, responsibilities and control flow. Solid-only code (for example `utils/signal.ts`) gets a comment saying why upstream has no counterpart.
-- **No inventions where upstream has an answer.** Before writing a helper or a component part, find the upstream code that does that job and port it. A deliberate deviation is allowed only when Solid forces it, and then it must be commented with the upstream path and the reason.
+- **Keep the public contract.** Parts, prop names, state shapes, data attributes and behaviour match upstream, and upstream's tests are ported and pass.
+- **Write the internals as Solid.** Setup runs once, so decide what can be decided at setup there: skip a context's wiring when the context is absent, skip a group's effects outside a group, bind element attributes directly in JSX instead of merging prop objects. Create as few memos, effects, `merge`/`omit` views and getters as the behaviour needs. React's "recompute everything each render" shape does not have to survive.
+- **Keep the module layout recognisable.** Use upstream's file names and module boundaries where they still fit, so an upstream change can be found here. Internals may diverge; say so in the file's header comment, with the upstream path.
+- **No inventions where upstream has an answer** for behaviour: find what upstream does and do the same thing, the Solid way.
 - **Cite the source.** Every ported file starts with a comment naming its upstream path(s), e.g. `// Port of packages/react/src/utils/popups/store.ts`.
 - **Record the upstream commit.** Note it in the README "Upstream" line (currently `37df60d`, 2026-12-18) whenever you sync.
+- **Measure.** For a change made for speed, check it with the bench (`bench/`, see its README) against `@base-ui/react`.
 
 ## Order of work: shared layer first
 

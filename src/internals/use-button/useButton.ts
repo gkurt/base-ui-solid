@@ -97,11 +97,147 @@ export function useButton(parameters: UseButtonParameters = {}): UseButtonReturn
     }
   };
 
-  createEffect(
-    () => [disabled(), focusableWhenDisabledProps.disabled, isCompositeItem()],
-    // Apply phase: read the inputs untracked (STRICT_READ_UNTRACKED).
-    () => untrack(updateDisabled),
-  );
+  // Solid: a button that is not a composite item (no composite root and no `composite`
+  // parameter) never needs the fix-up, so the effect is not created.
+  if (compositeRootContext !== undefined || 'composite' in parameters) {
+    createEffect(
+      () => [disabled(), focusableWhenDisabledProps.disabled, isCompositeItem()],
+      // Apply phase: read the inputs untracked (STRICT_READ_UNTRACKED).
+      () => untrack(updateDisabled),
+    );
+  }
+
+  // Solid-only: the button's event handlers as a plain object, so a component that binds its
+  // element's props directly can use them without the `omit`/`mergeProps` views of
+  // `getButtonProps`. The handlers are read from `externalProps` when the event fires.
+  const getButtonEventHandlers = (externalProps: ButtonEventHandlers = {}) => ({
+    onClick(event: MouseEvent) {
+      if (disabled()) {
+        if (isEventFromCurrentTarget(event)) {
+          event.preventDefault();
+        }
+        return;
+      }
+      externalProps.onClick?.(event);
+    },
+    onMouseDown(event: MouseEvent) {
+      if (!disabled()) {
+        externalProps.onMouseDown?.(event);
+      }
+    },
+    onKeyDown(event: BaseUIEvent<KeyboardEvent>) {
+      if (disabled()) {
+        return;
+      }
+
+      makeEventPreventable(event);
+      externalProps.onKeyDown?.(event);
+      if (event.baseUIHandlerPrevented) {
+        return;
+      }
+
+      const native = isNativeButton();
+      const isComposite = isCompositeItem();
+      const isCurrentTarget = event.target === event.currentTarget;
+      const currentTarget = event.currentTarget as Element;
+      const isButton = isButtonElement(currentTarget);
+      const isLink = !native && isValidLinkElement(currentTarget);
+      const isEnterKey = event.key === 'Enter';
+      const isSpaceKey = event.key === ' ';
+      const role = currentTarget.getAttribute('role');
+      const isTextNavigationRole =
+        role?.startsWith('menuitem') || role === 'option' || role === 'gridcell';
+
+      if (isCurrentTarget && isComposite && isSpaceKey) {
+        if (event.defaultPrevented && isTextNavigationRole) {
+          return;
+        }
+
+        event.preventDefault();
+
+        // Only a native-mode item that isn't a real <button> is excluded.
+        if (!native || isButton) {
+          event.preventBaseUIHandler();
+          dispatchClickWithModifiers(currentTarget, event);
+        }
+
+        return;
+      }
+
+      // Keyboard accessibility for native and non-native elements.
+      if (native || !isCurrentTarget || isLink || (!isSpaceKey && !isEnterKey)) {
+        // Space activates links on keyup (`role="button"` semantics, matching the
+        // composite path); prevent the page scroll Space would otherwise trigger.
+        // Enter is left to the browser's native link activation.
+        if (isCurrentTarget && isLink && isSpaceKey) {
+          event.preventDefault();
+        }
+        return;
+      }
+
+      // Match native buttons: preventing the keydown's default cancels activation.
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      event.preventDefault();
+
+      if (isEnterKey) {
+        event.preventBaseUIHandler();
+        dispatchClickWithModifiers(currentTarget, event);
+      }
+    },
+    onKeyUp(event: BaseUIEvent<KeyboardEvent>) {
+      if (disabled()) {
+        return;
+      }
+
+      // calling preventDefault in keyUp on a <button> will not dispatch a click event if Space is pressed
+      // https://codesandbox.io/p/sandbox/button-keyup-preventdefault-dn7f0
+      makeEventPreventable(event);
+      externalProps.onKeyUp?.(event);
+
+      if (
+        event.target === event.currentTarget &&
+        isNativeButton() &&
+        isCompositeItem() &&
+        isButtonElement(event.currentTarget as HTMLElement) &&
+        event.key === ' '
+      ) {
+        event.preventDefault();
+        return;
+      }
+
+      if (event.baseUIHandlerPrevented) {
+        return;
+      }
+
+      // Keyboard accessibility for non interactive elements.
+      // Match native buttons: preventing the keyup's default cancels Space activation.
+      // Limitation: unlike a native <button>, a prevented *keydown* cannot cancel the
+      // activation — no state is kept between keydown and keyup, so we can't tell
+      // whether the keydown was prevented or even happened on this element.
+      if (
+        event.target === event.currentTarget &&
+        !isNativeButton() &&
+        !isCompositeItem() &&
+        !event.defaultPrevented &&
+        event.key === ' '
+      ) {
+        event.preventBaseUIHandler();
+        dispatchClickWithModifiers(event.currentTarget as Element, event);
+      }
+    },
+    onPointerDown(event: PointerEvent) {
+      if (disabled()) {
+        if (isEventFromCurrentTarget(event)) {
+          event.preventDefault();
+        }
+        return;
+      }
+      externalProps.onPointerDown?.(event);
+    },
+  });
 
   const getButtonProps = (externalProps: GenericButtonProps = {}) => {
     // Solid: the handlers are read from `externalProps` when the event fires, so they stay live.
@@ -115,134 +251,7 @@ export function useButton(parameters: UseButtonParameters = {}): UseButtonReturn
     );
 
     return mergeProps<HTMLProps>(
-      {
-        onClick(event: MouseEvent) {
-          if (disabled()) {
-            if (isEventFromCurrentTarget(event)) {
-              event.preventDefault();
-            }
-            return;
-          }
-          externalProps.onClick?.(event);
-        },
-        onMouseDown(event: MouseEvent) {
-          if (!disabled()) {
-            externalProps.onMouseDown?.(event);
-          }
-        },
-        onKeyDown(event: BaseUIEvent<KeyboardEvent>) {
-          if (disabled()) {
-            return;
-          }
-
-          makeEventPreventable(event);
-          externalProps.onKeyDown?.(event);
-          if (event.baseUIHandlerPrevented) {
-            return;
-          }
-
-          const native = isNativeButton();
-          const isComposite = isCompositeItem();
-          const isCurrentTarget = event.target === event.currentTarget;
-          const currentTarget = event.currentTarget as Element;
-          const isButton = isButtonElement(currentTarget);
-          const isLink = !native && isValidLinkElement(currentTarget);
-          const isEnterKey = event.key === 'Enter';
-          const isSpaceKey = event.key === ' ';
-          const role = currentTarget.getAttribute('role');
-          const isTextNavigationRole =
-            role?.startsWith('menuitem') || role === 'option' || role === 'gridcell';
-
-          if (isCurrentTarget && isComposite && isSpaceKey) {
-            if (event.defaultPrevented && isTextNavigationRole) {
-              return;
-            }
-
-            event.preventDefault();
-
-            // Only a native-mode item that isn't a real <button> is excluded.
-            if (!native || isButton) {
-              event.preventBaseUIHandler();
-              dispatchClickWithModifiers(currentTarget, event);
-            }
-
-            return;
-          }
-
-          // Keyboard accessibility for native and non-native elements.
-          if (native || !isCurrentTarget || isLink || (!isSpaceKey && !isEnterKey)) {
-            // Space activates links on keyup (`role="button"` semantics, matching the
-            // composite path); prevent the page scroll Space would otherwise trigger.
-            // Enter is left to the browser's native link activation.
-            if (isCurrentTarget && isLink && isSpaceKey) {
-              event.preventDefault();
-            }
-            return;
-          }
-
-          // Match native buttons: preventing the keydown's default cancels activation.
-          if (event.defaultPrevented) {
-            return;
-          }
-
-          event.preventDefault();
-
-          if (isEnterKey) {
-            event.preventBaseUIHandler();
-            dispatchClickWithModifiers(currentTarget, event);
-          }
-        },
-        onKeyUp(event: BaseUIEvent<KeyboardEvent>) {
-          if (disabled()) {
-            return;
-          }
-
-          // calling preventDefault in keyUp on a <button> will not dispatch a click event if Space is pressed
-          // https://codesandbox.io/p/sandbox/button-keyup-preventdefault-dn7f0
-          makeEventPreventable(event);
-          externalProps.onKeyUp?.(event);
-
-          if (
-            event.target === event.currentTarget &&
-            isNativeButton() &&
-            isCompositeItem() &&
-            isButtonElement(event.currentTarget as HTMLElement) &&
-            event.key === ' '
-          ) {
-            event.preventDefault();
-            return;
-          }
-
-          if (event.baseUIHandlerPrevented) {
-            return;
-          }
-
-          // Keyboard accessibility for non interactive elements.
-          // Match native buttons: preventing the keyup's default cancels Space activation.
-          // Limitation: unlike a native <button>, a prevented *keydown* cannot cancel the
-          // activation — no state is kept between keydown and keyup, so we can't tell
-          // whether the keydown was prevented or even happened on this element.
-          if (
-            event.target === event.currentTarget &&
-            !isNativeButton() &&
-            !isCompositeItem() &&
-            !event.defaultPrevented &&
-            event.key === ' '
-          ) {
-            event.preventBaseUIHandler();
-            dispatchClickWithModifiers(event.currentTarget as Element, event);
-          }
-        },
-        onPointerDown(event: PointerEvent) {
-          if (disabled()) {
-            if (isEventFromCurrentTarget(event)) {
-              event.preventDefault();
-            }
-            return;
-          }
-          externalProps.onPointerDown?.(event);
-        },
-      },
+      getButtonEventHandlers(externalProps),
       // Solid: read when `getButtonProps` is called, so the result keeps upstream's key set
       // (`type` or `role`, never both): a present-but-undefined key would override props merged
       // to its left.
@@ -259,6 +268,8 @@ export function useButton(parameters: UseButtonParameters = {}): UseButtonReturn
 
   return {
     getButtonProps,
+    getButtonEventHandlers,
+    focusableWhenDisabledProps,
     buttonRef,
   };
 }
@@ -336,6 +347,29 @@ export interface UseButtonReturnValue {
    * It is not a part of the props returned by `getButtonProps`.
    */
   buttonRef: (element: HTMLElement | null) => void;
+  /**
+   * Solid-only: the button's event handlers as a plain object, wrapping `externalProps`' handlers
+   * (read when the event fires). For components that bind their element's props directly.
+   */
+  getButtonEventHandlers: (externalProps?: ButtonEventHandlers) => Required<ButtonEventHandlers>;
+  /**
+   * Solid-only: the `tabindex`, `aria-disabled`, `disabled` and `onKeyDown` props that
+   * `getButtonProps` merges in, for components that bind their element's props directly.
+   */
+  focusableWhenDisabledProps: {
+    'aria-disabled'?: boolean | undefined;
+    disabled?: boolean | undefined;
+    onKeyDown: (event: KeyboardEvent) => void;
+    tabindex?: number | undefined;
+  };
+}
+
+export interface ButtonEventHandlers {
+  onClick?: ((event: any) => void) | undefined;
+  onMouseDown?: ((event: any) => void) | undefined;
+  onKeyUp?: ((event: any) => void) | undefined;
+  onKeyDown?: ((event: any) => void) | undefined;
+  onPointerDown?: ((event: any) => void) | undefined;
 }
 
 export interface UseButtonState {}

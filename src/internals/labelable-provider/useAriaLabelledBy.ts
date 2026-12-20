@@ -86,8 +86,18 @@ function findAssociatedLabel(labelSource?: LabelSource | null) {
     }
   }
 
+  // Solid-only: `.labels` searches the tree on every read, which adds up for a table of
+  // controls. A document without any `<label>` can't associate one, and its live label
+  // collection only recounts after the DOM changes (once per batch of mounts, not per control).
+  const root = labelSource.getRootNode();
+  if (root.nodeType === DOCUMENT_NODE && (root as Document).getElementsByTagName('label').length === 0) {
+    return undefined;
+  }
+
   const labels = labelSource.labels;
   return labels && labels[0];
 }
+
+const DOCUMENT_NODE = 9;
 
 type LabelSource = HTMLElement & { labels?: NodeListOf<HTMLLabelElement> | null | undefined };

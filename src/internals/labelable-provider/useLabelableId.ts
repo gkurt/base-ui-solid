@@ -16,6 +16,12 @@ export function useLabelableId(params: UseLabelableIdParameters = {}): Accessor<
   // Solid: the generated id is fixed at setup.
   const defaultId = useBaseUiId()();
 
+  // Solid: outside a labelable provider there is nothing to register with, so no effect is
+  // created (the context is fixed for the component's lifetime).
+  if (registerControlId === NOOP) {
+    return () => (params.id ?? defaultId)!;
+  }
+
   const controlSourceRef = { current: Symbol() };
   const hasRegisteredRef = { current: false };
   const hadExplicitIdRef = { current: false };

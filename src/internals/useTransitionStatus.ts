@@ -132,18 +132,22 @@ export function useTransitionStatus(
     update((prev) => ({ ...prev, transitionStatus: value }));
   };
 
-  createEffect(
-    () => [open(), mounted(), transitionStatus()] as const,
-    ([isOpen, isMounted, status]) => {
-      if (!isOpen && isMounted && status !== 'ending' && deferEndingState) {
-        return requestAfterFrame(() => {
-          setTransitionStatus('ending');
-        });
-      }
+  // Solid: `enableIdleState` and `deferEndingState` are fixed at setup, so an effect that does
+  // nothing without its flag is not created.
+  if (deferEndingState) {
+    createEffect(
+      () => [open(), mounted(), transitionStatus()] as const,
+      ([isOpen, isMounted, status]) => {
+        if (!isOpen && isMounted && status !== 'ending') {
+          return requestAfterFrame(() => {
+            setTransitionStatus('ending');
+          });
+        }
 
-      return undefined;
-    },
-  );
+        return undefined;
+      },
+    );
+  }
 
   createEffect(
     () => [open(), transitionStatus()] as const,
@@ -161,22 +165,24 @@ export function useTransitionStatus(
     },
   );
 
-  createEffect(
-    () => [open(), mounted(), transitionStatus()] as const,
-    ([isOpen, isMounted, status]) => {
-      if (!isOpen || !enableIdleState) {
-        return undefined;
-      }
+  if (enableIdleState) {
+    createEffect(
+      () => [open(), mounted(), transitionStatus()] as const,
+      ([isOpen, isMounted, status]) => {
+        if (!isOpen) {
+          return undefined;
+        }
 
-      if (isMounted && status !== 'idle') {
-        setTransitionStatus('starting');
-      }
+        if (isMounted && status !== 'idle') {
+          setTransitionStatus('starting');
+        }
 
-      return requestAfterFrame(() => {
-        setTransitionStatus('idle');
-      });
-    },
-  );
+        return requestAfterFrame(() => {
+          setTransitionStatus('idle');
+        });
+      },
+    );
+  }
 
   return {
     mounted,

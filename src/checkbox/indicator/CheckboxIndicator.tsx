@@ -2,8 +2,9 @@
 // Solid: the element is rendered inside `<Show>` while mounted (upstream: `enabled`), and its ref
 // is cleared when it unmounts. The component's `ref` stays in the element props, which attach
 // before `indicatorRef`, as upstream's `[forwardedRef, indicatorRef]`.
-import { isStatic, merge, omit, onCleanup, Show, untrack } from 'solid-js';
+import { isStatic, omit, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
 import { useCheckboxRootContext } from '../root/CheckboxRootContext';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { getCheckboxStateAttributesMapping } from '../utils/getCheckboxStateAttributesMapping';
@@ -25,8 +26,6 @@ import { resolveStyle } from '../../utils/resolveStyle';
  * Documentation: [Base UI Checkbox](https://base-ui.com/react/components/checkbox)
  */
 export function CheckboxIndicator(componentProps: CheckboxIndicator.Props): JSX.Element {
-  const elementProps = omit(componentProps, 'render', 'class', 'style', 'keepMounted');
-
   const rootState = useCheckboxRootContext();
 
   const rendered = () => rootState.checked || rootState.indeterminate;
@@ -35,11 +34,42 @@ export function CheckboxIndicator(componentProps: CheckboxIndicator.Props): JSX.
 
   const indicatorRef = { current: null as HTMLSpanElement | null };
 
-  const state: CheckboxIndicatorState = merge(rootState, {
+  // Solid: a plain object of getters (cheaper than a `merge` view over the root's state).
+  const state: CheckboxIndicatorState = {
+    get checked() {
+      return rootState.checked;
+    },
+    get disabled() {
+      return rootState.disabled;
+    },
+    get readOnly() {
+      return rootState.readOnly;
+    },
+    get required() {
+      return rootState.required;
+    },
+    get indeterminate() {
+      return rootState.indeterminate;
+    },
+    get touched() {
+      return rootState.touched;
+    },
+    get dirty() {
+      return rootState.dirty;
+    },
+    get valid() {
+      return rootState.valid;
+    },
+    get filled() {
+      return rootState.filled;
+    },
+    get focused() {
+      return rootState.focused;
+    },
     get transitionStatus() {
       return transitionStatus();
     },
-  }) as CheckboxIndicatorState;
+  };
 
   useOpenChangeComplete({
     batch: true,
@@ -63,11 +93,13 @@ export function CheckboxIndicator(componentProps: CheckboxIndicator.Props): JSX.
     ...transitionStatusMapping,
   };
 
-  // Solid-only (prototype): without a `render` prop, the element is rendered with each prop bound
-  // directly (see `CheckboxRoot`).
+  // Solid-only: without a `render` prop, the element is rendered with each attribute bound
+  // directly and the user's other props spread separately (see `CheckboxRoot`).
+  const otherKeys = getOtherPropKeys(componentProps, INDICATOR_DIRECT_PROPS);
   const fastPath =
-    isStatic(componentProps, 'render') && untrack(() => componentProps.render) === undefined;
-  const userProps = fastPath ? omit(elementProps, 'ref') : elementProps;
+    otherKeys !== undefined &&
+    isStatic(componentProps, 'render') &&
+    untrack(() => componentProps.render) === undefined;
 
   return (
     <Show when={(componentProps.keepMounted ?? false) || mounted()}>
@@ -83,7 +115,7 @@ export function CheckboxIndicator(componentProps: CheckboxIndicator.Props): JSX.
           );
           const indeterminate = () => state.indeterminate;
           const valid = () => state.valid;
-          return (
+          const element = (
             <span
               data-checked={!indeterminate() && state.checked ? '' : undefined}
               data-unchecked={!indeterminate() && !state.checked ? '' : undefined}
@@ -102,21 +134,44 @@ export function CheckboxIndicator(componentProps: CheckboxIndicator.Props): JSX.
               class={resolveClassName(componentProps.class as any, state)}
               style={resolveStyle(componentProps.style as any, state)}
               ref={ref!}
-              {...(userProps as JSX.HTMLAttributes<HTMLSpanElement>)}
-            />
-          );
+            >
+              {componentProps.children}
+            </span>
+          ) as HTMLSpanElement;
+          spreadOtherProps(element, componentProps, otherKeys!, INDICATOR_DIRECT_PROPS);
+          return element;
         }
 
         return useRenderElement('span', componentProps, {
           ref: indicatorRef,
           state,
           stateAttributesMapping,
-          props: elementProps,
+          props: omit(componentProps, 'render', 'class', 'style', 'keepMounted'),
         });
       }}
     </Show>
   );
 }
+
+const INDICATOR_DIRECT_PROPS = createDirectProps(
+  ['render', 'class', 'style', 'keepMounted', 'ref', 'children'],
+  [
+    'data-checked',
+    'data-unchecked',
+    'data-indeterminate',
+    'data-disabled',
+    'data-readonly',
+    'data-required',
+    'data-valid',
+    'data-invalid',
+    'data-touched',
+    'data-dirty',
+    'data-filled',
+    'data-focused',
+    'data-starting-style',
+    'data-ending-style',
+  ],
+);
 
 export interface CheckboxIndicatorState extends CheckboxRootState {
   /**
