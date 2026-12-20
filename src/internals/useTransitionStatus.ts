@@ -45,12 +45,16 @@ interface TransitionState {
  * @param animateInitialOpen - a boolean that makes an element which mounts already open still go
  *   through `'starting'`. Off by default so content that was open on the first render (a
  *   `defaultOpen` popup on page load, SSR'd markup) doesn't animate in.
+ * @param forceUnmounted - Solid-only: while it returns `true`, `mounted` is reset to `false`. It
+ *   ports a caller's own render-phase `if (mounted && x) setMounted(false)`, which React applies in
+ *   the same render as this hook's adjustments; a Solid effect would apply it a flush later.
  */
 export function useTransitionStatus(
   open: Accessor<boolean>,
   enableIdleState: boolean = false,
   deferEndingState: boolean = false,
   animateInitialOpen?: boolean,
+  forceUnmounted?: Accessor<boolean>,
 ) {
   const initiallyOpen = untrack(open);
 
@@ -76,9 +80,16 @@ export function useTransitionStatus(
       : { mounted, transitionStatus };
   }
 
+  // Solid: the caller's render-phase reset (see `forceUnmounted`), then this hook's adjustments
+  // again, as React's re-render after the caller's `setMounted(false)` would apply them.
+  function adjustAll(isOpen: boolean, prev: TransitionState, unmount: boolean): TransitionState {
+    const next = adjust(isOpen, prev);
+    return unmount && next.mounted ? adjust(isOpen, { ...next, mounted: false }) : next;
+  }
+
   const [state, setState] = createSignal<TransitionState>(
     (prev) =>
-      adjust(
+      adjustAll(
         open(),
         prev ?? {
           transitionStatus: initiallyOpen && enableIdleState ? 'idle' : undefined,
@@ -87,6 +98,7 @@ export function useTransitionStatus(
           // the element is still mounted in the same pass.
           mounted: initiallyOpen && !animateInitialOpen,
         },
+        forceUnmounted?.() ?? false,
       ),
     { ownedWrite: true },
   );
@@ -94,7 +106,11 @@ export function useTransitionStatus(
   // Latest written state (Solid 2.0: writes are visible after a flush), so updaters chain.
   let pending: TransitionState | undefined;
   const update = (fn: (prev: TransitionState) => TransitionState) => {
-    const next = adjust(untrack(open), fn(pending ?? untrack(state)));
+    const next = adjustAll(
+      untrack(open),
+      fn(pending ?? untrack(state)),
+      untrack(() => forceUnmounted?.() ?? false),
+    );
     pending = next;
     queueMicrotask(() => {
       pending = undefined;
