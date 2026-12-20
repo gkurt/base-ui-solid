@@ -47,14 +47,14 @@
 | combobox | select with Enter (close) | 32.7 | 31.7 | 1.03× | 18.3 | 12.3 | 1.50× |
 | combobox | close with Escape | 32.5 | 32.4 | 1.00× | 11.8 | 10.1 | 1.18× |
 | combobox | unmount | 15.8 | 16.4 | 0.96× | 1.3 | 1.6 | 0.84× |
-| form | mount (cold, 1st) | 42.6 | 46.4 | 0.92× | 41.5 | 45.3 | 0.92× |
-| form | mount | 18.0 | 29.8 | 0.60× | 20.9 | 31.0 | 0.68× |
-| form | keystroke in field | 16.2 | 15.2 | 1.06× | 4.4 | 7.4 | 0.59× |
-| form | slider ArrowRight | 15.8 | 14.6 | 1.08× | 5.3 | 7.5 | 0.70× |
-| form | radio change | 15.7 | 14.8 | 1.06× | 8.9 | 15.3 | 0.58× |
-| form | switch tab (remount panel) | 23.0 | 26.3 | 0.87× | 26.5 | 28.9 | 0.92× |
-| form | submit (validate, show errors) | 15.8 | 16.0 | 0.98× | 20.7 | 10.2 | 2.03× |
-| form | unmount | 15.5 | 14.3 | 1.08× | 4.4 | 9.0 | 0.49× |
+| form | mount (cold, 1st) | 40.6 | 44.8 | 0.91× | 39.7 | 44.0 | 0.90× |
+| form | mount | 27.6 | 26.1 | 1.06× | 28.3 | 27.9 | 1.02× |
+| form | keystroke in field | 15.0 | 15.5 | 0.96× | 9.6 | 7.0 | 1.38× |
+| form | slider ArrowRight | 15.4 | 15.6 | 0.99× | 9.6 | 7.6 | 1.27× |
+| form | radio change | 13.4 | 14.8 | 0.91× | 17.7 | 15.7 | 1.13× |
+| form | switch tab (remount panel) | 26.8 | 26.6 | 1.01× | 29.4 | 29.5 | 0.99× |
+| form | submit (validate, show errors) | 15.6 | 16.1 | 0.97× | 21.1 | 10.1 | 2.10× |
+| form | unmount | 16.3 | 14.6 | 1.12× | 4.6 | 21.8 | 0.21× |
 | overlays | mount (cold, 1st) | 19.6 | 15.9 | 1.23× | 15.2 | 16.4 | 0.93× |
 | overlays | mount | 14.9 | 17.3 | 0.86× | 3.9 | 5.2 | 0.74× |
 | overlays | open dialog (40 switches) | 16.8 | 16.2 | 1.04× | 7.7 | 10.5 | 0.74× |
@@ -115,14 +115,14 @@
 | combobox | select with Enter (close) | 53.7 | 30.4 | 1.76× | 56.1 | 28.7 | 1.96× |
 | combobox | close with Escape | 19.1 | 32.6 | 0.59× | 19.0 | 19.3 | 0.98× |
 | combobox | unmount | 1.5 | 1.6 | 0.94× | 2.1 | 1.8 | 1.16× |
-| form | mount (cold, 1st) | 155 | 167 | 0.93× | 156 | 169 | 0.93× |
-| form | mount | 41.1 | 46.1 | 0.89× | 41.5 | 61.0 | 0.68× |
-| form | keystroke in field | 11.4 | 3.7 | 3.09× | 6.5 | 3.6 | 1.80× |
-| form | slider ArrowRight | 8.4 | 11.5 | 0.73× | 6.0 | 4.2 | 1.44× |
-| form | radio change | 16.0 | 15.6 | 1.03× | 13.8 | 10.7 | 1.29× |
-| form | switch tab (remount panel) | 58.2 | 59.7 | 0.97× | 64.5 | 65.7 | 0.98× |
-| form | submit (validate, show errors) | 16.5 | 16.7 | 0.99× | 21.5 | 16.7 | 1.29× |
-| form | unmount | 15.3 | 17.6 | 0.87× | 7.2 | 11.3 | 0.64× |
+| form | mount (cold, 1st) | 155 | 171 | 0.90× | 156 | 172 | 0.91× |
+| form | mount | 40.4 | 50.5 | 0.80× | 41.3 | 51.5 | 0.80× |
+| form | keystroke in field | 6.5 | 4.2 | 1.55× | 6.6 | 4.3 | 1.54× |
+| form | slider ArrowRight | 10.8 | 9.8 | 1.10× | 6.1 | 4.6 | 1.32× |
+| form | radio change | 16.0 | 16.2 | 0.99× | 13.9 | 11.7 | 1.19× |
+| form | switch tab (remount panel) | 57.6 | 59.6 | 0.97× | 64.6 | 68.1 | 0.95× |
+| form | submit (validate, show errors) | 16.8 | 15.8 | 1.06× | 21.9 | 17.8 | 1.23× |
+| form | unmount | 11.1 | 17.7 | 0.63× | 6.8 | 9.7 | 0.70× |
 | overlays | mount (cold, 1st) | 57.9 | 57.1 | 1.01× | 59.5 | 59.0 | 1.01× |
 | overlays | mount | 10.9 | 20.3 | 0.54× | 8.8 | 9.2 | 0.96× |
 | overlays | open dialog (40 switches) | 17.8 | 16.5 | 1.08× | 21.0 | 18.6 | 1.13× |
@@ -168,9 +168,9 @@
 | combobox | open | 12.0 | 15.7 | 2047 | 2080 | 1496 | 3140 |
 | combobox | after unmount (1st) | 5.0 | 4.0 | 4067 | 45.0 | 2320 | 26.0 |
 | combobox | after unmount (last) | 5.7 | 4.8 | 4067 | 45.0 | 2320 | 26.0 |
-| form | mounted | 7.9 | 12.4 | 1940 | 3550 | 837 | 1711 |
-| form | after unmount (1st) | 4.7 | 8.9 | 1000 | 2429 | 498 | 1110 |
-| form | after unmount (last) | 5.1 | 9.9 | 1000 | 2429 | 498 | 1110 |
+| form | mounted | 7.9 | 8.5 | 1940 | 1266 | 837 | 627 |
+| form | after unmount (1st) | 4.7 | 4.8 | 1000 | 145 | 498 | 26.0 |
+| form | after unmount (last) | 5.1 | 5.2 | 1000 | 145 | 498 | 26.0 |
 | overlays | after unmount (1st) | 5.1 | 5.2 | 20.0 | 98.0 | 314 | 26.0 |
 | overlays | after unmount (last) | 5.7 | 6.0 | 20.0 | 98.0 | 314 | 26.0 |
 

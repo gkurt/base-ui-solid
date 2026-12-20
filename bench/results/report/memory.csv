@@ -11,6 +11,6 @@ table,mounted,64.9,73.1
 table,after unmount,7.2,5.9
 combobox,open,12,15.7
 combobox,after unmount,5,4
-form,mounted,7.9,12.4
-form,after unmount,4.7,8.9
+form,mounted,7.9,8.5
+form,after unmount,4.7,4.8
 overlays,after unmount,5.1,5.2

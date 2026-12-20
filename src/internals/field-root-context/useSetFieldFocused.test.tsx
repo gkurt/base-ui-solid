@@ -114,4 +114,20 @@ describe('useSetFieldFocused', () => {
     flush();
     expect(setFocused).not.toHaveBeenCalled();
   });
+
+  it('records nothing in the shared default context outside Field.Root', () => {
+    // A focused control that unmounts while focused would otherwise stay referenced from the
+    // module-level default context, and keep its whole tree alive.
+    const [shown, setShown] = createSignal(true);
+    render(() => (
+      <Show when={shown()}>
+        <Control testid="lone" />
+      </Show>
+    ));
+    fireEvent.focus(screen.getByTestId('lone'));
+    expect(DEFAULT_FIELD_ROOT_CONTEXT.focusOwnerRef.current).toBe(undefined);
+    setShown(false);
+    flush();
+    expect(DEFAULT_FIELD_ROOT_CONTEXT.focusOwnerRef.current).toBe(undefined);
+  });
 });

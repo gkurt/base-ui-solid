@@ -18,7 +18,11 @@ export function useSetFieldFocused(
   focusTargetRef: { current: Element | null },
   onFocusedChange?: ((focused: boolean) => void) | undefined,
 ) {
-  const { setFocused, focusOwnerRef } = useFieldRootContext();
+  const { setFocused, focusOwnerRef: fieldFocusOwnerRef } = useFieldRootContext();
+  // Solid: outside a `Field.Root` the context is the shared default, and the effect that clears the
+  // owner on unmount is skipped (below), so recording the owner there would keep the last focused
+  // control, and its whole tree, alive. Nothing reads the owner without a field, so keep it local.
+  const focusOwnerRef = setFocused === NOOP ? { current: undefined as unknown } : fieldFocusOwnerRef;
 
   const setFieldFocused = (focused: boolean) => {
     // A disabled target can still be focused (`aria-disabled` elements stay programmatically
