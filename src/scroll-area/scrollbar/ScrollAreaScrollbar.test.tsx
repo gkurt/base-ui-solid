@@ -239,7 +239,7 @@ describe('<ScrollArea.Scrollbar />', () => {
       expect(viewport.style.scrollSnapType).toBe('y mandatory');
     });
 
-    it('ignores thumb clicks when the native path differs from the synthetic target', () => {
+    it('starts a thumb drag rather than a track jump when the native path differs from the synthetic target', () => {
       render(() => (
         <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
           <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
@@ -284,17 +284,14 @@ describe('<ScrollArea.Scrollbar />', () => {
         },
       });
 
-      Object.defineProperties(thumb, {
-        offsetHeight: {
-          configurable: true,
-          value: 40,
-        },
-        // Solid: delegated handlers follow `composedPath()`, so the thumb's own press handler
-        // also runs for this event and captures its (missing) pointer id, which the DOM rejects.
-        setPointerCapture: {
-          configurable: true,
-          value: () => {},
-        },
+      Object.defineProperty(thumb, 'offsetHeight', {
+        configurable: true,
+        value: 40,
+      });
+      const setPointerCapture = vi.fn();
+      Object.defineProperty(thumb, 'setPointerCapture', {
+        configurable: true,
+        value: setPointerCapture,
       });
 
       const event = new MouseEvent('pointerdown', {
@@ -311,6 +308,8 @@ describe('<ScrollArea.Scrollbar />', () => {
       fireEvent(verticalScrollbar, event);
 
       expect(viewport.scrollTop).toBe(0);
+      // The press is a thumb drag start, not a track jump.
+      expect(setPointerCapture).toHaveBeenCalledTimes(1);
     });
 
     it('marks the scroll area as scrolling when pressing the track', async () => {
@@ -556,6 +555,38 @@ describe('<ScrollArea.Scrollbar />', () => {
 
       expect(viewport.scrollLeft).toBeLessThan(0);
     });
+
+    it('uses the direction of a provider inside the root for a horizontal track press', async () => {
+      render(() => (
+        <ScrollArea.Root style={{ width: '200px', height: '200px', direction: 'rtl' }}>
+          <DirectionProvider direction="rtl">
+            <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+              <div style={{ width: '1000px', height: '1000px' }} />
+            </ScrollArea.Viewport>
+            <ScrollArea.Scrollbar orientation="horizontal" data-testid="scrollbar" keepMounted>
+              <ScrollArea.Thumb data-testid="thumb" />
+            </ScrollArea.Scrollbar>
+          </DirectionProvider>
+        </ScrollArea.Root>
+      ));
+
+      const viewport = screen.getByTestId('viewport') as HTMLDivElement;
+      const scrollbar = screen.getByTestId('scrollbar');
+      const thumb = screen.getByTestId('thumb');
+      await waitFor(() => expect(thumb.offsetWidth).toBeGreaterThan(0));
+      // Firefox rejects capture for a pointer id that no real pointer owns.
+      Object.defineProperty(thumb, 'setPointerCapture', { configurable: true, value: () => {} });
+      const rect = scrollbar.getBoundingClientRect();
+
+      fireEvent.pointerDown(scrollbar, {
+        button: 0,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+        pointerId: 1,
+      });
+
+      expect(viewport.scrollLeft).toBeLessThan(0);
+    });
   });
 
   // The jump-to-click assignment must run with snapping already disabled, or the
@@ -614,6 +645,59 @@ describe('<ScrollArea.Scrollbar />', () => {
       // Releasing restores snapping, which re-snaps to the nearest snap point.
       fireEvent.pointerUp(scrollbar, { pointerId: 1 });
       await waitFor(() => expect(viewport.scrollLeft % 200).toBe(0));
+    });
+
+    it('keeps snapping disabled while the thumb is dragged on from a track press', async () => {
+      render(() => (
+        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+          <ScrollArea.Viewport
+            data-testid="viewport"
+            style={{ width: '100%', height: '100%', 'scroll-snap-type': 'y mandatory' }}
+          >
+            {Array.from({ length: 10 }, () => (
+              <div style={{ height: '100px', 'scroll-snap-align': 'start' }} />
+            ))}
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar
+            orientation="vertical"
+            data-testid="scrollbar"
+            keepMounted
+            style={{ width: '10px', height: '200px' }}
+          >
+            <ScrollArea.Thumb data-testid="thumb" />
+          </ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
+
+      const viewport = screen.getByTestId('viewport') as HTMLDivElement;
+      const scrollbar = screen.getByTestId('scrollbar');
+      const thumb = screen.getByTestId('thumb');
+      await waitFor(() => expect(thumb.offsetHeight).toBeGreaterThan(0));
+      Object.defineProperties(thumb, {
+        setPointerCapture: { configurable: true, value: () => {} },
+        hasPointerCapture: { configurable: true, value: () => false },
+      });
+
+      // Aim mid-way between the 600 and 700 snap points (100px items).
+      const targetScroll = 650;
+      const maxScroll = viewport.scrollHeight - viewport.clientHeight;
+      const maxThumbOffset = scrollbar.offsetHeight - thumb.offsetHeight;
+      const rect = scrollbar.getBoundingClientRect();
+      const clickY =
+        rect.top + (targetScroll / maxScroll) * maxThumbOffset + thumb.offsetHeight / 2;
+
+      fireEvent.pointerDown(scrollbar, { button: 0, clientY: clickY, pointerId: 1 });
+      expect(Math.abs(viewport.scrollTop - targetScroll)).toBeLessThanOrEqual(1);
+      expect(viewport.style.scrollSnapType).toBe('none');
+
+      // A captured drag continues from the jumped position without snapping.
+      fireEvent.pointerMove(thumb, { clientY: clickY + 2, pointerId: 1, buttons: 1 });
+      expect(viewport.scrollTop).toBeGreaterThan(targetScroll + 1);
+      expect(viewport.scrollTop % 100).not.toBe(0);
+      expect(viewport.style.scrollSnapType).toBe('none');
+
+      fireEvent.pointerUp(thumb, { pointerId: 1 });
+      expect(viewport.style.scrollSnapType).toBe('y mandatory');
     });
   });
 

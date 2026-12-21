@@ -25,11 +25,10 @@ export interface ScrollAreaRootContext {
   scrollbarXRef: RefObject<HTMLDivElement | null>;
   thumbXRef: RefObject<HTMLDivElement | null>;
   cornerRef: RefObject<HTMLDivElement | null>;
-  handlePointerDown: (event: PointerEvent) => void;
+  handlePointerDown: (event: PointerEvent, vertical: boolean, rtl: boolean) => void;
   handlePointerMove: (event: PointerEvent) => void;
   handlePointerUp: (event: PointerEvent) => void;
   handleScroll: (viewportEl: HTMLElement) => void;
-  disableViewportSnap: () => void;
   rootId: string | undefined;
   hiddenState: HiddenState;
   setHiddenState: Dispatch<HiddenState>;

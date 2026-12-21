@@ -18,8 +18,7 @@ export function ScrollAreaThumb(componentProps: ScrollAreaThumb.Props): JSX.Elem
   const elementProps = omit(componentProps, 'render', 'class', 'style');
 
   const rootContext = useScrollAreaRootContext();
-  const { thumbYRef, thumbXRef, handlePointerDown, handlePointerMove, handlePointerUp } =
-    rootContext;
+  const { thumbYRef, thumbXRef, handlePointerUp } = rootContext;
 
   const orientation = useScrollAreaScrollbarContext();
   const vertical = orientation === 'vertical';
@@ -41,8 +40,8 @@ export function ScrollAreaThumb(componentProps: ScrollAreaThumb.Props): JSX.Elem
     state,
     props: [
       {
-        onPointerDown: handlePointerDown,
-        onPointerMove: handlePointerMove,
+        // The thumb holds pointer capture, so the release lands here. Handling it on the thumb as
+        // well as the scrollbar ends the drag even when a consumer stops it from bubbling.
         onPointerUp: handlePointerUp,
         onPointerCancel: handlePointerUp,
         get style(): JSX.CSSProperties {

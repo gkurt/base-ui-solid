@@ -8,12 +8,10 @@
 import { createEffect, omit, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { addEventListener } from '../../base-utils/addEventListener';
-import { contains, getTarget } from '../../base-utils/shadowDom';
 import type { BaseUIComponentProps, HTMLProps } from '../../internals/types';
 import { useScrollAreaRootContext } from '../root/ScrollAreaRootContext';
 import { ScrollAreaScrollbarContext } from './ScrollAreaScrollbarContext';
 import { useRenderElement } from '../../internals/useRenderElement';
-import { getOffset } from '../utils/getOffset';
 import { useDirection } from '../../internals/direction-context/DirectionContext';
 import { scrollAreaStateAttributesMapping } from '../root/stateAttributes';
 import type { ScrollAreaRootState } from '../root/ScrollAreaRoot';
@@ -37,12 +35,10 @@ export function ScrollAreaScrollbar(componentProps: ScrollAreaScrollbar.Props): 
     scrollbarYRef,
     scrollbarXRef,
     viewportRef,
-    thumbYRef,
-    thumbXRef,
     handlePointerDown,
+    handlePointerMove,
     handlePointerUp,
     handleScroll,
-    disableViewportSnap,
     viewportState,
   } = rootContext;
 
@@ -149,81 +145,18 @@ export function ScrollAreaScrollbar(componentProps: ScrollAreaScrollbar.Props): 
       return rootId ? `${rootId}-scrollbar` : undefined;
     },
     'aria-hidden': 'true',
+    // Presses on the track and on the thumb bubble here, so the whole gesture
+    // has one entry point; the thumb holds pointer capture while dragging.
     onPointerDown(event: PointerEvent) {
-      if (event.button !== 0) {
-        return;
-      }
-
-      const target = getTarget(event) as Element | null;
-      const thumbEl = vertical ? thumbYRef.current : thumbXRef.current;
-
-      // Ignore clicks on thumb, including cases where React retargets the
-      // synthetic event to the track host across a shadow boundary.
-      if (thumbEl && contains(thumbEl, target)) {
-        return;
-      }
-
-      const viewportEl = viewportRef.current;
-      if (!viewportEl) {
-        return;
-      }
-
-      const scrollbarEl = scrollbarRef.current;
-
-      if (!thumbEl || !scrollbarEl) {
-        return;
-      }
-
-      const axis = vertical ? 'y' : 'x';
-      const thumbOffset = getOffset(thumbEl, 'margin', axis);
-      const scrollbarOffset = getOffset(scrollbarEl, 'padding', axis);
-      const thumbSizePx = vertical ? thumbEl.offsetHeight : thumbEl.offsetWidth;
-      const trackRect = scrollbarEl.getBoundingClientRect();
-      const clickPosition = vertical
-        ? event.clientY - trackRect.top - thumbSizePx / 2 - scrollbarOffset + thumbOffset / 2
-        : event.clientX - trackRect.left - thumbSizePx / 2 - scrollbarOffset + thumbOffset / 2;
-
-      const scrollableSize = vertical ? viewportEl.scrollHeight : viewportEl.scrollWidth;
-      const viewportSize = vertical ? viewportEl.clientHeight : viewportEl.clientWidth;
-      const trackSize = vertical ? scrollbarEl.offsetHeight : scrollbarEl.offsetWidth;
-
-      const maxThumbOffset = trackSize - thumbSizePx - scrollbarOffset - thumbOffset;
-      // A short or heavily padded track can drive `maxThumbOffset` to zero or
-      // negative once the thumb hits its `MIN_THUMB_SIZE` floor. Dividing by it
-      // would yield a non-finite (`Infinity`/`NaN`) or inverted scroll position.
-      if (maxThumbOffset <= 0) {
-        return;
-      }
-
-      const scrollRatio = clickPosition / maxThumbOffset;
-      const maxScrollDistance = scrollableSize - viewportSize;
-
-      // Disable snapping before the jump-to-click assignment, or the
-      // assigned position quantizes to the nearest snap point and the thumb
-      // stays offset from the pointer for the whole drag. `handlePointerDown`
-      // below re-runs this as a guarded no-op for the thumb-drag path.
-      disableViewportSnap();
-
-      if (vertical) {
-        viewportEl.scrollTop = scrollRatio * maxScrollDistance;
-      } else if (untrack(direction) === 'rtl') {
-        viewportEl.scrollLeft = -(1 - scrollRatio) * maxScrollDistance;
-      } else {
-        viewportEl.scrollLeft = scrollRatio * maxScrollDistance;
-      }
-
-      handleScroll(viewportEl);
-
-      handlePointerDown(event);
+      handlePointerDown(event, vertical, untrack(direction) === 'rtl');
     },
+    onPointerMove: handlePointerMove,
     // Native scrollbars don't move focus when pressed, whichever button is used.
     // Handled here rather than on the thumb so the bubbled press covers both.
     onMouseDown(event: MouseEvent) {
       event.preventDefault();
     },
     onPointerUp: handlePointerUp,
-    // Mirror `onPointerUp` so a browser-cancelled gesture on the track (no thumb
-    // child captures the pointer) still clears the drag state.
     onPointerCancel: handlePointerUp,
     get style(): JSX.CSSProperties {
       const thumbSize = rootContext.thumbSize;

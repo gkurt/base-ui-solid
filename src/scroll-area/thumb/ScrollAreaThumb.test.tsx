@@ -1,13 +1,16 @@
 // Port of packages/react/src/scroll-area/thumb/ScrollAreaThumb.test.tsx
 // Solid: `ReactDOM.flushSync` in user callbacks becomes a signal write plus `flush()`; the
 // "outside <ScrollArea.Scrollbar>" error is caught by an `Errored` boundary; `createRenderer`'s
-// fake clock becomes `vi.useFakeTimers()`.
+// fake clock becomes `vi.useFakeTimers()`; the CDP drag test drops React's
+// `IS_REACT_ACT_ENVIRONMENT` toggle (Solid has no act environment).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CDPSession } from '@vitest/browser-playwright';
 import { Errored, flush as solidFlush, Show } from 'solid-js';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
 import { signal } from '../../base-utils/signal';
 import { isJSDOM } from '../../base-utils/testUtils';
+import { platform } from '../../base-utils/platform';
 import { DirectionProvider } from '../../direction-provider';
 import { ScrollArea } from '..';
 import { SCROLL_TIMEOUT } from '../constants';
@@ -431,7 +434,7 @@ describe('<ScrollArea.Thumb />', () => {
       };
     }
 
-    function renderWithSnap() {
+    function renderWithSnap(thumbProps?: ScrollArea.Thumb.Props) {
       render(() => (
         <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
           <ScrollArea.Viewport
@@ -441,11 +444,33 @@ describe('<ScrollArea.Thumb />', () => {
             <div style={{ width: '200px', height: '1000px' }} />
           </ScrollArea.Viewport>
           <ScrollArea.Scrollbar orientation="vertical" keepMounted>
-            <ScrollArea.Thumb data-testid="thumb" />
+            <ScrollArea.Thumb data-testid="thumb" {...thumbProps} />
           </ScrollArea.Scrollbar>
         </ScrollArea.Root>
       ));
     }
+
+    it.each([
+      { name: 'release', prop: 'onPointerUp', fire: fireEvent.pointerUp },
+      { name: 'pointer cancel', prop: 'onPointerCancel', fire: fireEvent.pointerCancel },
+    ] as const)(
+      'restores viewport scroll snap when a thumb handler stops the $name from bubbling',
+      ({ prop, fire }) => {
+        // Solid: a computed `[prop]` key widens to an index signature, so name the handler.
+        const stop = (event: PointerEvent) => event.stopPropagation();
+        renderWithSnap(prop === 'onPointerUp' ? { onPointerUp: stop } : { onPointerCancel: stop });
+
+        const viewport = screen.getByTestId('viewport');
+        const thumb = screen.getByTestId('thumb');
+        defineThumbPointerCapture(thumb);
+
+        fireEvent.pointerDown(thumb, { button: 0, clientY: 0, pointerId: 1 });
+        expect(viewport.style.scrollSnapType).toBe('none');
+
+        fire(thumb, { pointerId: 1 });
+        expect(viewport.style.scrollSnapType).toBe('y mandatory');
+      },
+    );
 
     it('disables viewport scroll snap while dragging and restores it on release', () => {
       renderWithSnap();
@@ -529,6 +554,86 @@ describe('<ScrollArea.Thumb />', () => {
       expect(viewport.style.scrollSnapType).toBe('y mandatory');
       expect(setPointerCapture).not.toHaveBeenCalled();
     });
+  });
+
+  describe.skipIf(isJSDOM)('dragging', () => {
+    async function renderVerticalScrollArea() {
+      render(() => (
+        <ScrollArea.Root style={{ width: '200px', height: '200px' }}>
+          <ScrollArea.Viewport data-testid="viewport" style={{ width: '100%', height: '100%' }}>
+            <div style={{ width: '200px', height: '1000px' }} />
+          </ScrollArea.Viewport>
+          <ScrollArea.Scrollbar
+            orientation="vertical"
+            data-testid="scrollbar"
+            keepMounted
+            style={{ width: '10px', height: '200px' }}
+          >
+            <ScrollArea.Thumb data-testid="thumb" />
+          </ScrollArea.Scrollbar>
+        </ScrollArea.Root>
+      ));
+
+      const viewport = screen.getByTestId('viewport');
+      const scrollbar = screen.getByTestId('scrollbar');
+      const thumb = screen.getByTestId('thumb');
+      await waitFor(() => expect(thumb.offsetHeight).toBeGreaterThan(0));
+
+      return { viewport, scrollbar, thumb };
+    }
+
+    // Real mouse input, so the browser routes the captured moves itself.
+    it.skipIf(!platform.engine.blink)(
+      'keeps scrolling while a captured drag leaves the scrollbar',
+      async () => {
+        const { cdp } = await import('vitest/browser');
+        const session = cdp() as CDPSession;
+        const { viewport, scrollbar, thumb } = await renderVerticalScrollArea();
+        const maxScroll = viewport.scrollHeight - viewport.clientHeight;
+
+        // The tester renders inside a scaled iframe, and CDP takes top-level page coordinates.
+        const frameRect = window.frameElement?.getBoundingClientRect() ?? new DOMRect();
+        const scale = frameRect.width / window.innerWidth || 1;
+        const toPage = (x: number, y: number) => ({
+          x: frameRect.left + x * scale,
+          y: frameRect.top + y * scale,
+        });
+        const thumbRect = thumb.getBoundingClientRect();
+        const press = toPage(thumbRect.left + thumbRect.width / 2, thumbRect.top + 5);
+        // Beside the scrollbar and past the end of the track.
+        const scrollbarRect = scrollbar.getBoundingClientRect();
+        const outside = toPage(scrollbarRect.left - 150, scrollbarRect.bottom + 50);
+
+        try {
+          await session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...press });
+          await session.send('Input.dispatchMouseEvent', {
+            type: 'mousePressed',
+            ...press,
+            button: 'left',
+            buttons: 1,
+            clickCount: 1,
+          });
+          expect(thumb.hasPointerCapture(1)).toBe(true);
+
+          await session.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved',
+            ...outside,
+            button: 'left',
+            buttons: 1,
+          });
+          await waitFor(() => expect(viewport.scrollTop).toBe(maxScroll));
+        } finally {
+          // Release the button so later tests don't start with it held.
+          await session.send('Input.dispatchMouseEvent', {
+            type: 'mouseReleased',
+            ...outside,
+            button: 'left',
+            buttons: 0,
+            clickCount: 1,
+          });
+        }
+      },
+    );
   });
 
   describe('data-scrolling attribute', () => {
