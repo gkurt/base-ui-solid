@@ -8,7 +8,7 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
-| A1 | **Package name** `@gkurt/base-ui-solid` (unscoped `base-ui-solid` is taken on npm; `@base-ui/*` is MUI's scope). The npm account publishing must own the `@gkurt` scope; `publishConfig.access` is `public`. | ✅ in package.json; scope ownership to check | [x] |
+| A1 | **Package name** `solid-base-ui` (unscoped; `base-ui-solid` is taken on npm by another package and `@base-ui/*` is MUI's scope). | ✅ package.json; npm can still refuse a first publish of a new name | [x] |
 | A2 | **Version** `0.1.0`, semver 0.x: minor bumps may break, documented in CHANGELOG. | ✅ | [x] |
 | A3 | **License** MIT, keeping MUI's copyright notice alongside yours (upstream is MIT; ported/verbatim files require it). | ✅ | [x] |
 | A4 | **Scope of 0.1.0**: client-only (no SSR/hydration), every upstream component included, `*Preview` components (PasswordField, Listbox) shipped as-is. | ⚠️ matches today | [x] |

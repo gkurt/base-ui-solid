@@ -9,17 +9,17 @@ Every component keeps Base UI's parts, props, state, `data-*` attributes, CSS va
 ## Install
 
 ```sh
-pnpm add @gkurt/base-ui-solid solid-js @solidjs/web
+pnpm add solid-base-ui solid-js @solidjs/web
 ```
 
 Peer dependencies: `solid-js` and `@solidjs/web` 2. With Vite, use `@solidjs/vite-plugin`: it compiles the package's JSX source with your app. Bundlers without the Solid compiler get a precompiled build.
 
 ## Usage
 
-Import a component from its subpath (or everything from `@gkurt/base-ui-solid`). Each component is a namespace of parts:
+Import a component from its subpath (or everything from `solid-base-ui`). Each component is a namespace of parts:
 
 ```tsx
-import { Dialog } from '@gkurt/base-ui-solid/dialog';
+import { Dialog } from 'solid-base-ui/dialog';
 
 export function DeleteDialog() {
   return (
@@ -63,7 +63,7 @@ Every component in upstream's `packages/react/src` is ported. `PasswordFieldPrev
 
 ## Package
 
-One subpath per component (`@gkurt/base-ui-solid/dialog`, `/merge-props`, `/use-render`, `/types`, `/unstable-use-media-query`) next to the root entry, as `@base-ui/react`, with `sideEffects: false`. Upstream's `internals/*` subpaths, there for MUI's other packages, are not exported. Each entry resolves to:
+One subpath per component (`solid-base-ui/dialog`, `/merge-props`, `/use-render`, `/types`, `/unstable-use-media-query`) next to the root entry, as `@base-ui/react`, with `sideEffects: false`. Upstream's `internals/*` subpaths, there for MUI's other packages, are not exported. Each entry resolves to:
 
 - `solid`: `dist/source`, JSX preserved, so the app's Solid compiler compiles it (what `@solidjs/vite-plugin` resolves).
 - `default`: `dist/esm`, compiled with `@solidjs/vite-plugin`, for tooling without the Solid compiler.
