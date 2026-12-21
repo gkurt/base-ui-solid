@@ -38,7 +38,7 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 | C5 | Playground shows no Solid dev diagnostics. | ✅ | [x] |
 | C6 | Bench run against `@base-ui/react` with results committed and summarised in README (the "worth switching to" claim). | ✅ run 2026-12-21; README "Performance" | [x] |
 | C7 | Bundle-size check: per-component import size measured and recorded. | ✅ `bench/scripts/sizes.mjs`, 16 components + all; README "Performance" | [x] |
-| C8 | Upstream sync recorded in README (currently `892b0a5`; re-check against latest before tagging). | ✅ synced to `892b0a5` (2026-12-21); re-check right before tagging | [x] |
+| C8 | Upstream sync recorded in README (currently `61293e9`; re-check against latest before tagging). | ✅ synced to `61293e9` (2026-12-21), re-checked right before tagging | [x] |
 
 ## D. Docs
 
@@ -55,4 +55,4 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 | --- | --- | --- | --- |
 | E1 | Publish workflow on tag `v*` (GitHub Actions, runs gates, `npm publish --provenance`). | ✅ `.github/workflows/publish.yml` on `v*` tags; npm trusted publisher set for `solidjs-base-ui` from `gkurt/solidjs-base-ui` `publish.yml` (placeholder 0.0.1 published to claim the name) | [x] |
 | E2 | Git tag `v0.1.0` + GitHub release with the changelog. | ❌ | [x] |
-| E3 | Repo public (if currently private) with LICENSE in place first. | ⚠️ verify | [x] |
+| E3 | Repo public (if currently private) with LICENSE in place first. | ✅ public since 2026-12-21, as `gkurt/solidjs-base-ui`; LICENSE in place | [x] |

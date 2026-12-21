@@ -99,7 +99,7 @@ Differences from `@base-ui/react` that remain, each commented in the source:
 
 ## Upstream
 
-Ported from Base UI at `892b0a5` (2026-12-21), the tip of upstream `master` when last synced. Each source file starts with `// Port of packages/...` naming its upstream file.
+Ported from Base UI at `61293e9` (2026-12-21), the tip of upstream `master` when last synced. Each source file starts with `// Port of packages/...` naming its upstream file.
 
 ## Contributing
 
