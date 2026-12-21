@@ -20,12 +20,11 @@ import type { TransitionStatus } from '../../internals/useTransitionStatus';
 import { popupTransitionStateMapping } from '../../utils/popups/popupStateMapping';
 import { useOpenChangeComplete } from '../../internals/useOpenChangeComplete';
 import { useRenderElement } from '../../internals/useRenderElement';
-import { REASONS } from '../../internals/reasons';
 import { COMPOSITE_KEYS } from '../../internals/composite/composite';
 import { useToolbarRootContext } from '../../toolbar/root/ToolbarRootContext';
 import { getDisabledMountTransitionStyles } from '../../internals/getDisabledMountTransitionStyles';
 import { createLiveProps } from '../../base-utils/createLiveProps';
-import { ClosePartContext, useClosePartCount } from '../utils/closePart';
+import { ClosePartContext } from '../utils/closePart';
 import {
   FOCUSABLE_POPUP_PROPS,
   createDefaultInitialFocus,
@@ -52,7 +51,16 @@ export function PopoverPopup(componentProps: PopoverPopup.Props): JSX.Element {
 
   const positioner = usePopoverPositionerContext();
   const insideToolbar = useToolbarRootContext(true) != null;
-  const { register: registerClosePart, hasClosePart } = useClosePartCount();
+
+  // Close parts count in the store, where the focus manager below and the trigger's focus guards
+  // both derive whether focus is trapped.
+  function unregisterClosePart() {
+    store.set('closePartCount', store.state.closePartCount - 1);
+  }
+  function registerClosePart() {
+    store.set('closePartCount', store.state.closePartCount + 1);
+    return unregisterClosePart;
+  }
 
   const open = store.useState('open');
   const openMethod = store.useState('openMethod');
@@ -61,9 +69,9 @@ export function PopoverPopup(componentProps: PopoverPopup.Props): JSX.Element {
   const popupProps = store.useState('popupProps');
   const titleId = store.useState('titleElementId');
   const descriptionId = store.useState('descriptionElementId');
-  const modal = store.useState('modal');
   const mounted = store.useState('mounted');
-  const openReason = store.useState('openChangeReason');
+  const isFocusManagerModal = store.useState('isFocusManagerModal');
+  const isFocusManagerSuspended = store.useState('isFocusManagerSuspended');
   const activeTriggerElement = store.useState('activeTriggerElement');
   const defaultPopupId = store.useState('defaultPopupId');
   const disabled = store.useState('disabled');
@@ -94,9 +102,6 @@ export function PopoverPopup(componentProps: PopoverPopup.Props): JSX.Element {
   const defaultInitialFocus = createDefaultInitialFocus(store.context.popupRef);
   const resolvedInitialFocus = () =>
     componentProps.initialFocus === undefined ? defaultInitialFocus : componentProps.initialFocus;
-
-  const focusManagerModal = () => modal() !== false && hasClosePart();
-  store.useSyncedValue('focusManagerModal', focusManagerModal);
 
   const setPopupElement = store.useStateSetter('popupElement');
 
@@ -133,8 +138,8 @@ export function PopoverPopup(componentProps: PopoverPopup.Props): JSX.Element {
     <FloatingFocusManager
       store={store}
       openInteractionType={openMethod()}
-      modal={focusManagerModal()}
-      disabled={!mounted() || openReason() === REASONS.triggerHover}
+      modal={isFocusManagerModal()}
+      disabled={!mounted() || isFocusManagerSuspended()}
       initialFocus={resolvedInitialFocus()}
       returnFocus={componentProps.finalFocus}
       restoreFocus="popup"
