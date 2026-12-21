@@ -254,17 +254,25 @@ test('axis y', () => {
 test.for([
   {
     axis: 'x',
+    point: { clientX: 500, clientY: 500 },
     atCursor: { x: 500, y: 20, width: 0, height: 40 },
     afterReferenceMoves: { x: 550, y: 70, width: 0, height: 40 },
   },
   {
     axis: 'y',
+    point: { clientX: 500, clientY: 500 },
     atCursor: { x: 10, y: 500, width: 30, height: 0 },
     afterReferenceMoves: { x: 60, y: 550, width: 30, height: 0 },
   },
+  {
+    axis: 'both',
+    point: { clientX: 0, clientY: 0 },
+    atCursor: { x: 0, y: 0, width: 0, height: 0 },
+    afterReferenceMoves: { x: 50, y: 50, width: 0, height: 0 },
+  },
 ] as const)(
-  'keeps the reference size on the untracked axis when tracking $axis',
-  ({ axis, atCursor, afterReferenceMoves }) => {
+  'preserves cursor offsets and untracked dimensions when tracking $axis',
+  ({ axis, point, atCursor, afterReferenceMoves }) => {
     render(() => <App axis={axis} />);
 
     const reference = screen.getByTestId('reference');
@@ -285,7 +293,7 @@ test.for([
       };
     };
 
-    mouseMove(reference, 500, 500);
+    mouseMove(reference, point.clientX, point.clientY);
 
     expectRect(atCursor);
 

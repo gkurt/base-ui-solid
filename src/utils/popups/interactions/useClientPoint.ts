@@ -9,79 +9,58 @@ import { addEventListener } from '../../../base-utils/addEventListener';
 import { contains, getTarget } from '../../../base-utils/shadowDom';
 import { createLiveProps } from '../../../base-utils/createLiveProps';
 import { signal } from '../../../base-utils/signal';
+import { rectToClientRect } from '@floating-ui/utils';
 import { getWindow } from '@floating-ui/utils/dom';
 import type { ElementProps, PopupInteractionContext, PopupInteractionStore } from '../types';
 import { isMouseLikePointerType } from '../event';
 
 function createVirtualElement(
   domElement: Element | null | undefined,
-  data: {
+  {
+    axis,
+    storeContext,
+    pointerType,
+  }: {
     axis: 'x' | 'y' | 'both';
     storeContext: Pick<PopupInteractionContext, 'openEvent'>;
     pointerType: string | undefined;
-    x: number | null;
-    y: number | null;
   },
+  { clientX: x, clientY: y }: Pick<MouseEvent, 'clientX' | 'clientY'>,
 ) {
-  let offsetX: number | null = null;
-  let offsetY: number | null = null;
-  let isAutoUpdateEvent = false;
+  const trackX = axis !== 'y';
+  const trackY = axis !== 'x';
+  let offsetX = 0;
+  let offsetY = 0;
+  let firstRead = true;
 
   return {
-    contextElement: domElement || undefined,
+    contextElement: domElement ?? undefined,
     getBoundingClientRect() {
-      const domRect = domElement?.getBoundingClientRect() || {
-        width: 0,
-        height: 0,
-        x: 0,
-        y: 0,
-      };
+      const rect = domElement?.getBoundingClientRect() ?? { x: 0, y: 0, width: 0, height: 0 };
+      const followCursor =
+        firstRead ||
+        (['mouseenter', 'mousemove'].includes(storeContext.openEvent?.type || '') &&
+          pointerType !== 'touch');
 
-      const isXAxis = data.axis === 'x' || data.axis === 'both';
-      const isYAxis = data.axis === 'y' || data.axis === 'both';
-      const canTrackCursorOnAutoUpdate =
-        ['mouseenter', 'mousemove'].includes(data.storeContext.openEvent?.type || '') &&
-        data.pointerType !== 'touch';
-
-      const width = data.axis === 'y' ? domRect.width : 0;
-      const height = data.axis === 'x' ? domRect.height : 0;
-      let x = domRect.x;
-      let y = domRect.y;
-
-      if (offsetX == null && data.x && isXAxis) {
-        offsetX = domRect.x - data.x;
+      if (firstRead) {
+        // Keep the original offsets for later updates that follow the reference element.
+        offsetX = trackX ? rect.x - x : 0;
+        offsetY = trackY ? rect.y - y : 0;
+        firstRead = false;
       }
 
-      if (offsetY == null && data.y && isYAxis) {
-        offsetY = domRect.y - data.y;
-      }
-
-      x -= offsetX || 0;
-      y -= offsetY || 0;
-
-      if (!isAutoUpdateEvent || canTrackCursorOnAutoUpdate) {
-        x = isXAxis && data.x != null ? data.x : x;
-        y = isYAxis && data.y != null ? data.y : y;
-      }
-
-      isAutoUpdateEvent = true;
-
-      return {
-        width,
-        height,
-        x,
-        y,
-        top: y,
-        right: x + width,
-        bottom: y + height,
-        left: x,
-      };
+      return rectToClientRect({
+        x: followCursor && trackX ? x : rect.x - offsetX,
+        y: followCursor && trackY ? y : rect.y - offsetY,
+        width: trackX ? 0 : rect.width,
+        height: trackY ? 0 : rect.height,
+      });
     },
   };
 }
 
-function isMouseBasedEvent(event: Event | undefined): event is MouseEvent {
-  return event != null && (event as MouseEvent).clientX != null;
+function canTrackEvent(event: Event | undefined) {
+  return !event || (event as MouseEvent).clientX != null;
 }
 
 export interface UseClientPointProps {
@@ -120,25 +99,15 @@ export function useClientPoint(
 
   const storeContext = store.context;
 
-  const initialRef = { current: false };
+  const pausedRef = { current: false };
   const cleanupListenerRef: { current: null | (() => void) } = { current: null };
 
   const [pointerType, setPointerType] = signal<string | undefined>();
   const [reactive, setReactive] = signal<never[]>([]);
 
-  const resetReference = (reference: Element | null) => {
-    store.set('anchorOverride', reference);
-  };
-
-  const setReference = (newX: number | null, newY: number | null, referenceElement?: Element | null) => {
-    if (initialRef.current) {
-      return;
-    }
-
-    // Prevent setting if the open event was not a mouse-like one
-    // (e.g. focus to open, then hover over the reference element).
-    // Only apply if the event exists.
-    if (storeContext.openEvent && !isMouseBasedEvent(storeContext.openEvent)) {
+  const setReference = (event: MouseEvent, referenceElement?: Element) => {
+    // A focus-opened popup should stay anchored to its element when the pointer enters.
+    if (pausedRef.current || !canTrackEvent(storeContext.openEvent)) {
       return;
     }
 
@@ -146,25 +115,27 @@ export function useClientPoint(
     untrack(() => {
       store.set(
         'anchorOverride',
-        createVirtualElement(referenceElement ?? domReference(), {
-          x: newX,
-          y: newY,
-          axis: axis(),
-          storeContext,
-          pointerType: pointerType(),
-        }),
+        createVirtualElement(
+          referenceElement ?? domReference(),
+          {
+            axis: axis(),
+            storeContext,
+            pointerType: pointerType(),
+          },
+          event,
+        ),
       );
     });
   };
 
   const handleReferenceEnterOrMove = (event: MouseEvent) => {
-    if (!open()) {
-      setReference(event.clientX, event.clientY, event.currentTarget as Element);
-    } else if (!cleanupListenerRef.current) {
-      // If there's no cleanup, there's no listener, but we want to ensure
-      // we add the listener if the cursor landed on the floating element and
-      // then back on the reference (i.e. it's interactive).
-      setReference(event.clientX, event.clientY, event.currentTarget as Element);
+    if (open() && cleanupListenerRef.current) {
+      return;
+    }
+
+    setReference(event, event.currentTarget as Element);
+    if (open()) {
+      // Restore the listener after the pointer returns from an interactive popup.
       setReactive([]);
     }
   };
@@ -178,12 +149,12 @@ export function useClientPoint(
   createEffect(
     () => [openCheck(), enabled(), floating(), domReference(), reactive()] as const,
     ([openCheckValue, isEnabled, floatingElement, domReferenceElement]) => {
-      if (!isEnabled) {
-        resetReference(domReferenceElement);
+      if (isEnabled && !openCheckValue) {
         return undefined;
       }
 
-      if (!openCheckValue) {
+      if (!isEnabled || !canTrackEvent(storeContext.openEvent)) {
+        store.set('anchorOverride', domReferenceElement);
         return undefined;
       }
 
@@ -192,24 +163,21 @@ export function useClientPoint(
         cleanupListenerRef.current = null;
       }
 
-      const win = getWindow(floatingElement);
-
       function handleMouseMove(event: MouseEvent) {
         const target = getTarget(event) as Element | null;
 
         if (!contains(floatingElement, target)) {
-          setReference(event.clientX, event.clientY);
+          setReference(event);
         } else {
           cleanupListener();
         }
       }
 
-      if (!storeContext.openEvent || isMouseBasedEvent(storeContext.openEvent)) {
-        cleanupListenerRef.current = addEventListener(win, 'mousemove', handleMouseMove);
-      } else {
-        resetReference(domReferenceElement);
-      }
-
+      cleanupListenerRef.current = addEventListener(
+        getWindow(floatingElement),
+        'mousemove',
+        handleMouseMove,
+      );
       return cleanupListener;
     },
   );
@@ -220,31 +188,24 @@ export function useClientPoint(
   });
 
   createEffect(
-    () => [enabled(), floating()] as const,
-    ([isEnabled, floatingElement]) => {
+    () => [enabled(), floating(), open()] as const,
+    ([isEnabled, floatingElement, isOpen]) => {
       if (isEnabled && !floatingElement) {
-        initialRef.current = false;
-      }
-    },
-  );
-
-  createEffect(
-    () => [enabled(), open()] as const,
-    ([isEnabled, isOpen]) => {
-      if (!isEnabled && isOpen) {
-        initialRef.current = true;
+        pausedRef.current = false;
+      } else if (!isEnabled && isOpen) {
+        pausedRef.current = true;
       }
     },
   );
 
   const reference: ElementProps['reference'] = (() => {
-    function setPointerTypeRef(event: PointerEvent) {
+    function handlePointerType(event: PointerEvent) {
       setPointerType(event.pointerType);
     }
 
     return {
-      onPointerDown: setPointerTypeRef,
-      onPointerEnter: setPointerTypeRef,
+      onPointerDown: handlePointerType,
+      onPointerEnter: handlePointerType,
       onMouseMove: handleReferenceEnterOrMove,
       onMouseEnter: handleReferenceEnterOrMove,
     } as ElementProps['reference'];
