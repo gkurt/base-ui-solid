@@ -49,7 +49,10 @@ export async function renderToString<Props extends Record<string, unknown>>(
     throw new Error('renderToString: the component must be exported from a *.fixtures.tsx module.');
   }
   const result = await renderOnServer(source.moduleId, source.exportName, props);
-  // Solid's hydration bootstrap (`_$HY`), which a server-rendered page runs before hydrating.
+  // Solid's hydration bootstrap (`_$HY`), which a server-rendered page runs before hydrating. A
+  // page hydrates once: Solid marks `_$HY` done and renders later `hydrate()` calls on the client,
+  // so each server render starts from a fresh one.
+  delete (globalThis as any)._$HY;
   // eslint-disable-next-line no-new-func
   new Function(result.hydrationScript)();
   const container = document.createElement('div');

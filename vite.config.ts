@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 import { configDefaults } from 'vitest/config';
 import solid from '@solidjs/vite-plugin';
 import { playwright } from '@vitest/browser-playwright';
-import { renderOnServerCommand, ssrFixturesPlugin } from './test/ssr/ssrFixturesPlugin';
+import { renderOnServerCommand, ssrFixturesPlugin } from './test/ssr/ssrFixturesPlugin.ts';
 
 // Port of vitest.shared.mts `getBrowserConfig`: `VITEST_ENV=chromium|firefox|webkit|all-browsers`
 // runs the unit suite in a real browser (upstream's default `pnpm test`); unset runs jsdom.

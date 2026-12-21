@@ -1,8 +1,6 @@
 // Port of packages/react/src/fieldset/legend/FieldsetLegend.test.tsx
+// The SSR cases render FieldsetLegend.fixtures.tsx on the server (last here).
 // Dropped:
-// - React SSR/hydration (`renderToString`, `skipIf(isJSDOM)` upstream): 'does not set
-//   `aria-labelledby` during SSR when legend is absent', 'sets `aria-labelledby` after hydration
-//   without a custom legend id'.
 // - 'does not reference a missing id when the render element removes it': it removes the id through
 //   a React element `render` prop (`render={<div id={undefined} />}`), whose props Solid has no
 //   counterpart for (PORTING.md: resolvers that read `render.props` reduce to the component's own
@@ -10,8 +8,10 @@
 // 'labels the fieldset with the id of the render element' passes the id on the part and renders it
 // through a `render` function.
 import { expect, vi, describe, it } from 'vitest';
+import { FieldsetWithLegend, FieldsetWithoutLegend } from './FieldsetLegend.fixtures';
 import { createSignal, Show } from 'solid-js';
-import { render, screen, fireEvent } from 'test-utils';
+import { render, renderToString, screen, fireEvent, waitFor } from 'test-utils';
+import { isJSDOM } from '../../base-utils/testUtils';
 import { Fieldset } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -115,4 +115,29 @@ describe('<Fieldset.Legend />', () => {
       expect(screen.getByRole('group')).toHaveAttribute('aria-labelledby', 'custom');
     });
   });
+
+  it.skipIf(isJSDOM)('does not set `aria-labelledby` during SSR when legend is absent', async () => {
+    await renderToString(FieldsetWithoutLegend);
+
+    expect(screen.getByTestId('fieldset')).not.toHaveAttribute('aria-labelledby');
+  });
+
+  it.skipIf(isJSDOM)(
+    'sets `aria-labelledby` after hydration without a custom legend id',
+    async () => {
+      const { hydrate } = await renderToString(FieldsetWithLegend);
+
+      const fieldset = screen.getByTestId('fieldset');
+      const legend = screen.getByTestId('legend');
+
+      expect(legend.id).not.toBe('');
+      expect(fieldset).not.toHaveAttribute('aria-labelledby');
+
+      hydrate();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('fieldset')).toHaveAttribute('aria-labelledby', legend.id);
+      });
+    },
+  );
 });

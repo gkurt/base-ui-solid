@@ -2,9 +2,8 @@
 // One file in upstream order with upstream's gates; the shared suites (`popupConformanceTests`,
 // `popupDismissConformanceTests`, `popupListConformanceTests`) run from `test/` (their headers
 // list what they drop).
+// The `server-side rendering` case renders SelectRoot.fixtures.tsx on the server (last here).
 // Dropped:
-// - `server-side rendering` > 'does not link Select.Label before hydration' (React
-//   `renderToString` / hydration).
 // - 'clears scroll arrow visibility when manually unmounted (strict: %s)' runs for `strict: false`
 //   only: StrictMode is React-only.
 // Adapted: `setProps` becomes signals read through getters, `act(fn)` becomes `fn(); flush()`,
@@ -15,9 +14,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, For, onSettled, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
-import { cleanup, fireEvent, flush, render, screen, waitFor } from '../../../test/utils';
+import {
+  cleanup,
+  fireEvent,
+  flush,
+  render,
+  renderToString,
+  screen,
+  waitFor,
+} from '../../../test/utils';
 import { signal } from '../../base-utils/signal';
 import { Select, SelectSeparatorDataAttributes } from '..';
+import { SelectWithLabel } from './SelectRoot.fixtures';
 import { Field } from '../../field';
 import { Form } from '../../form';
 import { Popover } from '../../popover';
@@ -8205,6 +8213,19 @@ describe('<Select.Root />', () => {
       // See the matching assertion in MenuRoot.test.tsx: the shared list-navigation hook must not
       // rebuild trigger props when the highlight moves.
       expect(triggerRenders).toBe(0);
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it('does not link Select.Label before hydration', async () => {
+      await renderToString(SelectWithLabel);
+
+      const label = screen.getByTestId('label');
+      const trigger = screen.getByTestId('trigger');
+
+      expect(label.id).not.toBe('');
+      expect(trigger.id).not.toBe('');
+      expect(trigger).not.toHaveAttribute('aria-labelledby');
     });
   });
 });

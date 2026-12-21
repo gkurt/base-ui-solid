@@ -1,6 +1,5 @@
 // Port of packages/react/src/slider/root/SliderRoot.test.tsx
-// Dropped (React-only): the `server-side rendering` case 'does not link Slider.Label before
-// hydration' (`renderToString` and React hydration).
+// The `server-side rendering` case renders SliderRoot.fixtures.tsx on the server (last here).
 // `setProps` and `useState` become signals; `act` flushes Solid after the callback. There is no
 // `toWarnDev`/`toHaveComputedStyle` matcher: warnings are read from a `console.warn` spy and the
 // computed style directly.
@@ -10,7 +9,8 @@ import { expect, vi, describe, beforeAll, afterAll, afterEach, it } from 'vitest
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, renderToString, screen, waitFor } from 'test-utils';
+import { SliderWithLabel } from './SliderRoot.fixtures';
 import { DirectionProvider } from '../../direction-provider';
 import type { TextDirection } from '../../direction-provider';
 import { Field } from '../../field';
@@ -3983,6 +3983,21 @@ describe('<Slider.Root />', () => {
         'aria-describedby',
         `external-description ${screen.getByTestId('description').id}`,
       );
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it('does not link Slider.Label before hydration', async () => {
+      await renderToString(SliderWithLabel);
+
+      const root = screen.getByTestId('root');
+      const label = screen.getByTestId('label');
+      const slider = screen.getByRole('slider');
+
+      expect(label.id).not.toBe('');
+      expect(root.id).not.toBe('');
+      expect(root).not.toHaveAttribute('aria-labelledby');
+      expect(slider).not.toHaveAttribute('aria-labelledby');
     });
   });
 });

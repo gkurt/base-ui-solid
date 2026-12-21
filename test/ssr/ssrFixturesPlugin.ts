@@ -7,7 +7,7 @@
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import type { BrowserCommand } from 'vitest/node';
-import { closeServerRenderer, renderOnServer } from './renderOnServer';
+import { closeServerRenderer, renderOnServer } from './renderOnServer.ts';
 
 export function ssrFixturesPlugin(root: string): Plugin {
   return {

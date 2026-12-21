@@ -5,10 +5,9 @@
 // `hiddenInputTypeTests` and `hiddenInputSizeTests` run from `test/` (their headers list what
 // they drop).
 //
+// The `server-side rendering` cases render ComboboxRoot.fixtures.tsx on the server (last here).
+//
 // Dropped:
-// - `server-side rendering` (`renderToString` / React hydration; this test setup has no Solid SSR
-//   renderer): 'sets combobox aria attributes on the input', 'sets combobox aria attributes on the
-//   trigger when input is inside popup', 'does not link Combobox.Label to trigger before hydration'.
 // - 'does not force-mount the list when controlled value changes externally (strict: %s)': the
 //   `strict: true` row (React.StrictMode).
 //
@@ -32,7 +31,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { action, createEffect, createMemo, For, omit, onCleanup, onSettled, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
-import { cleanup, fireEvent, flush, render, screen, waitFor, waitSingleFrame } from '../../../test/utils';
+import {
+  cleanup,
+  fireEvent,
+  flush,
+  render,
+  renderToString,
+  screen,
+  waitFor,
+  waitSingleFrame,
+} from '../../../test/utils';
+import {
+  ComboboxInputOutsidePopup,
+  ComboboxTriggerOnly,
+  ComboboxWithLabel,
+} from './ComboboxRoot.fixtures';
 import { signal } from '../../base-utils/signal';
 import { useTimeout } from '../../base-utils/useTimeout';
 import { isJSDOM } from '../../base-utils/testUtils';
@@ -15143,5 +15156,39 @@ describe('<Combobox.Root />', () => {
         <Combobox.Input />
       </Combobox.Root>
     ),
+  });
+
+  describe('server-side rendering', () => {
+    it('sets combobox aria attributes on the input', async () => {
+      await renderToString(ComboboxInputOutsidePopup);
+
+      const input = screen.getByTestId('input');
+
+      expect(input).toHaveAttribute('role', 'combobox');
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      expect(input).toHaveAttribute('aria-autocomplete', 'list');
+      expect(input).toHaveAttribute('aria-haspopup', 'listbox');
+    });
+
+    it('sets combobox aria attributes on the trigger when input is inside popup', async () => {
+      await renderToString(ComboboxTriggerOnly);
+
+      const trigger = screen.getByTestId('trigger');
+
+      expect(trigger).toHaveAttribute('role', 'combobox');
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    });
+
+    it('does not link Combobox.Label to trigger before hydration', async () => {
+      await renderToString(ComboboxWithLabel);
+
+      const label = screen.getByTestId('label');
+      const trigger = screen.getByTestId('trigger');
+
+      expect(label.id).not.toBe('');
+      expect(trigger.id).not.toBe('');
+      expect(trigger).not.toHaveAttribute('aria-labelledby');
+    });
   });
 });

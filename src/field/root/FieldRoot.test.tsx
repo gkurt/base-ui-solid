@@ -6,10 +6,6 @@
 // React element `render` props become render functions.
 //
 // Dropped (React-only):
-// - React SSR/hydration (`renderToString`, `skipIf(isJSDOM)` upstream):
-//   - 'does not set `aria-labelledby` during SSR when Field.Label is absent'
-//   - 'keeps `aria-labelledby` valid when toggling from Checkbox.Root to Select.Root after hydration'
-//   - 'removes `aria-labelledby` when Field.Label is removed after hydration'
 // - `React.Activity` (`reactMajor < 19` gate upstream):
 //   - 'preserves label association without looping when a control is unmounted and remounted'
 //   - 'preserves a non-native label association when a control is unmounted and remounted'
@@ -20,9 +16,14 @@
 // ported.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
-import { render, screen, fireEvent, flush, waitFor } from 'test-utils';
+import { render, renderToString, screen, fireEvent, flush, waitFor } from 'test-utils';
 import { Field } from '..';
 import { Form } from '../../form';
+import {
+  FieldRemoveLabel,
+  FieldSelectWithoutLabel,
+  FieldToggleControl,
+} from './FieldRoot.fixtures';
 import { NumberField } from '../../number-field';
 import { Radio } from '../../radio';
 import { RadioGroup } from '../../radio-group';
@@ -2767,6 +2768,57 @@ describe('<Field.Root />', () => {
 
       expect(validate.mock.lastCall?.[0]).toBe('valid');
       expect(screen.queryByTestId('error')).toBe(null);
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it.skipIf(isJSDOM)('does not set `aria-labelledby` during SSR when Field.Label is absent', async () => {
+      await renderToString(FieldSelectWithoutLabel);
+
+      expect(screen.getByTestId('trigger')).not.toHaveAttribute('aria-labelledby');
+    });
+
+    it.skipIf(isJSDOM)(
+      'keeps `aria-labelledby` valid when toggling from Checkbox.Root to Select.Root after hydration',
+      async () => {
+        const { hydrate } = await renderToString(FieldToggleControl);
+        const label = screen.getByTestId('label');
+        const checkbox = screen.getByTestId('checkbox');
+
+        expect(label.id).not.toBe('');
+        expect(checkbox).not.toHaveAttribute('aria-labelledby');
+
+        hydrate();
+        await waitFor(() => {
+          expect(screen.getByTestId('checkbox')).toHaveAttribute('aria-labelledby', label.id);
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Toggle' }));
+
+        const trigger = screen.getByTestId('trigger');
+        expect(trigger).toHaveAttribute('aria-labelledby', label.id);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Toggle' }));
+
+        const checkboxAfterToggle = screen.getByTestId('checkbox');
+        expect(checkboxAfterToggle).toHaveAttribute('aria-labelledby', label.id);
+      },
+    );
+
+    it.skipIf(isJSDOM)('removes `aria-labelledby` when Field.Label is removed after hydration', async () => {
+      const { hydrate } = await renderToString(FieldRemoveLabel);
+      const label = screen.getByTestId('label');
+      const trigger = screen.getByTestId('trigger');
+
+      expect(trigger).not.toHaveAttribute('aria-labelledby');
+
+      hydrate();
+      await waitFor(() => {
+        expect(screen.getByTestId('trigger')).toHaveAttribute('aria-labelledby', label.id);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Label' }));
+
+      expect(screen.queryByTestId('label')).toBe(null);
+      expect(screen.getByTestId('trigger')).not.toHaveAttribute('aria-labelledby');
     });
   });
 });
