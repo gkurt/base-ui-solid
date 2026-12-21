@@ -526,6 +526,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
           handleSelection: NOOP,
           forceMount: NOOP,
           requestSubmit: NOOP,
+          highlightSelectedOnOpen: NOOP,
           listRef,
           labelsRef,
           popupRef,
@@ -1744,6 +1745,86 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     },
   });
 
+  function navigate(nextActiveIndex: number | null, event?: Event) {
+    untrack(() => {
+      // Solid: the highlight `highlightSelectedOnOpen` applied in the commit that opened the list
+      // is the one list navigation's open sync proposes a flush later; it was already reported.
+      if (
+        !event &&
+        nextActiveIndex !== null &&
+        openHighlightRef.current === nextActiveIndex &&
+        store.state.activeIndex === nextActiveIndex
+      ) {
+        openHighlightRef.current = null;
+        return;
+      }
+      openHighlightRef.current = null;
+
+      // Ignore automatic navigation while closed, including selected-index sync for inline lists.
+      // Inline lists remain navigable while `open` is false, so still allow resets (clearing the
+      // highlight when an unbound inline list unmounts, e.g. in a closed dialog).
+      if (
+        (!event && !open() && !(inline() && nextActiveIndex === null)) ||
+        // A reopen that interrupts the exit transition keeps this status for a frame.
+        (!open() && transitionStatus() === 'ending')
+      ) {
+        return;
+      }
+
+      const openedByKey = lastHighlight.openedByKey;
+      lastHighlight.openedByKey = false;
+
+      // Re-registering the same selection can propose its new index after the user navigated.
+      const previousHighlightSelection = lastHighlight.selection;
+      const currentSelectedValue = selectedValue();
+      const isEqual = isItemEqualToValue();
+      if (
+        !event &&
+        nextActiveIndex !== null &&
+        lastHighlight.query !== null &&
+        (Object.is(previousHighlightSelection, currentSelectedValue) ||
+          (multiple()
+            ? !isSelectedValueDirty(currentSelectedValue, previousHighlightSelection, isEqual)
+            : compareItemEquality(currentSelectedValue, previousHighlightSelection, isEqual)))
+      ) {
+        return;
+      }
+
+      setIndices({
+        activeIndex: nextActiveIndex,
+        type: openedByKey && !event ? REASONS.keyboard : getHighlightReason(event),
+        event,
+      });
+    });
+  }
+
+  const openHighlightRef: { current: number | null } = { current: null };
+
+  function highlightSelectedOnOpen(previous: Readonly<StoreState>, next: Readonly<StoreState>) {
+    const navigable = (state: Readonly<StoreState>) =>
+      (state.open || state.inline) && state.positionerElement != null;
+    if (!navigable(next)) {
+      openHighlightRef.current = null;
+    }
+    if (navigable(previous) || !navigable(next) || !next.open || untrack(disabled)) {
+      return;
+    }
+    const index = next.selectedIndex;
+    if (
+      index == null ||
+      index === next.activeIndex ||
+      listRef.current[index] == null ||
+      untrack(queryChangedAfterOpen) ||
+      (next.selectionMode === 'none' && !untrack(autoHighlightMode))
+    ) {
+      return;
+    }
+    navigate(index);
+    if (store.state.activeIndex === index) {
+      openHighlightRef.current = index;
+    }
+  }
+
   const listNavigation = useListNavigation(store.interactions, {
     get enabled() {
       return !disabled();
@@ -1786,45 +1867,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     get grid() {
       return grid() ? gridNavigation : undefined;
     },
-    onNavigate(nextActiveIndex, event) {
-      untrack(() => {
-        // Ignore automatic navigation while closed, including selected-index sync for inline lists.
-        // Inline lists remain navigable while `open` is false, so still allow resets (clearing the
-        // highlight when an unbound inline list unmounts, e.g. in a closed dialog).
-        if (
-          (!event && !open() && !(inline() && nextActiveIndex === null)) ||
-          // A reopen that interrupts the exit transition keeps this status for a frame.
-          (!open() && transitionStatus() === 'ending')
-        ) {
-          return;
-        }
-
-        const openedByKey = lastHighlight.openedByKey;
-        lastHighlight.openedByKey = false;
-
-        // Re-registering the same selection can propose its new index after the user navigated.
-        const previousHighlightSelection = lastHighlight.selection;
-        const currentSelectedValue = selectedValue();
-        const isEqual = isItemEqualToValue();
-        if (
-          !event &&
-          nextActiveIndex !== null &&
-          lastHighlight.query !== null &&
-          (Object.is(previousHighlightSelection, currentSelectedValue) ||
-            (multiple()
-              ? !isSelectedValueDirty(currentSelectedValue, previousHighlightSelection, isEqual)
-              : compareItemEquality(currentSelectedValue, previousHighlightSelection, isEqual)))
-        ) {
-          return;
-        }
-
-        setIndices({
-          activeIndex: nextActiveIndex,
-          type: openedByKey && !event ? REASONS.keyboard : getHighlightReason(event),
-          event,
-        });
-      });
-    },
+    onNavigate: navigate,
   });
 
   const inputProps = mergeProps<HTMLProps>(
@@ -1880,6 +1923,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
   store.useContextCallback('handleSelection', () => handleSelection);
   store.useContextCallback('forceMount', () => forceMount);
   store.useContextCallback('requestSubmit', () => requestSubmit);
+  store.useContextCallback('highlightSelectedOnOpen', () => highlightSelectedOnOpen);
 
   // React-only: `useOnFirstRender` seeds the prop bags before the parts render, and a layout
   // effect syncs them with the root values afterwards. The synced keys below are read from their

@@ -1,6 +1,7 @@
 // Port of packages/react/src/combobox/store.ts
 // Solid: `React.RefObject<T>` becomes `{ current: T }`. The interaction view's `useState` returns
 // the store's accessors (see `PopupInteractionAccessorReader`).
+// - `setState` applies the open highlight in the commit that mounts the list (see `setState`).
 import type { HTMLProps } from '../internals/types';
 import { compareItemEquality } from '../internals/itemEquality';
 import { hasNullItemLabel } from '../internals/resolveValueLabel';
@@ -105,6 +106,11 @@ export type ComboboxStoreContext = ValuePopupContext<AriaCombobox.OpenChangeEven
   handleSelection: (event: MouseEvent | PointerEvent | KeyboardEvent, itemValue: any) => void;
   /** Requests submission of the owning form. */
   requestSubmit: () => void;
+  /**
+   * Solid-only: called after each commit, to highlight the selected item in the commit that makes
+   * the list navigable (see `ComboboxStore.setState`).
+   */
+  highlightSelectedOnOpen: (previous: Readonly<State>, next: Readonly<State>) => void;
 };
 
 export const selectors = {
@@ -187,6 +193,18 @@ export class ComboboxStore extends ValuePopupStore<
   // The input requests an open on every keystroke and press; only an actual change is one.
   protected isOpenChangeIgnored(nextOpen: boolean) {
     return nextOpen === this.select('open');
+  }
+
+  /**
+   * Solid: list navigation highlights the selected item from an effect once the list is open and
+   * its positioner mounted, so readers of `activeIndex` and the positioner (the items, list
+   * navigation's focus sync) ran twice on every open (EFFECT_RELAY_TEAR). The positioner publishes
+   * itself through a commit, so the Root applies the same highlight right after it.
+   */
+  override setState(newState: Readonly<State>): void {
+    const previous = this.committedState;
+    super.setState(newState);
+    this.context.highlightSelectedOnOpen(previous, this.committedState);
   }
 
   protected prepareUnmount() {
