@@ -1,8 +1,10 @@
 // Port of packages/react/src/meter/value/MeterValue.test.tsx
-// Dropped: the server-side rendering cases (React hydration/Suspense).
+// The server-side rendering cases render MeterValue.fixtures.tsx on the server; Suspense is Solid's
+// `Loading`.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
-import { render, screen, flush } from 'test-utils';
+import { render, screen, flush, renderToString, mockRuntimeLocale, waitFor } from 'test-utils';
+import { FormattedMeterValue } from './MeterValue.fixtures';
 import { Meter } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -85,6 +87,28 @@ describe('<Meter.Value />', () => {
         (0.6).toLocaleString(undefined, { style: 'percent' }),
       );
       expect(renderSpy.mock.lastCall?.[1]).toEqual(60);
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it.each([
+      { name: 'directly inside Root', suspense: false },
+      { name: 'inside a Suspense boundary', suspense: true },
+    ])('hydrates $name without a mismatch, then uses the runtime locale', async ({ suspense }) => {
+      const format = { maximumFractionDigits: 1 };
+      mockRuntimeLocale('de-DE');
+
+      const { hydrate, warnings } = await renderToString(FormattedMeterValue, { suspense });
+      expect(warnings).toEqual([]);
+      const value = screen.getByTestId('value');
+      expect(value.textContent).toBe((1234.5).toLocaleString('en-US', format));
+
+      hydrate();
+      // A mismatch would discard the server markup and render new nodes.
+      expect(screen.getByTestId('value')).toBe(value);
+      await waitFor(() => {
+        expect(value.textContent).toBe((1234.5).toLocaleString('de-DE', format));
+      });
     });
   });
 });

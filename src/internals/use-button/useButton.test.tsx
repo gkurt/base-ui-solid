@@ -3,13 +3,13 @@
 // hook through a getter (upstream destructures it). `act` is a flush; `rerender` with a new `key`
 // remounts the button through a keyed `<Show>`. The props spell `tabIndex` as `tabindex`, the
 // attribute name Solid uses.
-// Dropped:
-// - 'server-side rendering' (`describe.skipIf(isJSDOM)`, 2 cases): React `renderToString`.
+// 'server-side rendering' renders useButton.fixtures.tsx on the server.
 import { expect, vi, describe, it, afterEach } from 'vitest';
 import { createSignal, omit, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, isJSDOM, render, screen } from 'test-utils';
+import { fireEvent, flush, isJSDOM, render, renderToString, screen } from 'test-utils';
+import { NativeTestButton, NonNativeTestButton } from './useButton.fixtures';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import { useButton } from './useButton';
 import { CompositeRoot } from '../composite/root/CompositeRoot';
@@ -879,6 +879,19 @@ describe('useButton', () => {
       fireEvent.keyDown(button, { key: 'Enter' });
       expect(handleKeyDown).toHaveBeenCalledTimes(1);
       expect(handleClick).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe.skipIf(isJSDOM)('server-side rendering', () => {
+    it('should server-side render', async () => {
+      const { container } = await renderToString(NonNativeTestButton, { disabled: true });
+
+      expect(container.firstChild).toHaveProperty('role', 'button');
+    });
+
+    it('adds disabled attribute', async () => {
+      await renderToString(NativeTestButton, { disabled: true, children: 'Submit' });
+      expect(screen.getByRole('button')).toHaveProperty('disabled');
     });
   });
 

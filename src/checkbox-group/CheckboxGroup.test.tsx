@@ -4,18 +4,18 @@
 // `createEffect`. `user.click` becomes `click` below (focus, click, then settle the microtasks
 // that async validation and focus moves wait on). A `render={<button />}` element becomes the
 // `'button'` tag.
-// Dropped (React-only):
-// - 'keeps checkbox ids unique in a shared Field.Root during SSR' (both cases, `renderToString`)
-// - 'labels the group rather than pointing Field.Label at one checkbox inside it' (hydration; the
-//   non-SSR half, that the label has no `for` and labels the group, is kept as a client case)
-// - 'associates Field.Label with a grouped Checkbox during SSR' (all cases, `renderToString`)
-// - 'points parent aria-controls at the children once they register' (both cases, hydration)
+// The SSR cases render CheckboxGroup.fixtures.tsx on the server.
 // Adapted: 'keeps omitted defaults isolated between groups in Strict Mode' renders without
 // `React.StrictMode` (Solid has none).
 import { expect, vi, describe, it } from 'vitest';
 import { createEffect, createSignal, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
-import { screen, fireEvent, flush, render, waitFor } from 'test-utils';
+import { screen, fireEvent, flush, render, renderToString, waitFor } from 'test-utils';
+import {
+  GroupedFieldItem,
+  ParentAndChildItems,
+  SharedFieldRootGroup as ServerSharedFieldRootGroup,
+} from './CheckboxGroup.fixtures';
 import { CheckboxGroup } from '.';
 import { Checkbox } from '../checkbox';
 import { Field } from '../field';
@@ -1014,6 +1014,14 @@ describe('<CheckboxGroup />', () => {
     );
 
     it.each([false, true])(
+      'keeps checkbox ids unique in a shared Field.Root during SSR (nativeButton=%s)',
+      async (nativeButton) => {
+        await renderToString(ServerSharedFieldRootGroup, { nativeButton });
+        expectUniqueIds(nativeButton ? 4 : 7);
+      },
+    );
+
+    it.each([false, true])(
       'keeps ids unique without allValues in a shared Field.Root (nativeButton=%s)',
       (nativeButton) => {
         const checkboxProps = {
@@ -1035,9 +1043,14 @@ describe('<CheckboxGroup />', () => {
       },
     );
 
-    // Solid: the client half of upstream's hydration case.
+    // The suppression runs after hydration, so server markup still carries the `for` the provider
+    // resolved before the group registered.
     it('labels the group rather than pointing Field.Label at one checkbox inside it', async () => {
-      render(() => <SharedFieldRootGroup nativeButton={false} />);
+      const { hydrate } = await renderToString(ServerSharedFieldRootGroup, { nativeButton: false });
+
+      expect(screen.getByText('Apples')).toHaveAttribute('for');
+
+      hydrate();
 
       const label = screen.getByText('Apples');
       await waitFor(() => {
@@ -1072,6 +1085,55 @@ describe('<CheckboxGroup />', () => {
         expect(document.getElementById(labelId)).toHaveTextContent(name);
       });
     });
+
+    // The suppression runs after hydration, so server markup still carries the `for` the provider
+    // resolved before the group registered.
+    it.each([
+      { nativeButton: false, parent: false },
+      { nativeButton: true, parent: false },
+      { nativeButton: false, parent: true },
+      { nativeButton: true, parent: true },
+    ])(
+      'associates Field.Label with a grouped Checkbox during SSR (nativeButton=$nativeButton, parent=$parent)',
+      async ({ nativeButton, parent }) => {
+        await renderToString(GroupedFieldItem, { nativeButton, parent });
+
+        const control = nativeButton
+          ? screen.getByRole('checkbox')
+          : document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+        expect(control.id).not.toBe('');
+        expect(screen.getByTestId('label')).toHaveAttribute('for', control.id);
+      },
+    );
+
+    it.each([false, true])(
+      'points parent aria-controls at the children once they register (nativeButton=%s)',
+      async (nativeButton) => {
+        const { hydrate } = await renderToString(ParentAndChildItems, { nativeButton });
+
+        // Server markup claims nothing: the parent can't control a child that hasn't mounted.
+        expect(screen.getByTestId('parent')).not.toHaveAttribute('aria-controls');
+
+        // Each label must reach its own item's labelable element: the button itself with
+        // `nativeButton`, the hidden input rendered next to it otherwise.
+        [screen.getByTestId('parent'), screen.getByTestId('fuji')].forEach((control, index) => {
+          const labelable = nativeButton ? control : control.nextElementSibling;
+          expect(labelable).not.toBe(null);
+          expect(screen.getAllByTestId('label')[index]).toHaveAttribute('for', labelable!.id);
+        });
+
+        hydrate();
+
+        // Queried without `hidden`, so the relationship has to reach the exposed checkbox
+        // rather than the hidden input behind it.
+        await waitFor(() => {
+          expect(screen.getByTestId('parent')).toHaveAttribute(
+            'aria-controls',
+            screen.getByTestId('fuji').id,
+          );
+        });
+      },
+    );
 
     it('implicit association', () => {
       const changeSpy = vi.fn();

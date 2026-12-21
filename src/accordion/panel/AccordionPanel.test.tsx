@@ -1,12 +1,12 @@
 // Port of packages/react/src/accordion/panel/AccordionPanel.test.tsx
 // Solid: rendered with `test-utils`; `user` is `@testing-library/user-event`. `className` becomes
 // `class`.
-// Dropped:
-// - 'server-side rendering' (1 case): React `renderToString` + hydration.
+// 'server-side rendering' renders AccordionPanel.fixtures.tsx on the server.
 // - 'React.Activity' (1 case): `React.Activity`.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { flush, render, screen, waitFor } from 'test-utils';
+import { flush, render, renderToString, screen, waitFor } from 'test-utils';
+import { OpenAnimatedAccordionPanel } from './AccordionPanel.fixtures';
 import { Accordion } from '..';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { describeConformance } from '../../../test/describeConformance';
@@ -157,6 +157,17 @@ describe('<Accordion.Panel />', () => {
         expect(panel1).toHaveAttribute('hidden');
       });
       expect(panel2).not.toHaveAttribute('hidden');
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it('suppresses the initial keyframe animation from inline styles when rendered open', async () => {
+      await renderToString(OpenAnimatedAccordionPanel);
+
+      const panel = screen.getByTestId('panel');
+
+      expect(panel.style.animationName).toBe('none');
+      expect(panel.style.animationDuration).toBe('100ms');
     });
   });
 });

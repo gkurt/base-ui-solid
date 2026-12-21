@@ -4,12 +4,13 @@
 // `setProps` and `rerender` become signals (conditional parts become `<Show>`), and
 // `render={<span />}` becomes `render="span"`. The `React.StrictMode` wrapper in 'unregisters
 // generated part ids when the trigger or panel unmounts' is React-only and dropped from that case.
-// Dropped:
-// - 'preserves generated part associations during hydration': React `renderToString` + hydration.
+// 'preserves generated part associations during hydration' renders AccordionRoot.fixtures.tsx on
+// the server.
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, Show } from 'solid-js';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, renderToString, screen, waitFor } from 'test-utils';
+import { OpenAccordion } from './AccordionRoot.fixtures';
 import { Accordion } from '..';
 import { REASONS } from '../../internals/reasons';
 import { isJSDOM } from '../../base-utils/testUtils';
@@ -249,6 +250,26 @@ describe('<Accordion.Root />', () => {
       trigger = screen.getByRole('button', { name: 'Trigger 1' });
       panel = screen.getByText(PANEL_CONTENT_1);
       expect(trigger).toHaveAttribute('aria-controls', panel.id);
+    });
+
+    it.skipIf(isJSDOM)('preserves generated part associations during hydration', async () => {
+      const { hydrate } = await renderToString(OpenAccordion);
+
+      let trigger = screen.getByRole('button', { name: 'Trigger 1' });
+      let panel = screen.getByText(PANEL_CONTENT_1);
+      expect(trigger).toHaveAttribute('aria-controls', panel.id);
+      expect(panel).toHaveAttribute('aria-labelledby', trigger.id);
+
+      hydrate();
+
+      await waitFor(() => {
+        trigger = screen.getByRole('button', { name: 'Trigger 1' });
+        panel = screen.getByText(PANEL_CONTENT_1);
+        expect(trigger).toHaveAttribute('aria-controls', panel.id);
+      });
+      await waitFor(() => {
+        expect(panel).toHaveAttribute('aria-labelledby', trigger.id);
+      });
     });
   });
 

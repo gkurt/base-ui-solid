@@ -7,20 +7,20 @@
 //   (see `useCompositeListItem`), so 're-registers an item when its explicit index changes or is
 //   removed' sees no `null`/re-attach ref calls.
 // - `{ strict }` render options are dropped (no StrictMode).
+// - 'server-side rendering' renders CompositeList.fixtures.tsx on the server (without StrictMode).
 // Dropped:
 // - 'keeps syncing refs after replacing items under Strict Mode': React StrictMode ref replay.
 // - 'does not re-render an item whose index is unchanged when it has pending work': React render
 //   counts (`React.memo`, pending fiber work).
 // - 'Suspense integration' > 'does not publish an empty registry when an outer boundary
 //   repeatedly suspends': React Suspense hides and re-attaches an already-committed tree.
-// - 'server-side rendering' > 'hydrates a server-rendered list without a mismatch under Strict
-//   Mode': React SSR hydration.
 import { expect, vi, describe, it } from 'vitest';
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { flush, mergeRefs, render, screen, waitFor } from 'test-utils';
+import { flush, mergeRefs, render, renderToString, screen, waitFor } from 'test-utils';
+import { elementsRef as hydratedElementsRef, HydratedList } from './CompositeList.fixtures';
 import { signal } from '../../../base-utils/signal';
 import { CompositeList, useCompositeList } from './CompositeList';
 import { CompositeListContext, useCompositeListContext } from './CompositeListContext';
@@ -1174,6 +1174,26 @@ describe('<CompositeList />', () => {
       const map = onMapChange.mock.lastCall?.[0] as Map<Element, { kind: string; index: number }>;
       expect(map.get(screen.getByTestId('first'))).toEqual({ kind: 'alpha', index: 0 });
       expect(map.get(screen.getByTestId('second'))).toEqual({ kind: 'beta', index: 1 });
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it('hydrates a server-rendered list without a mismatch under Strict Mode', async () => {
+      const { hydrate, warnings } = await renderToString(HydratedList);
+      expect(warnings).toEqual([]);
+      expect(screen.getByTestId('a')).toHaveAttribute('data-index', '-1');
+      expect(screen.getByTestId('b')).toHaveAttribute('data-index', '-1');
+
+      hydrate();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('a')).toHaveAttribute('data-index', '0');
+      });
+      expect(screen.getByTestId('b')).toHaveAttribute('data-index', '1');
+      expect(hydratedElementsRef.current).toEqual([
+        screen.getByTestId('a'),
+        screen.getByTestId('b'),
+      ]);
     });
   });
 

@@ -2,9 +2,8 @@
 // Solid: rendered with `test-utils`; `setProps`/`rerender` become signals, `key` remounts become
 // `<Show keyed>`, `act` becomes `flush()`, `render={<button />}` becomes `render="button"`, and
 // `onSubmit` handlers read the native `SubmitEvent`.
+// 'defers an explicit id until hydration...' renders CheckboxRoot.fixtures.tsx on the server.
 // Dropped (React-only):
-// - 'defers an explicit id until hydration but keeps Field.Label associated during SSR'
-//   (`renderToString`/hydration).
 // - "prefers a render element's `aria-label` over an associated label": `render` is never an
 //   element whose props could be read (see `internals/resolveRenderedAriaLabel.ts`).
 // - `renderNonStrict` / StrictMode: Solid has no StrictMode, so those cases use `render`; the
@@ -14,7 +13,16 @@ import { expect, vi, describe, it } from 'vitest';
 import { createSignal, For, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { createFormDataSpy, fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import {
+  createFormDataSpy,
+  fireEvent,
+  flush,
+  render,
+  renderToString,
+  screen,
+  waitFor,
+} from 'test-utils';
+import { CheckboxIdCase } from './CheckboxRoot.fixtures';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { Checkbox } from '..';
 import { CheckboxGroup } from '../../checkbox-group';
@@ -150,6 +158,31 @@ describe('<Checkbox.Root />', () => {
         expect(control.id).not.toBe('');
         expect(control).not.toHaveAttribute('id', 'explicit');
         expect(label).toHaveAttribute('for', control.id);
+      },
+    );
+
+    // An explicit `id` only reaches the DOM once registration runs, so the server markup carries
+    // the provider's generated id on both the label and the control. Rendering `id` right away
+    // would instead leave `Field.Label`'s `for` pointing at nothing until hydration.
+    it.each([false, true])(
+      'defers an explicit id until hydration but keeps Field.Label associated during SSR (nativeButton=%s)',
+      async (nativeButton) => {
+        const { hydrate } = await renderToString(CheckboxIdCase, {
+          checkboxId: 'explicit',
+          nativeButton,
+        });
+
+        const control = getLabelControl(nativeButton);
+        expect(control.id).not.toBe('');
+        expect(control).not.toHaveAttribute('id', 'explicit');
+        expect(screen.getByTestId('label')).toHaveAttribute('for', control.id);
+
+        hydrate();
+
+        await waitFor(() => {
+          expect(getLabelControl(nativeButton)).toHaveAttribute('id', 'explicit');
+        });
+        expect(screen.getByTestId('label')).toHaveAttribute('for', 'explicit');
       },
     );
   });

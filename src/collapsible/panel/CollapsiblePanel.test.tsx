@@ -5,14 +5,15 @@
 // components that return `null` become `<Show>`; `useIsoLayoutEffect` becomes `createEffect`.
 // `className` becomes `class` and inline style keys are kebab-case.
 // The `reactMajor < 19` part of the 'interrupted beforematch opens' gate is React-only and dropped.
+// 'server-side rendering' renders CollapsiblePanel.fixtures.tsx on the server.
 // Dropped:
-// - 'server-side rendering' (2 cases): React `renderToString` + hydration.
 // - 'React.Activity' (5 cases) and 'restores the inline transition duration when an instant open
 //   is interrupted' (in 'interrupted beforematch opens'): `React.Activity`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createEffect, createSignal, Show } from 'solid-js';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, renderToString, screen, waitFor } from 'test-utils';
+import { OpenAnimatedPanel } from './CollapsiblePanel.fixtures';
 import { Collapsible } from '..';
 import { REASONS } from '../../internals/reasons';
 import { isJSDOM } from '../../base-utils/testUtils';
@@ -1467,6 +1468,23 @@ describe('<Collapsible.Panel />', () => {
 
       expect(handleOpenChange.mock.calls.length).toBe(1);
       expect(panel).toHaveAttribute('data-open');
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it('suppresses the initial keyframe animation when rendered open', async () => {
+      await renderToString(OpenAnimatedPanel, { inlineStyle: false });
+
+      expect(screen.getByTestId('panel').style.animationName).toBe('none');
+    });
+
+    it('suppresses the initial keyframe animation from inline styles when rendered open', async () => {
+      await renderToString(OpenAnimatedPanel, { inlineStyle: true });
+
+      const panel = screen.getByTestId('panel');
+
+      expect(panel.style.animationName).toBe('none');
+      expect(panel.style.animationDuration).toBe('100ms');
     });
   });
 });
