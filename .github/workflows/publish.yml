@@ -1,7 +1,7 @@
 # Publishes the package to npm when a `v*` tag is pushed (RELEASE.md E1).
 #
 # Uses npm trusted publishing: npm trusts this workflow file in gkurt/base-ui-solid (configured
-# with `npm trust github solid-base-ui --file publish.yml --repo gkurt/base-ui-solid
+# with `npm trust github @gkurt/solid-base-ui --file publish.yml --repo gkurt/base-ui-solid
 # --allow-publish`), so no npm token is stored. The job gets a short-lived OIDC token instead
 # (`id-token: write`). Trusted publishing needs npm 11.5.1 or later, hence Node 24.
 name: Publish
