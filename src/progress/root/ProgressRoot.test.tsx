@@ -1,9 +1,10 @@
 // Port of packages/react/src/progress/root/ProgressRoot.test.tsx
-// Dropped: the server-side rendering case (React hydration; `useFormatLocale` has no hydration
-// phase here). `setProps` becomes signals.
+// The server-side rendering case renders ProgressRoot.fixtures.tsx on the server. `setProps`
+// becomes signals.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
-import { render, screen, flush } from 'test-utils';
+import { render, renderToString, mockRuntimeLocale, screen, flush, waitFor } from 'test-utils';
+import { FormattedProgress } from './ProgressRoot.fixtures';
 import { Progress } from '..';
 import type { ProgressRoot } from './ProgressRoot';
 import { describeConformance } from '../../../test/describeConformance';
@@ -362,6 +363,25 @@ describe('<Progress.Root />', () => {
       ));
 
       expect(screen.getByTestId('value')).toHaveTextContent(expectedValue);
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it('formats with en-US until hydrated, then with the runtime locale', async () => {
+      const format = { maximumFractionDigits: 1 };
+      mockRuntimeLocale('de-DE');
+
+      const { hydrate } = await renderToString(FormattedProgress);
+      expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe(
+        (1234.5).toLocaleString('en-US', format),
+      );
+
+      hydrate();
+      await waitFor(() => {
+        expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe(
+          (1234.5).toLocaleString('de-DE', format),
+        );
+      });
     });
   });
 });

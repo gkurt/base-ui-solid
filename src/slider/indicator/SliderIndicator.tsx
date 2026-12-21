@@ -1,6 +1,5 @@
 // Port of packages/react/src/slider/indicator/SliderIndicator.tsx
 // Solid: the style is a getter (kebab-case properties, explicit units).
-// React-only: useIsHydrating (no SSR hydration, so the indicator is never force-hidden for it).
 // Solid-only: without a `render` prop the element binds its attributes directly in JSX and
 // spreads only the user's other props (`utils/directProps.ts`).
 import { isStatic, omit, untrack } from 'solid-js';
@@ -11,6 +10,7 @@ import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../uti
 import { resolveClassName } from '../../utils/resolveClassName';
 import { resolveStyle } from '../../utils/resolveStyle';
 import type { BaseUIComponentProps } from '../../internals/types';
+import { useIsHydrating } from '../../utils/useIsHydrating';
 import { valueToPercent } from '../../utils/valueToPercent';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { useSliderRootContext } from '../root/SliderRootContext';
@@ -63,8 +63,7 @@ export function SliderIndicator(componentProps: SliderIndicator.Props): JSX.Elem
   const context = useSliderRootContext();
   const { state } = context;
 
-  // React-only: useIsHydrating.
-  const isHydrating = false;
+  const isHydrating = useIsHydrating();
 
   const style = () => {
     const { max, min, orientation, values } = state;
@@ -79,7 +78,7 @@ export function SliderIndicator(componentProps: SliderIndicator.Props): JSX.Elem
       inset,
       inset ? indicatorPosition[0] : valueToPercent(values[0], min, max),
       inset ? indicatorPosition[1] : valueToPercent(values[values.length - 1], min, max),
-      inset && context.renderBeforeHydration && isHydrating,
+      inset && context.renderBeforeHydration && isHydrating(),
     );
   };
 

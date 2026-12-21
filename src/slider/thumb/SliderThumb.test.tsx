@@ -1,7 +1,7 @@
 // Port of packages/react/src/slider/thumb/SliderThumb.test.tsx
-// Dropped (React-only): the server-side rendering and hydration cases (`renderToString`, the
-// pre-hydration script, 'formats aria-valuetext with en-US until hydrated, then with the runtime
-// locale').
+// The server-side rendering cases render SliderThumb.fixtures.tsx on the server; they and 'formats
+// aria-valuetext with en-US until hydrated, then with the runtime locale' (upstream: in 'ARIA
+// attributes') are last here.
 // `render={<X />}` becomes a render function (the short form passes a tag name); `tabIndex` is
 // `tabindex`; `setProps` and `useState` become signals. Upstream's `strict` render option
 // (StrictMode) has no counterpart, so both rows of the `strict: $strict` cases render the same way.
@@ -9,7 +9,17 @@ import { expect, vi, describe, it, afterEach } from 'vitest';
 import { createRenderEffect, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, mergeRefs, render, screen, waitFor } from 'test-utils';
+import {
+  fireEvent,
+  flush,
+  mergeRefs,
+  mockRuntimeLocale,
+  render,
+  renderToString,
+  screen,
+  waitFor,
+} from 'test-utils';
+import { FormattedSlider, RangeSlider, SingleThumbSlider } from './SliderThumb.fixtures';
 import { Slider } from '..';
 import { Field } from '../../field';
 import { createTouches, getHorizontalSliderRect } from '../utils/test-utils';
@@ -1651,6 +1661,60 @@ describe('<Slider.Thumb />', () => {
 
       await user.click(screen.getByRole('button', { name: 'min' }));
       expect(thumbStyles.getPropertyValue('left')).toBe('0px');
+    });
+  });
+
+  it('formats aria-valuetext with en-US until hydrated, then with the runtime locale', async () => {
+    const format = { maximumFractionDigits: 1 };
+    mockRuntimeLocale('de-DE');
+
+    const { hydrate } = await renderToString(FormattedSlider);
+    expect(screen.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      (1000).toLocaleString('en-US', format),
+    );
+
+    hydrate();
+    await waitFor(() => {
+      expect(screen.getByRole('slider')).toHaveAttribute(
+        'aria-valuetext',
+        (1000).toLocaleString('de-DE', format),
+      );
+    });
+  });
+
+  describe.skipIf(isJSDOM)('server-side rendering', () => {
+    it('single thumb', async () => {
+      await renderToString(SingleThumbSlider);
+
+      expect(getComputedStyle(screen.getByTestId('thumb')).getPropertyValue('left')).toBe('30px');
+    });
+
+    it('renders the inline pre-hydration script for edge-aligned thumbs', async () => {
+      await renderToString(SingleThumbSlider, { thumbAlignment: 'edge' });
+
+      expect(document.querySelector('script')).not.toBe(null);
+    });
+
+    it('renders a single pre-hydration script with the last thumb', async () => {
+      const { container } = await renderToString(RangeSlider, { thumbAlignment: 'edge' });
+
+      // eslint-disable-next-line testing-library/no-container -- script elements have no accessible role
+      const scripts = container.querySelectorAll('script');
+      expect(scripts).toHaveLength(1);
+
+      // The script must render with the last thumb so all preceding thumbs are already in the DOM.
+      const thumbs = await screen.findAllByTestId('thumb');
+      expect(thumbs[thumbs.length - 1].contains(scripts[0])).toBe(true);
+    });
+
+    it('multiple thumbs', async () => {
+      await renderToString(RangeSlider);
+
+      const [thumb0, thumb1] = Array.from(await screen.findAllByTestId('thumb'));
+
+      expect(getComputedStyle(thumb0).getPropertyValue('left')).toBe('30px');
+      expect(getComputedStyle(thumb1).getPropertyValue('left')).toBe('40px');
     });
   });
 });

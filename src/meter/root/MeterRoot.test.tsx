@@ -1,8 +1,10 @@
 // Port of packages/react/src/meter/root/MeterRoot.test.tsx
-// Dropped: the server-side rendering case (React hydration). `setProps` becomes signals.
+// The server-side rendering case renders MeterRoot.fixtures.tsx on the server. `setProps` becomes
+// signals.
 import { expect, vi, describe, it } from 'vitest';
 import { createSignal } from 'solid-js';
-import { render, screen, flush } from 'test-utils';
+import { render, renderToString, mockRuntimeLocale, screen, flush, waitFor } from 'test-utils';
+import { FormattedMeter } from './MeterRoot.fixtures';
 import { Meter } from '..';
 import type { MeterRoot } from './MeterRoot';
 import { describeConformance } from '../../../test/describeConformance';
@@ -299,6 +301,25 @@ describe('<Meter.Root />', () => {
       ));
 
       expect(screen.getByTestId('value').textContent).toBe(expectedValue);
+    });
+  });
+
+  describe('server-side rendering', () => {
+    it('formats with en-US until hydrated, then with the runtime locale', async () => {
+      const format = { maximumFractionDigits: 1 };
+      mockRuntimeLocale('de-DE');
+
+      const { hydrate } = await renderToString(FormattedMeter);
+      expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe(
+        (1234.5).toLocaleString('en-US', format),
+      );
+
+      hydrate();
+      await waitFor(() => {
+        expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe(
+          (1234.5).toLocaleString('de-DE', format),
+        );
+      });
     });
   });
 });

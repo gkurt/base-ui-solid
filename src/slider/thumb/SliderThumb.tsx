@@ -7,16 +7,28 @@
 //   and drops the second via its value tracker; here `setValue` drops the unchanged one. Solid has
 //   no controlled inputs, so the handler puts the DOM value back to the rendered one first (a
 //   rejected change then leaves it in place, an applied one is written by the `value` binding).
-// - React-only: `PrehydrationScript` and `useIsHydrating`. The `edge` alignment's pre-hydration
-//   script positions server-rendered thumbs before React hydrates; without SSR hydration the
-//   thumbs are positioned by the layout effects alone (hidden until measured).
+// - The `edge` alignment's pre-hydration script (`PrehydrationScript`, rendered with the last
+//   thumb) positions server-rendered thumbs before hydration. It is rendered on the generic path
+//   only: the direct-binding path never runs on the server or while hydrating.
 // - The forwarded `tabIndex` prop is `tabindex`.
 // - Solid-only: the nested input binds its attributes and handlers directly in JSX (its props
 //   come from named component props only, so nothing is spread on it), with its style as CSS
 //   text. Without a `render` prop the thumb element binds its attributes directly too and spreads
 //   only the user's other props (`utils/directProps.ts`).
-import { createEffect, createMemo, flush, isStatic, omit, onCleanup, untrack } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+import {
+  createEffect,
+  createMemo,
+  flush,
+  isStatic,
+  omit,
+  onCleanup,
+  Show,
+  untrack,
+} from 'solid-js';
+import { isServer, type JSX } from '@solidjs/web';
+import { PrehydrationScript } from '../../internals/PrehydrationScript';
+import { useIsHydrating } from '../../utils/useIsHydrating';
+import { script as prehydrationScript } from './prehydrationScript.min';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import { visuallyHidden } from '../../base-utils/visuallyHidden';
 import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
@@ -201,8 +213,7 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
   const thumbValuePercent = () => valueToPercent(thumbValue(), state.min, state.max);
 
   const [positionPercent, setPositionPercent] = signal<number | undefined>(undefined);
-  // React-only: useIsHydrating.
-  const isHydrating = false;
+  const isHydrating = useIsHydrating();
 
   const safeLastUsedThumbIndex = () => {
     const lastUsedThumbIndex = rootContext.lastUsedThumbIndex;
@@ -354,7 +365,7 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
       ...(inset && {
         '--position': `${position ?? 0}%`,
         visibility:
-          (rootContext.renderBeforeHydration && isHydrating) || position === undefined
+          (rootContext.renderBeforeHydration && isHydrating()) || position === undefined
             ? 'hidden'
             : undefined,
       }),
@@ -687,7 +698,10 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
           <>
             {componentProps.children}
             {renderInput()}
-            {/* React-only: the prehydration script rendered with the last `edge` thumb. */}
+            {/* Rendered with the last thumb to ensure all preceding thumbs are already in the DOM. */}
+            <Show when={rootContext.inset && last() && rootContext.renderBeforeHydration}>
+              <PrehydrationScript script={isServer ? prehydrationScript : ''} />
+            </Show>
           </>
         ),
         get id() {
