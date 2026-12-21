@@ -9,10 +9,10 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
 | A1 | **Package name** `@gkurt/base-ui-solid` (unscoped `base-ui-solid` is taken on npm; `@base-ui/*` is MUI's scope). The npm account publishing must own the `@gkurt` scope; `publishConfig.access` is `public`. | ✅ in package.json; scope ownership to check | [x] |
-| A2 | **Version** `0.1.0`, semver 0.x: minor bumps may break, documented in CHANGELOG. | ✅ package.json; CHANGELOG pending (D4) | [x] |
+| A2 | **Version** `0.1.0`, semver 0.x: minor bumps may break, documented in CHANGELOG. | ✅ | [x] |
 | A3 | **License** MIT, keeping MUI's copyright notice alongside yours (upstream is MIT; ported/verbatim files require it). | ✅ | [x] |
 | A4 | **Scope of 0.1.0**: client-only (no SSR/hydration), every upstream component included, `*Preview` components (PasswordField, Listbox) shipped as-is. | ⚠️ matches today | [x] |
-| A5 | **Naming/trademark note**: README states it's an unofficial community port, not affiliated with MUI/Base UI. | ❌ | [x] |
+| A5 | **Naming/trademark note**: README states it's an unofficial community port, not affiliated with MUI/Base UI. | ✅ README | [x] |
 
 ## B. Packaging
 
@@ -44,10 +44,10 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
-| D1 | README for users first: install, a minimal example, peer deps, link to base-ui.com docs as the API reference. Contributor material (porting, test commands) moves below or to `CONTRIBUTING.md`. | ⚠️ contributor-oriented | [x] |
+| D1 | README for users first: install, a minimal example, peer deps, link to base-ui.com docs as the API reference. Contributor material (porting, test commands) moves below or to `CONTRIBUTING.md`. | ✅ README; contributor material in CONTRIBUTING.md | [x] |
 | D2 | "Differences from `@base-ui/react`" section (already exists: `class`, `render` function, refs, `onInput`). | ✅ | [x] |
 | D3 | Known issues kept in README. | ✅ | [x] |
-| D4 | `CHANGELOG.md` with the 0.1.0 entry. | ❌ | [x] |
+| D4 | `CHANGELOG.md` with the 0.1.0 entry. | ✅ (0.1.0 marked unreleased until tagged) | [x] |
 
 ## E. Release process
 
