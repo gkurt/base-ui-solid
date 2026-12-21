@@ -3,10 +3,7 @@
 // signals, `fireEvent.change` on the text input becomes `fireEvent.input`, React element render
 // props (`render={<Input />}`) become render functions, and the attribute props use Solid's names
 // (`autocomplete`, `autocapitalize`, `autocorrect`, `spellcheck`, `for`, `class`).
-// Dropped:
-// - React SSR/hydration (`renderToString`): "renders type="password" on the server and follows the
-//   visibility after hydration", "preserves a value populated before hydration and reveals it as
-//   text".
+// The server-rendering cases render PasswordFieldInput.fixtures.tsx on the server.
 // "keeps an id set on the render element and points the toggle at it" and "is labeled by
 // Field.Label when the render element sets the id" pass the id on the part and render through a
 // `render` function: an id the render callback sets itself is opaque to the component (PORTING.md:
@@ -18,7 +15,8 @@
 import { createSignal } from 'solid-js';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen } from 'test-utils';
+import { fireEvent, flush, render, screen, renderToString, waitFor } from 'test-utils';
+import { RevealedPasswordField } from './PasswordFieldInput.fixtures';
 import { PasswordFieldPreview as PasswordField } from '..';
 import { Field } from '../../field';
 import { Input } from '../../input';
@@ -141,6 +139,37 @@ describe('<PasswordField.Input />', () => {
     ));
 
     expect(document.querySelector('input')).toHaveAttribute('type', 'text');
+  });
+
+  it('renders type="password" on the server and follows the visibility after hydration', async () => {
+    const { hydrate } = await renderToString(RevealedPasswordField);
+
+    const input = document.querySelector('input')!;
+    expect(input).toHaveAttribute('type', 'password');
+
+    hydrate();
+
+    await waitFor(() => {
+      expect(input).toHaveAttribute('type', 'text');
+    });
+  });
+
+  it('preserves a value populated before hydration and reveals it as text', async () => {
+    const { hydrate } = await renderToString(RevealedPasswordField);
+
+    const input = document.querySelector('input')!;
+    expect(input).toHaveAttribute('type', 'password');
+    expect(input).toHaveAttribute('autocomplete', 'current-password');
+    // Such as a password manager filling the input before the page hydrates.
+    input.value = 'saved';
+
+    hydrate();
+
+    await waitFor(() => {
+      expect(input).toHaveAttribute('type', 'text');
+    });
+    expect(input).toHaveValue('saved');
+    expect(input).toHaveAttribute('autocomplete', 'off');
   });
 
   it('does not switch the type again when a changing ref reattaches to the same input', async () => {

@@ -3,17 +3,15 @@
 // `fireEvent.click`; image attributes use their DOM names (`srcset`, `crossorigin`,
 // `referrerpolicy`); `render={<img />}` becomes a render function, and a re-render that passes a
 // new element with a different `className` becomes a render function reading a signal.
+// The server-rendering cases render AvatarImage.fixtures.tsx on the server.
 // Dropped:
-// - 'renders the image in the server HTML and resolves cached images on hydration', 'does not
-//   replay the enter animation for a cached image on hydration' and the `cached images` group
-//   ('does not flash fallback for a cached image during SSR hydration'): React `renderToString` +
-//   hydration.
 // - 'resets the status when a rendered image changes source': it relies on React re-rendering a new
 //   `render` element whose own `src` changed, which reruns the status effect. A Solid `render` is
 //   read once and is an opaque function, so there is no new element to observe.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal, omit } from 'solid-js';
-import { fireEvent, flush, render, screen, wait, waitFor } from 'test-utils';
+import { fireEvent, flush, render, renderToString, screen, wait, waitFor } from 'test-utils';
+import { DefaultAvatar, KeepMountedAvatar } from './AvatarImage.fixtures';
 import { Avatar } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 import { isJSDOM } from '../../base-utils/testUtils';
@@ -389,6 +387,50 @@ describe('<Avatar.Image />', () => {
       });
       expect(screen.getByText('JD')).not.toBe(null);
     });
+
+    it.skipIf(isJSDOM)(
+      'renders the image in the server HTML and resolves cached images on hydration',
+      async () => {
+        // Restore real Image so this test exercises actual browser caching
+        restoreImage();
+        restoreImage = () => {};
+
+        // Pre-load so the browser cache has the decoded image
+        await new Promise<void>((resolve, reject) => {
+          const img = new window.Image();
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('Failed to preload test image'));
+          img.src = TRANSPARENT_IMAGE_DATA_URI;
+        });
+
+        const { hydrate } = await renderToString(KeepMountedAvatar, {
+          src: TRANSPARENT_IMAGE_DATA_URI,
+          alt: 'Jane Doe',
+        });
+
+        // Unlike the default mode, the image is part of the server HTML, so the
+        // browser loads it before hydration. Until hydration resolves the status,
+        // the fallback owns the accessible name and the image is aria-hidden.
+        expect(screen.getByTestId('image')).toHaveAttribute('src', TRANSPARENT_IMAGE_DATA_URI);
+        expect(screen.getByTestId('image')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.queryByRole('img')).toBe(null);
+        expect(screen.getByText('JD')).toBeVisible();
+        await waitFor(() => {
+          expect((screen.getByTestId('image') as HTMLImageElement).complete).toBe(true);
+        });
+
+        hydrate();
+
+        // Hydration sees `image.complete` and resolves the status before paint, so the
+        // fallback is removed without a flash.
+        expect(screen.getByRole('img', { name: 'Jane Doe' })).toHaveAttribute(
+          'src',
+          TRANSPARENT_IMAGE_DATA_URI,
+        );
+        expect(screen.getByTestId('image')).not.toHaveAttribute('aria-hidden');
+        expect(screen.queryByText('JD')).toBe(null);
+      },
+    );
 
     it.skipIf(isJSDOM)('loads the image without a detached preload', async () => {
       // Fail the test if the detached preload is used
@@ -973,6 +1015,68 @@ describe('<Avatar.Image />', () => {
 
       expect(screen.getByTestId('image')).not.toHaveAttribute('data-ending-style');
       expect(screen.getByTestId('image')).toHaveAttribute('data-loading');
+    });
+
+    it('does not replay the enter animation for a cached image on hydration', async () => {
+      globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+      restoreImage();
+      restoreImage = () => {};
+
+      await new Promise<void>((resolve, reject) => {
+        const img = new window.Image();
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Failed to preload test image'));
+        img.src = TRANSPARENT_IMAGE_DATA_URI;
+      });
+
+      const { hydrate } = await renderToString(KeepMountedAvatar, {
+        src: TRANSPARENT_IMAGE_DATA_URI,
+        alt: '',
+      });
+
+      await waitFor(() => {
+        expect((screen.getByTestId('image') as HTMLImageElement).complete).toBe(true);
+      });
+
+      hydrate();
+
+      // The browser painted the image before hydration, so animating it in would flash.
+      expect(screen.getByTestId('image')).not.toHaveAttribute('data-starting-style');
+    });
+  });
+
+  describe.skipIf(isJSDOM)('cached images', () => {
+    // 1x1 transparent PNG
+    const DATA_URI =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    it('does not flash fallback for a cached image during SSR hydration', async () => {
+      // Restore real Image so this test exercises actual browser caching
+      restoreImage();
+
+      // Pre-load so the browser cache has the decoded image
+      await new Promise<void>((resolve, reject) => {
+        const img = new window.Image();
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Failed to preload test image'));
+        img.src = DATA_URI;
+      });
+
+      // Server render: no status is resolved on the server, so the fallback is in the HTML
+      const { hydrate } = await renderToString(DefaultAvatar, { src: DATA_URI, alt: 'Jane Doe' });
+
+      expect(screen.getByText('JD')).toBeVisible();
+      expect(screen.queryByRole('img')).toBe(null);
+
+      // For cached images, image.complete is true so the status resolves to 'loaded'
+      // as hydration settles: no fallback flash.
+      //
+      // Assert synchronously (no waitFor) to verify the image is available on
+      // the first post-hydration render, not after a delayed onload callback.
+      hydrate();
+
+      expect(screen.getByRole('img')).toHaveAttribute('src', DATA_URI);
+      expect(screen.queryByText('JD')).toBe(null);
     });
   });
 

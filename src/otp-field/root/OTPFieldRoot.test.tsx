@@ -1,9 +1,8 @@
 // Port of packages/react/src/otp-field/root/OTPFieldRoot.test.tsx
 // Solid: `rerender`/`setProps` become signals (or `renderWithProps`), `React.useState` becomes
 // `createSignal`, `fireEvent.change` on a text input becomes `fireEvent.input`, and
-// `ReactDOM.createPortal` becomes `<Portal mount>`. `renderToString` (the 'server-side rendering'
-// group and '... during SSR') becomes a client `render`: this port has no SSR test renderer, and the
-// cases assert the rendered markup, which a client render produces as well.
+// `ReactDOM.createPortal` becomes `<Portal mount>`. The 'server-side rendering' group and
+// '... during SSR' render OTPFieldRoot.fixtures.tsx on the server.
 // Not ported from the bodies:
 // - The `spyOnFlushSyncLifecycleError` console spy in 'does not call flushSync inside a layout
 //   effect when auto-submitting a Base UI Form' and 'blocks invalid Base UI Form auto-submit without
@@ -17,7 +16,8 @@
 import { createSignal, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, flush, pasteText, screen } from 'test-utils';
+import { fireEvent, flush, pasteText, renderToString, screen } from 'test-utils';
+import { OTPField as ServerOTPField } from './OTPFieldRoot.fixtures';
 import { render, renderWithProps, act } from '../../number-field/test-utils';
 import { OTPField as OTPFieldBase } from '..';
 import { Field } from '../../field';
@@ -170,8 +170,12 @@ describe('<OTPField.Root />', () => {
       });
 
       describe('hidden validation input', () => {
-        it('renders the hidden validation input with an alphanumeric pattern during SSR', () => {
-          render(() => <OTPField name="otp" required validationType="alphanumeric" />);
+        it('renders the hidden validation input with an alphanumeric pattern during SSR', async () => {
+          await renderToString(ServerOTPField, {
+            name: 'otp',
+            required: true,
+            validationType: 'alphanumeric',
+          });
 
           const hiddenInput = document.querySelector<HTMLInputElement>('input[name="otp"]');
 
@@ -1694,8 +1698,8 @@ describe('<OTPField.Root />', () => {
     });
 
     describe('server-side rendering', () => {
-      it('renders visible inputs with unique IDs', () => {
-        render(() => <OTPField data-testid="root" id="verification-code" />);
+      it('renders visible inputs with unique IDs', async () => {
+        await renderToString(ServerOTPField, { 'data-testid': 'root', id: 'verification-code' });
 
         const inputs = screen.getByTestId('root').querySelectorAll('input');
 
@@ -1709,8 +1713,8 @@ describe('<OTPField.Root />', () => {
         ]);
       });
 
-      it('renders a hidden validation input with the provided length', () => {
-        render(() => <OTPField name="otp" required />);
+      it('renders a hidden validation input with the provided length', async () => {
+        await renderToString(ServerOTPField, { name: 'otp', required: true });
 
         const hiddenInput = document.querySelector<HTMLInputElement>('input[name="otp"]');
 

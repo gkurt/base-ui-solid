@@ -3,9 +3,7 @@
 // signals, `render={<span />}` becomes a tag name, `ReactDOM.createPortal` becomes `<Portal mount>`
 // and a render element that mounts its input later is a render function with a `<Show>`.
 // `React.memo` wrappers are dropped: Solid components never re-render.
-// Dropped: React SSR/hydration (`renderToString`): "generates an id that is present in
-// server-rendered markup", "uses the id from Field.Root in server-rendered markup and keeps it after
-// mount".
+// The server-rendering cases render PasswordFieldRoot.fixtures.tsx on the server.
 // "submission in a browser" (`skipIf(isJSDOM)`): React's `IS_REACT_ACT_ENVIRONMENT` toggle has no
 // counterpart, and "hides a revealed password on a submit dispatched in a transition" calls
 // `requestSubmit()` directly (Solid has no `React.startTransition` to dispatch it from).
@@ -13,7 +11,8 @@ import { createSignal, onCleanup, onSettled, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, flush, render, screen, wait, waitFor } from 'test-utils';
+import { fireEvent, flush, render, renderToString, screen, wait, waitFor } from 'test-utils';
+import { PasswordFieldInField, PasswordFieldWithToggle } from './PasswordFieldRoot.fixtures';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { PasswordFieldPreview as PasswordField } from '..';
 import { Field } from '../../field';
@@ -180,6 +179,14 @@ describe('<PasswordField.Root />', () => {
     });
   });
 
+  it('generates an id that is present in server-rendered markup', async () => {
+    await renderToString(PasswordFieldWithToggle);
+
+    const input = document.querySelector('input')!;
+    expect(input.id).not.toBe('');
+    expect(screen.getByRole('button')).toHaveAttribute('aria-controls', input.id);
+  });
+
   describe('Fieldset integration', () => {
     it('is disabled by a surrounding Fieldset.Root without a Field.Root', () => {
       const onRevealedChange = vi.fn();
@@ -217,6 +224,22 @@ describe('<PasswordField.Root />', () => {
 
       expect(document.querySelector('input')).toBeDisabled();
       expect(screen.getByRole('button')).toBeDisabled();
+    });
+
+    it('uses the id from Field.Root in server-rendered markup and keeps it after mount', async () => {
+      const { hydrate } = await renderToString(PasswordFieldInField);
+
+      const serverId = document.querySelector('input')!.id;
+      expect(serverId).not.toBe('');
+      expect(screen.getByRole('button')).toHaveAttribute('aria-controls', serverId);
+      expect(screen.getByText('Password')).toHaveAttribute('for', serverId);
+
+      hydrate();
+      await wait(0);
+
+      expect(document.querySelector('input')).toHaveAttribute('id', serverId);
+      expect(screen.getByRole('button')).toHaveAttribute('aria-controls', serverId);
+      expect(screen.getByText('Password')).toHaveAttribute('for', serverId);
     });
 
     it('registers an explicit id with Field.Root', () => {
