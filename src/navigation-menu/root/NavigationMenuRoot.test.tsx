@@ -3771,6 +3771,11 @@ describe('<NavigationMenu.Root />', () => {
 
           const popupRoot = screen.getByTestId('popup-root');
           const positioner = screen.getByTestId('positioner');
+          // Content changes while the popup is still starting size it to the content directly,
+          // so the mid-transition update below must happen after the popup has opened.
+          await waitFor(() => {
+            expect(popupRoot).not.toHaveAttribute('data-starting-style');
+          });
           const animations = mockAnimations(popupRoot);
 
           const popupWidth = 250;
@@ -3979,6 +3984,11 @@ describe('<NavigationMenu.Root />', () => {
               positionerWidth: '500px',
               positionerHeight: '180px',
             });
+          });
+
+          // The previous content hides once its exit finishes, which updates its state.
+          await waitFor(() => {
+            expect(screen.getByText('Product panel')).not.toBeVisible();
           });
         } finally {
           globalThis.BASE_UI_ANIMATIONS_DISABLED = previousAnimationsDisabled;
