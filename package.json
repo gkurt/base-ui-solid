@@ -1,5 +1,5 @@
 {
-  "name": "@gkurt/solid-base-ui",
+  "name": "solidjs-base-ui",
   "version": "0.1.0",
   "type": "module",
   "description": "Unofficial SolidJS port of Base UI (@base-ui/react): unstyled, accessible UI components for Solid 2.0",

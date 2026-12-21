@@ -8,7 +8,7 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
-| A1 | **Package name** `@gkurt/solid-base-ui` (npm refused unscoped `solid-base-ui` as too similar to `solid-baseui`; `base-ui-solid` is taken and `@base-ui/*` is MUI's scope). The `gkurt` npm org is owned by `kurtgokhan`; `publishConfig.access` is `public`. | ✅ | [x] |
+| A1 | **Package name** `solidjs-base-ui`, unscoped. npm blocks names equal to an existing one once `.`, `-`, `_` are dropped, so `solid-base-ui` (vs `solid-baseui`), `base-ui-solid` and `base-ui-solidjs` (other Solid ports of Base UI) are out; `@base-ui/*` is MUI's scope. `@gkurt/solid-base-ui@0.0.1` was a placeholder before the rename. | ✅ | [x] |
 | A2 | **Version** `0.1.0`, semver 0.x: minor bumps may break, documented in CHANGELOG. | ✅ | [x] |
 | A3 | **License** MIT, keeping MUI's copyright notice alongside yours (upstream is MIT; ported/verbatim files require it). | ✅ | [x] |
 | A4 | **Scope of 0.1.0**: server rendering and hydration supported (upstream's hydration behaviour and its server-rendering tests ported), every upstream component included, `*Preview` components (PasswordField, Listbox) shipped as-is. | ✅ SSR added 2026-12-21 (was client-only); `pnpm test:ssr`, `pnpm test:package` | [x] |
@@ -53,6 +53,6 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
-| E1 | Publish workflow on tag `v*` (GitHub Actions, runs gates, `npm publish --provenance`). | ✅ `.github/workflows/publish.yml` on `v*` tags; npm trusted publisher set for `gkurt/base-ui-solid` `publish.yml` (placeholder 0.0.1 published to claim the name) | [x] |
+| E1 | Publish workflow on tag `v*` (GitHub Actions, runs gates, `npm publish --provenance`). | ⚠️ `.github/workflows/publish.yml` on `v*` tags. Trusted publisher was set for the old `@gkurt/solid-base-ui`; set it again for `solidjs-base-ui` after its 0.0.1 placeholder. | [x] |
 | E2 | Git tag `v0.1.0` + GitHub release with the changelog. | ❌ | [x] |
 | E3 | Repo public (if currently private) with LICENSE in place first. | ⚠️ verify | [x] |

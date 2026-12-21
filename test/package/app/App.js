@@ -4,15 +4,15 @@
 // `createComponent` instead of JSX so that it needs no Solid compiler: in the `compiled` mode,
 // nothing in the app or the package goes through one.
 import { createComponent as c } from '@solidjs/web';
-import { Accordion } from '@gkurt/solid-base-ui/accordion';
-import { Autocomplete } from '@gkurt/solid-base-ui/autocomplete';
-import { Checkbox } from '@gkurt/solid-base-ui/checkbox';
-import { Combobox } from '@gkurt/solid-base-ui/combobox';
-import { Field } from '@gkurt/solid-base-ui/field';
-import { Form } from '@gkurt/solid-base-ui/form';
-import { Progress } from '@gkurt/solid-base-ui/progress';
-import { Slider } from '@gkurt/solid-base-ui/slider';
-import { Tabs } from '@gkurt/solid-base-ui/tabs';
+import { Accordion } from 'solidjs-base-ui/accordion';
+import { Autocomplete } from 'solidjs-base-ui/autocomplete';
+import { Checkbox } from 'solidjs-base-ui/checkbox';
+import { Combobox } from 'solidjs-base-ui/combobox';
+import { Field } from 'solidjs-base-ui/field';
+import { Form } from 'solidjs-base-ui/form';
+import { Progress } from 'solidjs-base-ui/progress';
+import { Slider } from 'solidjs-base-ui/slider';
+import { Tabs } from 'solidjs-base-ui/tabs';
 
 function TabsDemo() {
   return c(Tabs.Root, {
