@@ -434,9 +434,12 @@ export function useListNavigation(
     // Solid: effects re-run on every notification, while upstream's re-runs only when a dependency
     // changes. A re-run with unchanged values would re-highlight the selected item (e.g. when an
     // inline Combobox reopens after its highlight was cleared), so such a run is skipped.
+    // `selectedIndex` is read only while open, since a closed run ignores it: a Combobox
+    // re-indexes its selection once it closes, which would otherwise re-run this effect for
+    // nothing (EFFECT_RELAY_TEAR).
     let openSyncDeps: readonly unknown[] | undefined;
     createEffect(
-      () => [enabled(), open(), positionerElement(), selectedIndex()] as const,
+      () => [enabled(), open(), positionerElement(), open() ? selectedIndex() : null] as const,
       (deps) => {
         const [isEnabled, isOpen, positioner, currentSelectedIndex] = deps;
         if (openSyncDeps && deps.every((value, index) => value === openSyncDeps![index])) {
