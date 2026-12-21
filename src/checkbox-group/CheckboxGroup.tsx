@@ -167,7 +167,6 @@ export function CheckboxGroup(componentProps: CheckboxGroup.Props): JSX.Element 
     get value() {
       return value();
     },
-    setValue,
     parent,
     get disabled() {
       return disabled();

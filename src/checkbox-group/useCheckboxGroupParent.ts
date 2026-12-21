@@ -1,8 +1,9 @@
 // Port of packages/react/src/checkbox-group/useCheckboxGroupParent.ts
-// Solid: `params.allValues` and `params.value` are read lazily (getters). `getParentProps` and
-// `getChildProps` read the group state when they are called, so a caller computing them in a memo
-// follows it as upstream's render does; their `onCheckedChange` closes over the values read in
-// that call. The returned object is built once (its functions are stable).
+// Solid: `params.allValues` and `params.value` are read lazily (getters). `getParentProps` reads
+// the group state when it is called, so a caller computing it in a memo follows it as upstream's
+// render does; its `onCheckedChange` closes over the values read in that call.
+// `onChildCheckedChange` reads the current value when it runs. The returned object is built once
+// (its functions are stable).
 import { createEffect, untrack } from 'solid-js';
 import { signal } from '../base-utils/signal';
 import { EMPTY_ARRAY } from '../base-utils/empty';
@@ -23,7 +24,13 @@ export function useCheckboxGroupParent(
   // advances from.
   const lastChangeRef = { current: null as LastChange | null };
   const [changeCommit, forceRender] = signal({});
-  const disabledStatesRef = { current: new Map<string, boolean>() };
+
+  // How many disabled checkboxes each value has, which the parent leaves unchanged. Children
+  // count themselves in a passive effect, which stays connected while Suspense hides them.
+  // Solid: in an effect; there is no React Suspense that hides a subtree while keeping it mounted.
+  const disabledCountsRef = { current: new Map<string, number>() };
+
+  // The ids each value's checkboxes reported, so the parent can name them in `aria-controls`.
 
   // A `Map` rather than an object: checkbox values are consumer data, and a value like
   // `constructor` would otherwise read straight off `Object.prototype`.
@@ -53,7 +60,8 @@ export function useCheckboxGroupParent(
   ) => {
     onValueChange?.(nextValue, eventDetails);
 
-    if (!eventDetails.isCanceled) {
+    // Without `allValues` there is no parent cycle to remember a mixed selection for.
+    if (!eventDetails.isCanceled && untrack(() => params.allValues) !== undefined) {
       lastChangeRef.current = {
         proposed: nextValue,
         // A full selection isn't a mixed one to return to, even once `allValues` grows.
@@ -80,6 +88,20 @@ export function useCheckboxGroupParent(
       }
       setChildIdsState({ registry: childIds });
     };
+  };
+
+  const onChildCheckedChange: UseCheckboxGroupParentReturnValue['onChildCheckedChange'] = (
+    childValue,
+    nextChecked,
+    eventDetails,
+  ) => {
+    // Solid: read like an event handler (untracked).
+    const value = untrack(() => params.value);
+    const nextValue = nextChecked
+      ? [...value, childValue]
+      : value.filter((item) => item !== childValue);
+
+    changeValue(nextValue, nextValue, eventDetails);
   };
 
   const getParentProps: UseCheckboxGroupParentReturnValue['getParentProps'] = (
@@ -119,18 +141,18 @@ export function useCheckboxGroupParent(
 
         // Disabled children keep their current state while enabled children cycle through all,
         // none, and the remembered mixed selection.
-        const disabledStates = disabledStatesRef.current;
+        const isDisabled = (v: string) => Boolean(disabledCountsRef.current.get(v));
         const proposedSet = new Set(proposed);
         const mixedSet = new Set(mixed);
         const isProposed = (v: string) => proposedSet.has(v);
         const isMixed = (v: string) => mixedSet.has(v);
-        const enabled = currentAllValues.filter((v) => !disabledStates.get(v));
+        const enabled = currentAllValues.filter((v) => !isDisabled(v));
 
         const allChecked = enabled.every(isProposed);
         const restoreMixed = !allChecked && !enabled.some(isProposed) && enabled.some(isMixed);
 
         const next = currentAllValues.filter((v) =>
-          disabledStates.get(v) ? value.includes(v) : !allChecked && (!restoreMixed || isMixed(v)),
+          isDisabled(v) ? value.includes(v) : !allChecked && (!restoreMixed || isMixed(v)),
         );
         // The mixed selection keeps its own order, which a form may compare with the initial value.
         const nextValue = next.length === mixed.length && next.every(isMixed) ? mixed : next;
@@ -140,32 +162,11 @@ export function useCheckboxGroupParent(
     };
   };
 
-  const getChildProps: UseCheckboxGroupParentReturnValue['getChildProps'] = (
-    childValue: string,
-  ) => {
-    // Solid: the value upstream's render captures.
-    const value = params.value;
-
-    return {
-      checked: value.includes(childValue),
-      onCheckedChange(nextChecked, eventDetails) {
-        const newValue = value.slice();
-        if (nextChecked) {
-          newValue.push(childValue);
-        } else {
-          newValue.splice(newValue.indexOf(childValue), 1);
-        }
-
-        changeValue(newValue, newValue, eventDetails);
-      },
-    };
-  };
-
   return {
     getParentProps,
-    getChildProps,
+    onChildCheckedChange,
     registerChildId,
-    disabledStatesRef,
+    disabledCountsRef,
   };
 }
 
@@ -192,22 +193,23 @@ export interface UseCheckboxGroupParentParameters {
 }
 
 export interface UseCheckboxGroupParentReturnValue {
-  disabledStatesRef: { current: Map<string, boolean> };
+  disabledCountsRef: { current: Map<string, number> };
   /**
    * Reports the `id` of the element a child checkbox exposes.
    */
   registerChildId: (value: string, id: string) => () => void;
+  /**
+   * Reports that a child checkbox was ticked or unticked.
+   */
+  onChildCheckedChange: (
+    value: string,
+    checked: boolean,
+    eventDetails: BaseUIChangeEventDetails<BaseUIEventReasons['none']>,
+  ) => void;
   getParentProps: (indeterminate: boolean) => {
     indeterminate: boolean;
     checked: boolean;
     'aria-controls': string | undefined;
-    onCheckedChange: (
-      checked: boolean,
-      eventDetails: BaseUIChangeEventDetails<BaseUIEventReasons['none']>,
-    ) => void;
-  };
-  getChildProps: (value: string) => {
-    checked: boolean;
     onCheckedChange: (
       checked: boolean,
       eventDetails: BaseUIChangeEventDetails<BaseUIEventReasons['none']>,

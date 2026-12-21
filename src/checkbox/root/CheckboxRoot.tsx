@@ -4,7 +4,7 @@
 //   `useRenderElement` attaches last here as upstream's `[buttonRef, controlRef, forwardedRef]`.
 // - the element is rendered as the provider's child so its children resolve the context
 //   (PORTING.md).
-// - the group's parent/child props are a memo over the group state (upstream recomputes them each
+// - a parent checkbox's group props are a memo over the group state (upstream recomputes them each
 //   render); their `onCheckedChange` closes over the values of the last computation, as upstream's
 //   closes over the render's.
 // - `parent` is read once, when the input ref is merged (upstream re-merges it when it changes).
@@ -66,6 +66,7 @@ import { useAriaLabelledBy } from '../../internals/labelable-provider/useAriaLab
 import { resolveRenderedAriaLabel } from '../../internals/resolveRenderedAriaLabel';
 import { useLabelableId } from '../../internals/labelable-provider/useLabelableId';
 import { useCheckboxGroupContext } from '../../checkbox-group/CheckboxGroupContext';
+import type { UseCheckboxGroupParentReturnValue as CheckboxGroupParent } from '../../checkbox-group/useCheckboxGroupParent';
 import { CheckboxRootContext } from './CheckboxRootContext';
 import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
@@ -124,9 +125,10 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
   const { registerControlId, getDescriptionProps } = labelableContext;
 
   const groupContext = useCheckboxGroupContext();
+  // Only a group with `allValues` has a parent checkbox to cycle and registers its children;
+  // every group member reports changes through `groupContext.parent`.
   const parentContext = () =>
     groupContext?.allValues === undefined ? undefined : groupContext.parent;
-  const isGroupedWithParent = () => parentContext() !== undefined;
 
   const disabled = () =>
     (fieldRootContext.disabled ||
@@ -136,6 +138,8 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     false;
   const name = () => fieldRootContext.name ?? componentProps.name;
   const value = () => componentProps.value ?? name();
+  // A checkbox the group selects by its value. One without a value keeps its own state.
+  const groupItemValue = () => (groupContext && !parent() ? value() : undefined);
 
   const id = useBaseUiId();
 
@@ -156,38 +160,19 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
 
   // Solid: the group context is fixed for the component's lifetime, so a checkbox outside a group
   // skips the group's memo and effects below.
-  type GroupProps = Partial<Omit<CheckboxRoot.Props, 'class'>> & {
-    'aria-controls'?: string | undefined;
-  };
-  const groupProps: () => GroupProps = !groupContext
-    ? () => EMPTY_OBJECT
-    : createMemo((): GroupProps => {
-      const currentParentContext = parentContext();
-      if (currentParentContext !== undefined) {
-        if (parent()) {
-          return currentParentContext.getParentProps(indeterminate());
-        }
-        const currentValue = value();
-        if (currentValue !== undefined) {
-          return currentParentContext.getChildProps(currentValue);
-        }
-      }
-      return EMPTY_OBJECT;
-    });
+  type ParentProps = ReturnType<CheckboxGroupParent['getParentProps']>;
+  const parentProps: () => ParentProps | undefined = !groupContext
+    ? () => undefined
+    : createMemo(() => (parent() ? parentContext()?.getParentProps(indeterminate()) : undefined));
 
-  const groupChecked = () => groupProps().checked ?? componentProps.checked;
-  const groupIndeterminate = () => groupProps().indeterminate ?? indeterminate();
-  const getOtherGroupProps = () =>
+  const getParentAriaProps = () =>
     !groupContext
       ? EMPTY_OBJECT
-      : createLiveProps(() => {
-          const {
-            checked: _checked,
-            indeterminate: _indeterminate,
-            onCheckedChange: _onCheckedChange,
-            ...other
-          } = groupProps();
-          return other;
+      : createLiveProps((): HTMLProps => {
+          const currentParentProps = parentProps();
+          return currentParentProps
+            ? { 'aria-controls': currentParentProps['aria-controls'] }
+            : EMPTY_OBJECT;
         });
 
   const controlRef = { current: null as HTMLElement | null };
@@ -205,22 +190,28 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
 
   const validation = groupContext?.validation ?? localValidation;
 
-  const [checked, setCheckedState] = useControlled({
-    controlled: () => {
-      const currentValue = value();
-      const groupValue = groupContext?.value;
-      return currentValue !== undefined && groupValue !== undefined && !parent()
-        ? groupValue.includes(currentValue)
-        : groupChecked();
-    },
+  const [checkedState, setCheckedState] = useControlled({
+    controlled: () => componentProps.checked,
     default: untrack(() => componentProps.defaultChecked) ?? false,
     name: 'Checkbox',
     state: 'checked',
   });
+  // The group decides whenever it can: a parent only joins the group once `allValues` is set,
+  // which may be after mount.
+  const checked = !groupContext
+    ? checkedState
+    : () => {
+        const currentGroupItemValue = groupItemValue();
+        const groupChecked =
+          currentGroupItemValue !== undefined
+            ? groupContext.value.includes(currentGroupItemValue)
+            : parentProps()?.checked;
+        return groupChecked ?? checkedState();
+      };
 
-  const computedChecked = () => (isGroupedWithParent() ? Boolean(groupChecked()) : checked());
-  const computedIndeterminate = () =>
-    isGroupedWithParent() ? groupIndeterminate() || indeterminate() : indeterminate();
+  const computedIndeterminate = !groupContext
+    ? indeterminate
+    : () => parentProps()?.indeterminate || indeterminate();
 
   useRegisterFieldControl(
     controlRef,
@@ -334,28 +325,21 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
       return;
     }
 
-    untrack(groupProps).onCheckedChange?.(nextChecked, details);
+    if (groupContext) {
+      const currentParentProps = untrack(parentProps);
+      const currentGroupItemValue = untrack(groupItemValue);
+      if (currentParentProps) {
+        currentParentProps.onCheckedChange(nextChecked, details);
+      } else if (currentGroupItemValue !== undefined) {
+        groupContext.parent.onChildCheckedChange(currentGroupItemValue, nextChecked, details);
+      }
+    }
 
     if (details.isCanceled) {
       return;
     }
 
     setCheckedState(nextChecked);
-
-    const currentValue = untrack(value);
-    if (
-      currentValue !== undefined &&
-      groupContext !== undefined &&
-      !untrack(parent) &&
-      !untrack(isGroupedWithParent)
-    ) {
-      const groupValue = untrack(() => groupContext.value);
-      const nextGroupValue = nextChecked
-        ? [...groupValue, currentValue]
-        : groupValue.filter((item) => item !== currentValue);
-
-      groupContext.setValue(nextGroupValue, details);
-    }
   };
 
   const getInputProps = () => mergeProps<HTMLProps>(
@@ -411,24 +395,6 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     (props: HTMLProps) => validation.getValidationProps(disabled, props),
   );
 
-  if (groupContext) {
-    createEffect(
-      () => [parentContext(), disabled(), value()] as const,
-      ([currentParentContext, currentDisabled, currentValue]) => {
-        if (!currentParentContext || currentValue === undefined) {
-          return undefined;
-        }
-
-        const disabledStates = currentParentContext.disabledStatesRef.current;
-        disabledStates.set(currentValue, currentDisabled);
-
-        return () => {
-          disabledStates.delete(currentValue);
-        };
-      },
-    );
-  }
-
   // Solid: a plain object of getters (cheaper than a `merge` view over the field's state).
   const fieldState = fieldRootContext.state;
   const state: CheckboxRootState = {
@@ -448,7 +414,7 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
       return fieldState.focused;
     },
     get checked() {
-      return computedChecked();
+      return checked();
     },
     get disabled() {
       return disabled();
@@ -470,13 +436,37 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
   const renderedId = rootId;
   if (groupContext) {
     createEffect(
-      () => [parentContext()?.registerChildId, parent(), value(), renderedId()] as const,
-      ([registerChildId, isParent, currentValue, currentRenderedId]) => {
-        if (!registerChildId || isParent || currentValue === undefined || !currentRenderedId) {
+      () => [parentContext()?.registerChildId, groupItemValue(), renderedId()] as const,
+      ([registerChildId, currentGroupItemValue, currentRenderedId]) => {
+        if (!registerChildId || currentGroupItemValue === undefined || !currentRenderedId) {
           return undefined;
         }
 
-        return registerChildId(currentValue, currentRenderedId);
+        return registerChildId(currentGroupItemValue, currentRenderedId);
+      },
+    );
+
+    // A disabled child is one the parent must not change.
+    createEffect(
+      () =>
+        [parentContext()?.disabledCountsRef.current, groupItemValue(), disabled()] as const,
+      ([disabledCounts, currentGroupItemValue, currentDisabled]) => {
+        if (!disabledCounts || currentGroupItemValue === undefined || !currentDisabled) {
+          return undefined;
+        }
+
+        disabledCounts.set(
+          currentGroupItemValue,
+          (disabledCounts.get(currentGroupItemValue) ?? 0) + 1,
+        );
+        return () => {
+          const count = disabledCounts.get(currentGroupItemValue)! - 1;
+          if (count) {
+            disabledCounts.set(currentGroupItemValue, count);
+          } else {
+            disabledCounts.delete(currentGroupItemValue);
+          }
+        };
       },
     );
   }
@@ -487,7 +477,7 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     },
     role: 'checkbox',
     get 'aria-checked'() {
-      return computedIndeterminate() ? 'mixed' : computedChecked();
+      return computedIndeterminate() ? 'mixed' : checked();
     },
     get 'aria-readonly'() {
       return readOnly() || undefined;
@@ -581,7 +571,7 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
         props: [
           rootProps,
           getElementProps(),
-          getOtherGroupProps(),
+          getParentAriaProps(),
           getButtonProps,
           getDescriptionProps,
           // Solid: `getValidationProps` copies the props it receives into a memo, which would
@@ -604,7 +594,7 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
   // hooks and getters as the merged path; only how they reach the element differs. The user's
   // other props (e.g. `title`, `data-testid`, their own listeners) are spread on the element
   // separately. The merged path is kept for the cases this one doesn't cover: a `render` prop,
-  // `nativeButton`, a checkbox wired to a parent checkbox (whose group props are dynamic), props
+  // `nativeButton`, a parent checkbox in a group (whose `aria-controls` comes from the group), props
   // passed through a spread (their keys can change), and a prop that sets an attribute this
   // component also sets (the merge decides which one wins).
   const otherKeys = getOtherPropKeys(componentProps, ROOT_DIRECT_PROPS);
@@ -613,7 +603,7 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
     isStatic(componentProps, 'render') &&
     untrack(() => componentProps.render) === undefined &&
     !untrack(nativeButton) &&
-    untrack(parentContext) === undefined;
+    !(groupContext && untrack(parent));
 
   if (!fastPath) {
     const inputProps = getInputProps();
@@ -675,7 +665,7 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
       <span
         id={rootId()}
         role="checkbox"
-        aria-checked={computedIndeterminate() ? 'mixed' : computedChecked() ? 'true' : 'false'}
+        aria-checked={computedIndeterminate() ? 'mixed' : checked() ? 'true' : 'false'}
         aria-readonly={readOnly() ? 'true' : undefined}
         aria-required={required() ? 'true' : undefined}
         aria-labelledby={ariaLabelledBy()}
@@ -684,8 +674,8 @@ export function CheckboxRoot(componentProps: CheckboxRoot.Props): JSX.Element {
         aria-disabled={ariaValue(focusableWhenDisabledProps['aria-disabled'])}
         tabindex={focusableWhenDisabledProps.tabindex}
         data-parent={parent() ? '' : undefined}
-        data-checked={!computedIndeterminate() && computedChecked() ? '' : undefined}
-        data-unchecked={!computedIndeterminate() && !computedChecked() ? '' : undefined}
+        data-checked={!computedIndeterminate() && checked() ? '' : undefined}
+        data-unchecked={!computedIndeterminate() && !checked() ? '' : undefined}
         data-indeterminate={computedIndeterminate() ? '' : undefined}
         data-disabled={disabled() ? '' : undefined}
         data-readonly={readOnly() ? '' : undefined}
