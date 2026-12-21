@@ -12,6 +12,13 @@
 // `<StoreInspector handle={handle} />`: `StoreInspector` is a React dev tool that is not ported.
 // The open/close flow it wraps is kept unchanged.
 //
+// Not ported: upstream's `beforeEach(resetBrowserPointer)` in 'multiple detached triggers'
+// (upstream 0afbcf7, for CI runners that start the real pointer over the first trigger). Here it
+// makes 'does not restore the trigger-change instant after a hover close has started' fail whenever
+// another test runs before it: the pointer parked at the body's center gets a trusted `pointerover`
+// on <html> as the previous fixture unmounts, and the switch to trigger 2 then commits with
+// `data-instant="trigger-change"` and no positioner animation. The cases pass without it.
+//
 // Dropped: none.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';

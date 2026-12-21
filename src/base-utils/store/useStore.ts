@@ -8,6 +8,11 @@
 // Upstream's `useSyncExternalStore` re-renders a component only when `Object.is` says a selected
 // value changed. `useSelection` keeps that gate: a tracked read goes through a memo, so a reader
 // re-runs only when the selected value changes, not whenever a state key the selector reads does.
+//
+// React-only, not ported: the fastHooks instance's merged subscription over every store a
+// component reads (one store subscribed directly, several merged with `mergeCleanups`), and
+// `useStoreLegacy`, the React 17/18 path that caches a selection per snapshot for
+// `useSyncExternalStore`. Here each read tracks the keys it touches, whatever store they are on.
 import { createMemo, getObserver } from 'solid-js';
 import type { ReadonlyStore } from './Store';
 

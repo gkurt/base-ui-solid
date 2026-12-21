@@ -1,6 +1,13 @@
+// Port of packages/utils/src/store/useStore.test.tsx
+//
+// Dropped (React-only):
+// - 'caches object selections per render for legacy React, including an undefined snapshot':
+//   it mocks `reactVersion` to force the React 17/18 `useSyncExternalStore` path
+//   (`useStoreLegacy`), which the port has no counterpart for (see useStore.ts).
+//
 // Solid-only: upstream's `useStore` gets its equality gate from `useSyncExternalStore` (a component
-// re-renders only when a selected value changes by `Object.is`). These cases check that the port
-// keeps that gate for tracked readers, and that untracked reads stay synchronous like
+// re-renders only when a selected value changes by `Object.is`). The cases below check that the
+// port keeps that gate for tracked readers, and that untracked reads stay synchronous like
 // upstream's `store.state` reads in handlers.
 import { describe, expect, it } from 'vitest';
 import { createEffect, createRoot, createSignal, flush } from 'solid-js';

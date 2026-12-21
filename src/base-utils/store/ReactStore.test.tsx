@@ -11,6 +11,10 @@
 //   the setter obtained at setup still updates the state after the setup effect used it.
 // - 'updates useState result when selector arguments change in a fast component': `fastComponent`
 //   is React-only; changing selector arguments use `store.select(key, arg())` (see useStore.ts).
+// - 'moves between one and multiple stores in a fast component': `fastComponent` is React-only;
+//   the component reads the changing store through `useSelection`. The `unsubscribe` spy is
+//   dropped: upstream checks the fastHooks instance's merged store subscription, while Solid
+//   tracks the keys each read touches and never subscribes a listener (see useStore.ts).
 //
 // Dropped (React-only):
 // - 'warns if useSyncedValues keys change between renders': a Solid component runs once, so the
@@ -22,6 +26,7 @@ import { createEffect, createRoot, createSignal, flush, Show } from 'solid-js';
 import { render, screen } from 'test-utils';
 import { ReactStore } from './ReactStore';
 import { createSelector } from './createSelector';
+import { useSelection } from './useStore';
 
 type TestState = { value: number; label: string };
 
@@ -391,6 +396,47 @@ describe('ReactStore', () => {
     flush();
 
     expect(output.textContent).toBe('two');
+  });
+
+  it('moves between one and multiple stores in a fast component', () => {
+    const first = new ReactStore({ value: 1 });
+    const second = new ReactStore({ value: 2 });
+    const selectValue = (state: { value: number }) => state.value;
+    const [other, setOther] = createSignal(first);
+
+    function Test(props: { other: typeof first }) {
+      const left = first.use(selectValue);
+      const right = useSelection(() => selectValue(props.other.state));
+      return (
+        <output>
+          {left()}/{right()}
+        </output>
+      );
+    }
+
+    render(() => <Test other={other()} />);
+    const output = screen.getByRole('status');
+    expect(output.textContent).toBe('1/1');
+    first.set('value', 3);
+    flush();
+    expect(output.textContent).toBe('3/3');
+
+    setOther(second);
+    flush();
+    expect(output.textContent).toBe('3/2');
+    second.set('value', 4);
+    flush();
+    expect(output.textContent).toBe('3/4');
+
+    setOther(first);
+    flush();
+    expect(output.textContent).toBe('3/3');
+    second.set('value', 6);
+    flush();
+    expect(output.textContent).toBe('3/3');
+    first.set('value', 5);
+    flush();
+    expect(output.textContent).toBe('5/5');
   });
 
   describe('observeSelector', () => {
