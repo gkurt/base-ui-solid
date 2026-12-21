@@ -8,9 +8,9 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
-| A1 | **Package name** `@gkurt/base-ui-solid` (unscoped `base-ui-solid` is taken on npm; `@base-ui/*` is MUI's scope). The npm account publishing must own the `@gkurt` scope; publish with `--access public`. | ❌ | [x] |
-| A2 | **Version** `0.1.0`, semver 0.x: minor bumps may break, documented in CHANGELOG. | ❌ (0.0.1) | [x] |
-| A3 | **License** MIT, keeping MUI's copyright notice alongside yours (upstream is MIT; ported/verbatim files require it). | ❌ no LICENSE | [x] |
+| A1 | **Package name** `@gkurt/base-ui-solid` (unscoped `base-ui-solid` is taken on npm; `@base-ui/*` is MUI's scope). The npm account publishing must own the `@gkurt` scope; `publishConfig.access` is `public`. | ✅ in package.json; scope ownership to check | [x] |
+| A2 | **Version** `0.1.0`, semver 0.x: minor bumps may break, documented in CHANGELOG. | ✅ package.json; CHANGELOG pending (D4) | [x] |
+| A3 | **License** MIT, keeping MUI's copyright notice alongside yours (upstream is MIT; ported/verbatim files require it). | ✅ | [x] |
 | A4 | **Scope of 0.1.0**: client-only (no SSR/hydration), every upstream component included, `*Preview` components (PasswordField, Listbox) shipped as-is. | ⚠️ matches today | [x] |
 | A5 | **Naming/trademark note**: README states it's an unofficial community port, not affiliated with MUI/Base UI. | ❌ | [x] |
 
@@ -18,14 +18,14 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
-| B1 | Library build (separate from the playground's `vite build`) emitting ESM to `dist/`. | ❌ `build` builds the playground | [x] |
-| B2 | Ship Solid's two flavours, as Solid libraries do: a `solid` export condition with JSX preserved (compiled by the consumer's plugin) plus a compiled `import` build for non-Solid-plugin tooling. | ❌ | [x] |
-| B3 | Emit `.d.ts` type declarations; `types` in each export. | ❌ | [x] |
-| B4 | `exports` map: root `.` plus per-component subpaths (`./accordion`, …) and `./unstable-use-media-query`, mirroring `@base-ui/react`. | ❌ (`main: src/index.ts`) | [x] |
-| B5 | `solid-js` and `@solidjs/web` as **peerDependencies** (`^2.0.5`), not dependencies; `@floating-ui/*`, `reselect` stay dependencies. | ❌ | [x] |
-| B6 | `"sideEffects": false`, `files` whitelist (`dist`, `LICENSE`, `README.md`), remove `"private": true`, fill `repository`, `license`, `keywords`, `description` (drop "Prototype"). | ❌ | [x] |
-| B7 | Dev-only checks stripped in production (`process.env.NODE_ENV` handled for consumers, as upstream does). | ⚠️ verify | [x] |
-| B8 | Smoke test of the packed tarball: `pnpm pack`, install into a fresh Vite + Solid 2 app, render a Dialog/Select/Combobox, build it, no dev diagnostics. | ❌ | [x] |
+| B1 | Library build (separate from the playground's `vite build`) emitting ESM to `dist/`. | ✅ `pnpm build` (`scripts/build.mjs`); playground is `build:playground` | [x] |
+| B2 | Ship Solid's two flavours, as Solid libraries do: a `solid` export condition with JSX preserved (compiled by the consumer's plugin) plus a compiled `import` build for non-Solid-plugin tooling. | ✅ | [x] |
+| B3 | Emit `.d.ts` type declarations; `types` in each export. | ✅ | [x] |
+| B4 | `exports` map: root `.` plus per-component subpaths (`./accordion`, …) and `./unstable-use-media-query`, mirroring `@base-ui/react`. | ✅ (exports checked against the entries at build time) | [x] |
+| B5 | `solid-js` and `@solidjs/web` as **peerDependencies** (`^2.0.5`), not dependencies; `@floating-ui/*`, `reselect` stay dependencies. | ✅ | [x] |
+| B6 | `"sideEffects": false`, `files` whitelist (`dist`, `LICENSE`, `README.md`), remove `"private": true`, fill `repository`, `license`, `keywords`, `description` (drop "Prototype"). | ✅ | [x] |
+| B7 | Dev-only checks stripped in production (`process.env.NODE_ENV` handled for consumers, as upstream does). | ✅ left raw as upstream; replaced in a Vite consumer build | [x] |
+| B8 | Smoke test of the packed tarball: `pnpm pack`, install into a fresh Vite + Solid 2 app, render a Dialog/Select/Combobox, build it, no dev diagnostics. | ✅ done once by hand (dev, prod build, typecheck, no-compiler esm consumer); CI builds and packs | [x] |
 
 ## C. Quality gates
 

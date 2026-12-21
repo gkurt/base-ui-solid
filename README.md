@@ -12,6 +12,7 @@ pnpm test:e2e           # Playwright e2e fixtures (test/e2e)
 pnpm test:regressions   # screenshots of the playground demos (test/regressions)
 pnpm test:screen-reader # NVDA/VoiceOver specs; CI runs them on Windows/NVDA (.github/workflows/ci.yml)
 pnpm typecheck
+pnpm build              # the npm package into dist/ (scripts/build.mjs)
 ```
 
 ## Upstream
@@ -20,6 +21,16 @@ Ported from Base UI at `37df60d` (2026-12-18); checked against `ba82e89` (2026-1
 
 - `AGENTS.md`: the porting rules (mirror upstream structure, shared modules before components, no inventions).
 - `PORTING.md`: how each React pattern is translated, the Solid 2.0 pitfalls met so far, and testing conventions.
+
+## Package
+
+Published as `@gkurt/base-ui-solid` (MIT, see `LICENSE`), with `solid-js` and `@solidjs/web` 2 as peer dependencies. As `@base-ui/react`, it has one subpath per component (`@gkurt/base-ui-solid/dialog`, `/merge-props`, `/use-render`, `/types`, `/unstable-use-media-query`) next to the root entry, and `sideEffects: false`; upstream's `internals/*` subpaths, there for MUI's other packages, are not exported. Each entry resolves to:
+
+- `solid`: `dist/source`, JSX preserved, so the app's Solid compiler compiles it (what `@solidjs/vite-plugin` resolves).
+- `default`: `dist/esm`, compiled with `@solidjs/vite-plugin`, for tooling without the Solid compiler.
+- `types`: `dist/types`.
+
+Both keep one file per module. `process.env.NODE_ENV` checks are left for the app's bundler to replace, as upstream ships them. Client-only: no SSR or hydration build.
 
 ## Status
 

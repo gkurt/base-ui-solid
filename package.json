@@ -1,13 +1,277 @@
 {
-  "name": "base-ui-solid",
-  "version": "0.0.1",
-  "private": true,
+  "name": "@gkurt/base-ui-solid",
+  "version": "0.1.0",
   "type": "module",
-  "description": "Prototype port of Base UI (mui/base-ui) headless components to SolidJS",
-  "main": "src/index.ts",
+  "description": "Unofficial SolidJS port of Base UI (@base-ui/react): unstyled, accessible UI components for Solid 2.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gkurt/base-ui-solid.git"
+  },
+  "keywords": [
+    "solid",
+    "solidjs",
+    "base-ui",
+    "headless",
+    "unstyled",
+    "components",
+    "accessibility"
+  ],
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "main": "./dist/esm/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "solid": "./dist/source/index.js",
+      "default": "./dist/esm/index.js"
+    },
+    "./accordion": {
+      "types": "./dist/types/accordion/index.d.ts",
+      "solid": "./dist/source/accordion/index.js",
+      "default": "./dist/esm/accordion/index.js"
+    },
+    "./alert-dialog": {
+      "types": "./dist/types/alert-dialog/index.d.ts",
+      "solid": "./dist/source/alert-dialog/index.js",
+      "default": "./dist/esm/alert-dialog/index.js"
+    },
+    "./autocomplete": {
+      "types": "./dist/types/autocomplete/index.d.ts",
+      "solid": "./dist/source/autocomplete/index.js",
+      "default": "./dist/esm/autocomplete/index.js"
+    },
+    "./avatar": {
+      "types": "./dist/types/avatar/index.d.ts",
+      "solid": "./dist/source/avatar/index.js",
+      "default": "./dist/esm/avatar/index.js"
+    },
+    "./button": {
+      "types": "./dist/types/button/index.d.ts",
+      "solid": "./dist/source/button/index.js",
+      "default": "./dist/esm/button/index.js"
+    },
+    "./checkbox": {
+      "types": "./dist/types/checkbox/index.d.ts",
+      "solid": "./dist/source/checkbox/index.js",
+      "default": "./dist/esm/checkbox/index.js"
+    },
+    "./checkbox-group": {
+      "types": "./dist/types/checkbox-group/index.d.ts",
+      "solid": "./dist/source/checkbox-group/index.js",
+      "default": "./dist/esm/checkbox-group/index.js"
+    },
+    "./collapsible": {
+      "types": "./dist/types/collapsible/index.d.ts",
+      "solid": "./dist/source/collapsible/index.js",
+      "default": "./dist/esm/collapsible/index.js"
+    },
+    "./combobox": {
+      "types": "./dist/types/combobox/index.d.ts",
+      "solid": "./dist/source/combobox/index.js",
+      "default": "./dist/esm/combobox/index.js"
+    },
+    "./context-menu": {
+      "types": "./dist/types/context-menu/index.d.ts",
+      "solid": "./dist/source/context-menu/index.js",
+      "default": "./dist/esm/context-menu/index.js"
+    },
+    "./csp-provider": {
+      "types": "./dist/types/csp-provider/index.d.ts",
+      "solid": "./dist/source/csp-provider/index.js",
+      "default": "./dist/esm/csp-provider/index.js"
+    },
+    "./dialog": {
+      "types": "./dist/types/dialog/index.d.ts",
+      "solid": "./dist/source/dialog/index.js",
+      "default": "./dist/esm/dialog/index.js"
+    },
+    "./direction-provider": {
+      "types": "./dist/types/direction-provider/index.d.ts",
+      "solid": "./dist/source/direction-provider/index.js",
+      "default": "./dist/esm/direction-provider/index.js"
+    },
+    "./drawer": {
+      "types": "./dist/types/drawer/index.d.ts",
+      "solid": "./dist/source/drawer/index.js",
+      "default": "./dist/esm/drawer/index.js"
+    },
+    "./field": {
+      "types": "./dist/types/field/index.d.ts",
+      "solid": "./dist/source/field/index.js",
+      "default": "./dist/esm/field/index.js"
+    },
+    "./fieldset": {
+      "types": "./dist/types/fieldset/index.d.ts",
+      "solid": "./dist/source/fieldset/index.js",
+      "default": "./dist/esm/fieldset/index.js"
+    },
+    "./form": {
+      "types": "./dist/types/form/index.d.ts",
+      "solid": "./dist/source/form/index.js",
+      "default": "./dist/esm/form/index.js"
+    },
+    "./input": {
+      "types": "./dist/types/input/index.d.ts",
+      "solid": "./dist/source/input/index.js",
+      "default": "./dist/esm/input/index.js"
+    },
+    "./listbox": {
+      "types": "./dist/types/listbox/index.d.ts",
+      "solid": "./dist/source/listbox/index.js",
+      "default": "./dist/esm/listbox/index.js"
+    },
+    "./menu": {
+      "types": "./dist/types/menu/index.d.ts",
+      "solid": "./dist/source/menu/index.js",
+      "default": "./dist/esm/menu/index.js"
+    },
+    "./menubar": {
+      "types": "./dist/types/menubar/index.d.ts",
+      "solid": "./dist/source/menubar/index.js",
+      "default": "./dist/esm/menubar/index.js"
+    },
+    "./merge-props": {
+      "types": "./dist/types/merge-props/index.d.ts",
+      "solid": "./dist/source/merge-props/index.js",
+      "default": "./dist/esm/merge-props/index.js"
+    },
+    "./meter": {
+      "types": "./dist/types/meter/index.d.ts",
+      "solid": "./dist/source/meter/index.js",
+      "default": "./dist/esm/meter/index.js"
+    },
+    "./navigation-menu": {
+      "types": "./dist/types/navigation-menu/index.d.ts",
+      "solid": "./dist/source/navigation-menu/index.js",
+      "default": "./dist/esm/navigation-menu/index.js"
+    },
+    "./number-field": {
+      "types": "./dist/types/number-field/index.d.ts",
+      "solid": "./dist/source/number-field/index.js",
+      "default": "./dist/esm/number-field/index.js"
+    },
+    "./otp-field": {
+      "types": "./dist/types/otp-field/index.d.ts",
+      "solid": "./dist/source/otp-field/index.js",
+      "default": "./dist/esm/otp-field/index.js"
+    },
+    "./password-field": {
+      "types": "./dist/types/password-field/index.d.ts",
+      "solid": "./dist/source/password-field/index.js",
+      "default": "./dist/esm/password-field/index.js"
+    },
+    "./popover": {
+      "types": "./dist/types/popover/index.d.ts",
+      "solid": "./dist/source/popover/index.js",
+      "default": "./dist/esm/popover/index.js"
+    },
+    "./preview-card": {
+      "types": "./dist/types/preview-card/index.d.ts",
+      "solid": "./dist/source/preview-card/index.js",
+      "default": "./dist/esm/preview-card/index.js"
+    },
+    "./progress": {
+      "types": "./dist/types/progress/index.d.ts",
+      "solid": "./dist/source/progress/index.js",
+      "default": "./dist/esm/progress/index.js"
+    },
+    "./radio": {
+      "types": "./dist/types/radio/index.d.ts",
+      "solid": "./dist/source/radio/index.js",
+      "default": "./dist/esm/radio/index.js"
+    },
+    "./radio-group": {
+      "types": "./dist/types/radio-group/index.d.ts",
+      "solid": "./dist/source/radio-group/index.js",
+      "default": "./dist/esm/radio-group/index.js"
+    },
+    "./scroll-area": {
+      "types": "./dist/types/scroll-area/index.d.ts",
+      "solid": "./dist/source/scroll-area/index.js",
+      "default": "./dist/esm/scroll-area/index.js"
+    },
+    "./select": {
+      "types": "./dist/types/select/index.d.ts",
+      "solid": "./dist/source/select/index.js",
+      "default": "./dist/esm/select/index.js"
+    },
+    "./separator": {
+      "types": "./dist/types/separator/index.d.ts",
+      "solid": "./dist/source/separator/index.js",
+      "default": "./dist/esm/separator/index.js"
+    },
+    "./slider": {
+      "types": "./dist/types/slider/index.d.ts",
+      "solid": "./dist/source/slider/index.js",
+      "default": "./dist/esm/slider/index.js"
+    },
+    "./switch": {
+      "types": "./dist/types/switch/index.d.ts",
+      "solid": "./dist/source/switch/index.js",
+      "default": "./dist/esm/switch/index.js"
+    },
+    "./tabs": {
+      "types": "./dist/types/tabs/index.d.ts",
+      "solid": "./dist/source/tabs/index.js",
+      "default": "./dist/esm/tabs/index.js"
+    },
+    "./toast": {
+      "types": "./dist/types/toast/index.d.ts",
+      "solid": "./dist/source/toast/index.js",
+      "default": "./dist/esm/toast/index.js"
+    },
+    "./toggle": {
+      "types": "./dist/types/toggle/index.d.ts",
+      "solid": "./dist/source/toggle/index.js",
+      "default": "./dist/esm/toggle/index.js"
+    },
+    "./toggle-group": {
+      "types": "./dist/types/toggle-group/index.d.ts",
+      "solid": "./dist/source/toggle-group/index.js",
+      "default": "./dist/esm/toggle-group/index.js"
+    },
+    "./toolbar": {
+      "types": "./dist/types/toolbar/index.d.ts",
+      "solid": "./dist/source/toolbar/index.js",
+      "default": "./dist/esm/toolbar/index.js"
+    },
+    "./tooltip": {
+      "types": "./dist/types/tooltip/index.d.ts",
+      "solid": "./dist/source/tooltip/index.js",
+      "default": "./dist/esm/tooltip/index.js"
+    },
+    "./types": {
+      "types": "./dist/types/types/index.d.ts",
+      "solid": "./dist/source/types/index.js",
+      "default": "./dist/esm/types/index.js"
+    },
+    "./unstable-use-media-query": {
+      "types": "./dist/types/unstable-use-media-query/index.d.ts",
+      "solid": "./dist/source/unstable-use-media-query/index.js",
+      "default": "./dist/esm/unstable-use-media-query/index.js"
+    },
+    "./use-render": {
+      "types": "./dist/types/use-render/index.d.ts",
+      "solid": "./dist/source/use-render/index.js",
+      "default": "./dist/esm/use-render/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build.mjs",
+    "build:playground": "vite build",
+    "prepack": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p test/tsconfig.json",
     "test": "pnpm test:chromium",
     "test:e2e": "cross-env NODE_ENV=production pnpm test:e2e:build && concurrently --success first --kill-others \"pnpm test:e2e:run\" \"pnpm test:e2e:server\"",
@@ -29,12 +293,14 @@
     "test:firefox": "cross-env VITEST_ENV=firefox pnpm test:_unit",
     "test:webkit": "cross-env VITEST_ENV=webkit pnpm test:_unit"
   },
+  "peerDependencies": {
+    "solid-js": "^2.0.5",
+    "@solidjs/web": "^2.0.5"
+  },
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
     "@floating-ui/utils": "^0.2.12",
-    "@solidjs/web": "^2.0.5",
-    "reselect": "^5.3.0",
-    "solid-js": "^2.0.5"
+    "reselect": "^5.3.0"
   },
   "devDependencies": {
     "@babel/core": "^8.1.8",
@@ -47,6 +313,7 @@
     "@solidjs/router": "2.0.1",
     "@solidjs/testing-library": "1.0.0-rc.2",
     "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.10.0",
     "@testing-library/user-event": "^14.6.15",
@@ -60,6 +327,7 @@
     "luxon": "3.7.2",
     "playwright": "1.65.1",
     "serve": "14.2.8",
+    "solid-js": "^2.0.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
