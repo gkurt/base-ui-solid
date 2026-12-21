@@ -7,18 +7,23 @@
 // mount become `onSettled` in a descendant. Payload render functions read `state.payload` where it
 // renders.
 //
+// `hydrates a detached trigger from the stable fallback store` renders
+// DialogRoot.detached-triggers.fixtures.tsx on the server.
+//
 // Dropped (React-only):
 // - `does not re-render inactive triggers` (2 cases): counts React re-renders of a trigger's
 //   `render` function; Solid components and render functions run once.
-// - `hydrates a detached trigger from the stable fallback store` and `keeps the server snapshot
-//   stable when the root closes before a delayed trigger hydrates`: SSR / hydration / Suspense.
+// - `keeps the server snapshot stable when the root closes before a delayed trigger hydrates`: it
+//   suspends one React Suspense boundary during hydration while the rest hydrates (selective
+//   hydration), which has no counterpart in a Solid hydration.
 // - `does not attach a replacement root store from an abandoned transition render`:
 //   `useTransition` + Suspense render abandonment.
 // - `keeps the root attached through Strict Mode effect replay`: Strict Mode.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal, onSettled, Show } from 'solid-js';
-import { flush, render, screen, waitFor, within } from 'test-utils';
+import { flush, render, renderToString, screen, waitFor, within } from 'test-utils';
+import { DefaultOpenDetachedTrigger } from './DialogRoot.detached-triggers.fixtures';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { Dialog } from '..';
 import { Popover } from '../../popover';
@@ -241,6 +246,21 @@ describe('<Dialog.Root />', () => {
   });
 
   describe('handle-backed root ownership', () => {
+    it('hydrates a detached trigger from the stable fallback store', async () => {
+      const { hydrate } = await renderToString(DefaultOpenDetachedTrigger);
+
+      const trigger = screen.getByRole('button', { name: 'Trigger' });
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger).not.toHaveAttribute('data-popup-open');
+
+      hydrate();
+
+      await waitFor(() => {
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      });
+      expect(trigger).toHaveAttribute('data-popup-open');
+    });
+
     it('opens from a descendant layout effect on initial mount', async () => {
       const handle = Dialog.createHandle();
       const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -8,8 +8,9 @@
 // where it renders.
 // Dropped:
 // - 'keeps a default-open root open until its detached trigger hydrates' and 'keeps an open root
-//   open when ownership moves to a trigger that has not hydrated' (`skipIf(!isJSDOM)`): React SSR
-//   hydration / Suspense.
+//   open when ownership moves to a trigger that has not hydrated' (`skipIf(!isJSDOM)`): they hold
+//   back part of the tree during hydration (a suspended React Suspense boundary, a second React
+//   root hydrated later), which has no counterpart in a Solid hydration.
 // - `does not re-render inactive triggers` keeps its four cases, but in Solid a render function
 //   runs once, so the counter only shows that the bystander trigger was not re-created.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
