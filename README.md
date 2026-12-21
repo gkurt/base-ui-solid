@@ -48,7 +48,7 @@ Use the [Base UI docs](https://base-ui.com/react/overview/quick-start) as the re
 - Refs passed as props (`actionsRef`, `inputRef`, `initialFocus`...) are functions or `{ current }` objects.
 - Attributes use Solid's names (`tabindex`, `for`, `autofocus`); style objects use CSS property names with units.
 - Text inputs fire `onInput` per keystroke (Solid's `onChange` is the native `change` event).
-- Server rendering: components render on the server and hydrate, through the package's `solid` export condition (compiled by your app's Solid plugin, as in SolidStart). Upstream's hydration behaviour is ported (the pre-hydration scripts of `Tabs.Indicator` and `Slider.Thumb`, formatting with `en-US` until hydrated, label links and form names before hydration), with its server-rendering tests (`renderToString` in `test/utils.ts`).
+- Server rendering: components render on the server and hydrate. Apps with the Solid plugin (SolidStart, Vite) compile the package's `solid` export condition themselves; other tooling gets precompiled builds, a server build for the `node`, `worker` and `deno` conditions and a hydratable DOM build for `browser`, resolved as `solid-js` and `@solidjs/web` resolve theirs (`pnpm test:package` checks both ways). Upstream's hydration behaviour is ported (the pre-hydration scripts of `Tabs.Indicator` and `Slider.Thumb`, formatting with `en-US` until hydrated, label links and form names before hydration), with its server-rendering tests (`renderToString` in `test/utils.ts`).
 
 ## Components
 

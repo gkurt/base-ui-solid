@@ -31,236 +31,424 @@
     ".": {
       "types": "./dist/types/index.d.ts",
       "solid": "./dist/source/index.js",
+      "worker": "./dist/server/index.js",
+      "browser": "./dist/esm/index.js",
+      "deno": "./dist/server/index.js",
+      "node": "./dist/server/index.js",
       "default": "./dist/esm/index.js"
     },
     "./accordion": {
       "types": "./dist/types/accordion/index.d.ts",
       "solid": "./dist/source/accordion/index.js",
+      "worker": "./dist/server/accordion/index.js",
+      "browser": "./dist/esm/accordion/index.js",
+      "deno": "./dist/server/accordion/index.js",
+      "node": "./dist/server/accordion/index.js",
       "default": "./dist/esm/accordion/index.js"
     },
     "./alert-dialog": {
       "types": "./dist/types/alert-dialog/index.d.ts",
       "solid": "./dist/source/alert-dialog/index.js",
+      "worker": "./dist/server/alert-dialog/index.js",
+      "browser": "./dist/esm/alert-dialog/index.js",
+      "deno": "./dist/server/alert-dialog/index.js",
+      "node": "./dist/server/alert-dialog/index.js",
       "default": "./dist/esm/alert-dialog/index.js"
     },
     "./autocomplete": {
       "types": "./dist/types/autocomplete/index.d.ts",
       "solid": "./dist/source/autocomplete/index.js",
+      "worker": "./dist/server/autocomplete/index.js",
+      "browser": "./dist/esm/autocomplete/index.js",
+      "deno": "./dist/server/autocomplete/index.js",
+      "node": "./dist/server/autocomplete/index.js",
       "default": "./dist/esm/autocomplete/index.js"
     },
     "./avatar": {
       "types": "./dist/types/avatar/index.d.ts",
       "solid": "./dist/source/avatar/index.js",
+      "worker": "./dist/server/avatar/index.js",
+      "browser": "./dist/esm/avatar/index.js",
+      "deno": "./dist/server/avatar/index.js",
+      "node": "./dist/server/avatar/index.js",
       "default": "./dist/esm/avatar/index.js"
     },
     "./button": {
       "types": "./dist/types/button/index.d.ts",
       "solid": "./dist/source/button/index.js",
+      "worker": "./dist/server/button/index.js",
+      "browser": "./dist/esm/button/index.js",
+      "deno": "./dist/server/button/index.js",
+      "node": "./dist/server/button/index.js",
       "default": "./dist/esm/button/index.js"
     },
     "./checkbox": {
       "types": "./dist/types/checkbox/index.d.ts",
       "solid": "./dist/source/checkbox/index.js",
+      "worker": "./dist/server/checkbox/index.js",
+      "browser": "./dist/esm/checkbox/index.js",
+      "deno": "./dist/server/checkbox/index.js",
+      "node": "./dist/server/checkbox/index.js",
       "default": "./dist/esm/checkbox/index.js"
     },
     "./checkbox-group": {
       "types": "./dist/types/checkbox-group/index.d.ts",
       "solid": "./dist/source/checkbox-group/index.js",
+      "worker": "./dist/server/checkbox-group/index.js",
+      "browser": "./dist/esm/checkbox-group/index.js",
+      "deno": "./dist/server/checkbox-group/index.js",
+      "node": "./dist/server/checkbox-group/index.js",
       "default": "./dist/esm/checkbox-group/index.js"
     },
     "./collapsible": {
       "types": "./dist/types/collapsible/index.d.ts",
       "solid": "./dist/source/collapsible/index.js",
+      "worker": "./dist/server/collapsible/index.js",
+      "browser": "./dist/esm/collapsible/index.js",
+      "deno": "./dist/server/collapsible/index.js",
+      "node": "./dist/server/collapsible/index.js",
       "default": "./dist/esm/collapsible/index.js"
     },
     "./combobox": {
       "types": "./dist/types/combobox/index.d.ts",
       "solid": "./dist/source/combobox/index.js",
+      "worker": "./dist/server/combobox/index.js",
+      "browser": "./dist/esm/combobox/index.js",
+      "deno": "./dist/server/combobox/index.js",
+      "node": "./dist/server/combobox/index.js",
       "default": "./dist/esm/combobox/index.js"
     },
     "./context-menu": {
       "types": "./dist/types/context-menu/index.d.ts",
       "solid": "./dist/source/context-menu/index.js",
+      "worker": "./dist/server/context-menu/index.js",
+      "browser": "./dist/esm/context-menu/index.js",
+      "deno": "./dist/server/context-menu/index.js",
+      "node": "./dist/server/context-menu/index.js",
       "default": "./dist/esm/context-menu/index.js"
     },
     "./csp-provider": {
       "types": "./dist/types/csp-provider/index.d.ts",
       "solid": "./dist/source/csp-provider/index.js",
+      "worker": "./dist/server/csp-provider/index.js",
+      "browser": "./dist/esm/csp-provider/index.js",
+      "deno": "./dist/server/csp-provider/index.js",
+      "node": "./dist/server/csp-provider/index.js",
       "default": "./dist/esm/csp-provider/index.js"
     },
     "./dialog": {
       "types": "./dist/types/dialog/index.d.ts",
       "solid": "./dist/source/dialog/index.js",
+      "worker": "./dist/server/dialog/index.js",
+      "browser": "./dist/esm/dialog/index.js",
+      "deno": "./dist/server/dialog/index.js",
+      "node": "./dist/server/dialog/index.js",
       "default": "./dist/esm/dialog/index.js"
     },
     "./direction-provider": {
       "types": "./dist/types/direction-provider/index.d.ts",
       "solid": "./dist/source/direction-provider/index.js",
+      "worker": "./dist/server/direction-provider/index.js",
+      "browser": "./dist/esm/direction-provider/index.js",
+      "deno": "./dist/server/direction-provider/index.js",
+      "node": "./dist/server/direction-provider/index.js",
       "default": "./dist/esm/direction-provider/index.js"
     },
     "./drawer": {
       "types": "./dist/types/drawer/index.d.ts",
       "solid": "./dist/source/drawer/index.js",
+      "worker": "./dist/server/drawer/index.js",
+      "browser": "./dist/esm/drawer/index.js",
+      "deno": "./dist/server/drawer/index.js",
+      "node": "./dist/server/drawer/index.js",
       "default": "./dist/esm/drawer/index.js"
     },
     "./field": {
       "types": "./dist/types/field/index.d.ts",
       "solid": "./dist/source/field/index.js",
+      "worker": "./dist/server/field/index.js",
+      "browser": "./dist/esm/field/index.js",
+      "deno": "./dist/server/field/index.js",
+      "node": "./dist/server/field/index.js",
       "default": "./dist/esm/field/index.js"
     },
     "./fieldset": {
       "types": "./dist/types/fieldset/index.d.ts",
       "solid": "./dist/source/fieldset/index.js",
+      "worker": "./dist/server/fieldset/index.js",
+      "browser": "./dist/esm/fieldset/index.js",
+      "deno": "./dist/server/fieldset/index.js",
+      "node": "./dist/server/fieldset/index.js",
       "default": "./dist/esm/fieldset/index.js"
     },
     "./form": {
       "types": "./dist/types/form/index.d.ts",
       "solid": "./dist/source/form/index.js",
+      "worker": "./dist/server/form/index.js",
+      "browser": "./dist/esm/form/index.js",
+      "deno": "./dist/server/form/index.js",
+      "node": "./dist/server/form/index.js",
       "default": "./dist/esm/form/index.js"
     },
     "./input": {
       "types": "./dist/types/input/index.d.ts",
       "solid": "./dist/source/input/index.js",
+      "worker": "./dist/server/input/index.js",
+      "browser": "./dist/esm/input/index.js",
+      "deno": "./dist/server/input/index.js",
+      "node": "./dist/server/input/index.js",
       "default": "./dist/esm/input/index.js"
     },
     "./listbox": {
       "types": "./dist/types/listbox/index.d.ts",
       "solid": "./dist/source/listbox/index.js",
+      "worker": "./dist/server/listbox/index.js",
+      "browser": "./dist/esm/listbox/index.js",
+      "deno": "./dist/server/listbox/index.js",
+      "node": "./dist/server/listbox/index.js",
       "default": "./dist/esm/listbox/index.js"
     },
     "./menu": {
       "types": "./dist/types/menu/index.d.ts",
       "solid": "./dist/source/menu/index.js",
+      "worker": "./dist/server/menu/index.js",
+      "browser": "./dist/esm/menu/index.js",
+      "deno": "./dist/server/menu/index.js",
+      "node": "./dist/server/menu/index.js",
       "default": "./dist/esm/menu/index.js"
     },
     "./menubar": {
       "types": "./dist/types/menubar/index.d.ts",
       "solid": "./dist/source/menubar/index.js",
+      "worker": "./dist/server/menubar/index.js",
+      "browser": "./dist/esm/menubar/index.js",
+      "deno": "./dist/server/menubar/index.js",
+      "node": "./dist/server/menubar/index.js",
       "default": "./dist/esm/menubar/index.js"
     },
     "./merge-props": {
       "types": "./dist/types/merge-props/index.d.ts",
       "solid": "./dist/source/merge-props/index.js",
+      "worker": "./dist/server/merge-props/index.js",
+      "browser": "./dist/esm/merge-props/index.js",
+      "deno": "./dist/server/merge-props/index.js",
+      "node": "./dist/server/merge-props/index.js",
       "default": "./dist/esm/merge-props/index.js"
     },
     "./meter": {
       "types": "./dist/types/meter/index.d.ts",
       "solid": "./dist/source/meter/index.js",
+      "worker": "./dist/server/meter/index.js",
+      "browser": "./dist/esm/meter/index.js",
+      "deno": "./dist/server/meter/index.js",
+      "node": "./dist/server/meter/index.js",
       "default": "./dist/esm/meter/index.js"
     },
     "./navigation-menu": {
       "types": "./dist/types/navigation-menu/index.d.ts",
       "solid": "./dist/source/navigation-menu/index.js",
+      "worker": "./dist/server/navigation-menu/index.js",
+      "browser": "./dist/esm/navigation-menu/index.js",
+      "deno": "./dist/server/navigation-menu/index.js",
+      "node": "./dist/server/navigation-menu/index.js",
       "default": "./dist/esm/navigation-menu/index.js"
     },
     "./number-field": {
       "types": "./dist/types/number-field/index.d.ts",
       "solid": "./dist/source/number-field/index.js",
+      "worker": "./dist/server/number-field/index.js",
+      "browser": "./dist/esm/number-field/index.js",
+      "deno": "./dist/server/number-field/index.js",
+      "node": "./dist/server/number-field/index.js",
       "default": "./dist/esm/number-field/index.js"
     },
     "./otp-field": {
       "types": "./dist/types/otp-field/index.d.ts",
       "solid": "./dist/source/otp-field/index.js",
+      "worker": "./dist/server/otp-field/index.js",
+      "browser": "./dist/esm/otp-field/index.js",
+      "deno": "./dist/server/otp-field/index.js",
+      "node": "./dist/server/otp-field/index.js",
       "default": "./dist/esm/otp-field/index.js"
     },
     "./password-field": {
       "types": "./dist/types/password-field/index.d.ts",
       "solid": "./dist/source/password-field/index.js",
+      "worker": "./dist/server/password-field/index.js",
+      "browser": "./dist/esm/password-field/index.js",
+      "deno": "./dist/server/password-field/index.js",
+      "node": "./dist/server/password-field/index.js",
       "default": "./dist/esm/password-field/index.js"
     },
     "./popover": {
       "types": "./dist/types/popover/index.d.ts",
       "solid": "./dist/source/popover/index.js",
+      "worker": "./dist/server/popover/index.js",
+      "browser": "./dist/esm/popover/index.js",
+      "deno": "./dist/server/popover/index.js",
+      "node": "./dist/server/popover/index.js",
       "default": "./dist/esm/popover/index.js"
     },
     "./preview-card": {
       "types": "./dist/types/preview-card/index.d.ts",
       "solid": "./dist/source/preview-card/index.js",
+      "worker": "./dist/server/preview-card/index.js",
+      "browser": "./dist/esm/preview-card/index.js",
+      "deno": "./dist/server/preview-card/index.js",
+      "node": "./dist/server/preview-card/index.js",
       "default": "./dist/esm/preview-card/index.js"
     },
     "./progress": {
       "types": "./dist/types/progress/index.d.ts",
       "solid": "./dist/source/progress/index.js",
+      "worker": "./dist/server/progress/index.js",
+      "browser": "./dist/esm/progress/index.js",
+      "deno": "./dist/server/progress/index.js",
+      "node": "./dist/server/progress/index.js",
       "default": "./dist/esm/progress/index.js"
     },
     "./radio": {
       "types": "./dist/types/radio/index.d.ts",
       "solid": "./dist/source/radio/index.js",
+      "worker": "./dist/server/radio/index.js",
+      "browser": "./dist/esm/radio/index.js",
+      "deno": "./dist/server/radio/index.js",
+      "node": "./dist/server/radio/index.js",
       "default": "./dist/esm/radio/index.js"
     },
     "./radio-group": {
       "types": "./dist/types/radio-group/index.d.ts",
       "solid": "./dist/source/radio-group/index.js",
+      "worker": "./dist/server/radio-group/index.js",
+      "browser": "./dist/esm/radio-group/index.js",
+      "deno": "./dist/server/radio-group/index.js",
+      "node": "./dist/server/radio-group/index.js",
       "default": "./dist/esm/radio-group/index.js"
     },
     "./scroll-area": {
       "types": "./dist/types/scroll-area/index.d.ts",
       "solid": "./dist/source/scroll-area/index.js",
+      "worker": "./dist/server/scroll-area/index.js",
+      "browser": "./dist/esm/scroll-area/index.js",
+      "deno": "./dist/server/scroll-area/index.js",
+      "node": "./dist/server/scroll-area/index.js",
       "default": "./dist/esm/scroll-area/index.js"
     },
     "./select": {
       "types": "./dist/types/select/index.d.ts",
       "solid": "./dist/source/select/index.js",
+      "worker": "./dist/server/select/index.js",
+      "browser": "./dist/esm/select/index.js",
+      "deno": "./dist/server/select/index.js",
+      "node": "./dist/server/select/index.js",
       "default": "./dist/esm/select/index.js"
     },
     "./separator": {
       "types": "./dist/types/separator/index.d.ts",
       "solid": "./dist/source/separator/index.js",
+      "worker": "./dist/server/separator/index.js",
+      "browser": "./dist/esm/separator/index.js",
+      "deno": "./dist/server/separator/index.js",
+      "node": "./dist/server/separator/index.js",
       "default": "./dist/esm/separator/index.js"
     },
     "./slider": {
       "types": "./dist/types/slider/index.d.ts",
       "solid": "./dist/source/slider/index.js",
+      "worker": "./dist/server/slider/index.js",
+      "browser": "./dist/esm/slider/index.js",
+      "deno": "./dist/server/slider/index.js",
+      "node": "./dist/server/slider/index.js",
       "default": "./dist/esm/slider/index.js"
     },
     "./switch": {
       "types": "./dist/types/switch/index.d.ts",
       "solid": "./dist/source/switch/index.js",
+      "worker": "./dist/server/switch/index.js",
+      "browser": "./dist/esm/switch/index.js",
+      "deno": "./dist/server/switch/index.js",
+      "node": "./dist/server/switch/index.js",
       "default": "./dist/esm/switch/index.js"
     },
     "./tabs": {
       "types": "./dist/types/tabs/index.d.ts",
       "solid": "./dist/source/tabs/index.js",
+      "worker": "./dist/server/tabs/index.js",
+      "browser": "./dist/esm/tabs/index.js",
+      "deno": "./dist/server/tabs/index.js",
+      "node": "./dist/server/tabs/index.js",
       "default": "./dist/esm/tabs/index.js"
     },
     "./toast": {
       "types": "./dist/types/toast/index.d.ts",
       "solid": "./dist/source/toast/index.js",
+      "worker": "./dist/server/toast/index.js",
+      "browser": "./dist/esm/toast/index.js",
+      "deno": "./dist/server/toast/index.js",
+      "node": "./dist/server/toast/index.js",
       "default": "./dist/esm/toast/index.js"
     },
     "./toggle": {
       "types": "./dist/types/toggle/index.d.ts",
       "solid": "./dist/source/toggle/index.js",
+      "worker": "./dist/server/toggle/index.js",
+      "browser": "./dist/esm/toggle/index.js",
+      "deno": "./dist/server/toggle/index.js",
+      "node": "./dist/server/toggle/index.js",
       "default": "./dist/esm/toggle/index.js"
     },
     "./toggle-group": {
       "types": "./dist/types/toggle-group/index.d.ts",
       "solid": "./dist/source/toggle-group/index.js",
+      "worker": "./dist/server/toggle-group/index.js",
+      "browser": "./dist/esm/toggle-group/index.js",
+      "deno": "./dist/server/toggle-group/index.js",
+      "node": "./dist/server/toggle-group/index.js",
       "default": "./dist/esm/toggle-group/index.js"
     },
     "./toolbar": {
       "types": "./dist/types/toolbar/index.d.ts",
       "solid": "./dist/source/toolbar/index.js",
+      "worker": "./dist/server/toolbar/index.js",
+      "browser": "./dist/esm/toolbar/index.js",
+      "deno": "./dist/server/toolbar/index.js",
+      "node": "./dist/server/toolbar/index.js",
       "default": "./dist/esm/toolbar/index.js"
     },
     "./tooltip": {
       "types": "./dist/types/tooltip/index.d.ts",
       "solid": "./dist/source/tooltip/index.js",
+      "worker": "./dist/server/tooltip/index.js",
+      "browser": "./dist/esm/tooltip/index.js",
+      "deno": "./dist/server/tooltip/index.js",
+      "node": "./dist/server/tooltip/index.js",
       "default": "./dist/esm/tooltip/index.js"
     },
     "./types": {
       "types": "./dist/types/types/index.d.ts",
       "solid": "./dist/source/types/index.js",
+      "worker": "./dist/server/types/index.js",
+      "browser": "./dist/esm/types/index.js",
+      "deno": "./dist/server/types/index.js",
+      "node": "./dist/server/types/index.js",
       "default": "./dist/esm/types/index.js"
     },
     "./unstable-use-media-query": {
       "types": "./dist/types/unstable-use-media-query/index.d.ts",
       "solid": "./dist/source/unstable-use-media-query/index.js",
+      "worker": "./dist/server/unstable-use-media-query/index.js",
+      "browser": "./dist/esm/unstable-use-media-query/index.js",
+      "deno": "./dist/server/unstable-use-media-query/index.js",
+      "node": "./dist/server/unstable-use-media-query/index.js",
       "default": "./dist/esm/unstable-use-media-query/index.js"
     },
     "./use-render": {
       "types": "./dist/types/use-render/index.d.ts",
       "solid": "./dist/source/use-render/index.js",
+      "worker": "./dist/server/use-render/index.js",
+      "browser": "./dist/esm/use-render/index.js",
+      "deno": "./dist/server/use-render/index.js",
+      "node": "./dist/server/use-render/index.js",
       "default": "./dist/esm/use-render/index.js"
     },
     "./package.json": "./package.json"
@@ -287,6 +475,7 @@
     "test:regressions:server": "serve test/regressions -p 5173",
     "pretest:screen-reader": "guidepup install",
     "test:ssr": "node test/ssr/run.mjs",
+    "test:package": "node test/package/run.mjs",
     "test:screen-reader": "playwright test --config test/screen-reader/playwright.config.ts",
     "test:screen-reader:setup": "guidepup setup",
     "test:_unit": "cross-env TZ=UTC vitest",

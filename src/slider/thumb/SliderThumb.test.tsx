@@ -1708,6 +1708,23 @@ describe('<Slider.Thumb />', () => {
       expect(thumbs[thumbs.length - 1].contains(scripts[0])).toBe(true);
     });
 
+    // Solid: upstream checks the removal for `Tabs.Indicator` only.
+    it('removes the pre-hydration script once hydrated', async () => {
+      const { container, hydrate, warnings } = await renderToString(SingleThumbSlider, {
+        thumbAlignment: 'edge',
+      });
+      expect(warnings).toEqual([]);
+      // eslint-disable-next-line testing-library/no-container -- script elements have no accessible role
+      expect(container.querySelector('script')).not.toBe(null);
+
+      hydrate();
+
+      await waitFor(() => {
+        // eslint-disable-next-line testing-library/no-container -- script elements have no accessible role
+        expect(container.querySelector('script')).toBe(null);
+      });
+    });
+
     it('multiple thumbs', async () => {
       await renderToString(RangeSlider);
 

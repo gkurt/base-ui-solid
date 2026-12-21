@@ -3,7 +3,10 @@
 //
 //   dist/source  JSX preserved, for the `solid` export condition: the app's Solid compiler
 //                compiles it, as Solid libraries ship.
-//   dist/esm     compiled with @solidjs/vite-plugin, for tooling without the Solid compiler.
+//   dist/esm     compiled for the DOM (hydratable), for tooling without the Solid compiler: the
+//                `browser` and `default` conditions.
+//   dist/server  compiled for the server (hydratable), for the `node`, `worker` and `deno`
+//                conditions, as `solid-js` and `@solidjs/web` resolve their own server builds.
 //   dist/types   declarations (tsc -p tsconfig.build.json).
 //
 // Both JS builds keep one file per module (preserveModules), so subpath imports and
@@ -34,12 +37,14 @@ export function getEntries() {
 
 const isExternal = (id) => !id.startsWith('.') && !id.startsWith('\0') && !path.isAbsolute(id);
 
-async function buildJs(outDir, { compile }) {
+async function buildJs(outDir, { compile, server = false }) {
   await build({
     configFile: false,
     root,
     logLevel: 'warn',
-    plugins: compile ? [solid()] : [],
+    // `ssr: true` compiles hydratable output: the server build marks its markup with hydration
+    // keys, and the DOM build can claim that markup as well as render on its own.
+    plugins: compile ? [solid({ ssr: true })] : [],
     // Without the Solid plugin, Rolldown strips the types itself and leaves JSX as written.
     oxc: compile ? undefined : false,
     build: {
@@ -50,6 +55,7 @@ async function buildJs(outDir, { compile }) {
       sourcemap: compile,
       copyPublicDir: false,
       lib: { entry: getEntries(), formats: ['es'] },
+      ssr: server,
       rolldownOptions: {
         external: isExternal,
         ...(compile ? {} : { transform: { jsx: 'preserve' }, tsconfig: false }),
@@ -77,4 +83,5 @@ if (JSON.stringify(exported) !== JSON.stringify(expected)) {
 rmSync(dist, { recursive: true, force: true });
 await buildJs('source', { compile: false });
 await buildJs('esm', { compile: true });
+await buildJs('server', { compile: true, server: true });
 execFileSync(path.join(root, 'node_modules/.bin/tsc'), ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' });

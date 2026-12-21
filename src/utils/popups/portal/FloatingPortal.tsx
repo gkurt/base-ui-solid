@@ -14,7 +14,10 @@
 //   calls refs with `null`).
 import { createEffect, createContext, onCleanup, omit, Show, useContext } from 'solid-js';
 import type { Accessor } from 'solid-js';
-import { insert, installHostTagging, Portal } from '@solidjs/web';
+import { insert, Portal } from '@solidjs/web';
+// `installHostTagging` is client-only: the server build of `@solidjs/web` doesn't export it, so a
+// named import would fail to link on the server. `NodePortal` only runs on the client.
+import * as solidWeb from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { isNode } from '@floating-ui/utils/dom';
 import { addEventListener } from '../../../base-utils/addEventListener';
@@ -129,7 +132,7 @@ function NodePortal(props: { node: HTMLElement; children: JSX.Element }) {
   const end = ownerDocument.createTextNode('');
   node.appendChild(start);
   node.appendChild(end);
-  installHostTagging();
+  solidWeb.installHostTagging();
   insert(node, () => props.children, end, undefined, { host: () => node });
   onCleanup(() => {
     let current: Node | null = start;
