@@ -53,6 +53,6 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
-| E1 | Publish workflow on tag `v*` (GitHub Actions, runs gates, `npm publish --provenance`). | ⚠️ `.github/workflows/publish.yml` on `v*` tags. Trusted publisher was set for the old `@gkurt/solid-base-ui`; set it again for `solidjs-base-ui` after its 0.0.1 placeholder. | [x] |
+| E1 | Publish workflow on tag `v*` (GitHub Actions, runs gates, `npm publish --provenance`). | ✅ `.github/workflows/publish.yml` on `v*` tags; npm trusted publisher set for `solidjs-base-ui` from `gkurt/base-ui-solid` `publish.yml` (placeholder 0.0.1 published to claim the name) | [x] |
 | E2 | Git tag `v0.1.0` + GitHub release with the changelog. | ❌ | [x] |
 | E3 | Repo public (if currently private) with LICENSE in place first. | ⚠️ verify | [x] |
