@@ -1,13 +1,16 @@
 // Port of packages/react/src/utils/useFormatLocale.ts
-// React-only: isReactVersionAtLeast, useIsHydrating. Upstream formats with a fixed locale until
-// React hydration finishes (and keeps the runtime locale on React 17); without the hydration
-// hook this is upstream's `useFormatLocaleLegacy`, which returns the locale as is.
+// Solid: called once at setup; `locale` is an accessor and so is the result. Hydration is told
+// from a client-only mount by `useIsHydrating`. The React 17 fallback has no counterpart.
+import type { Accessor } from 'solid-js';
+import { useIsHydrating } from './useIsHydrating';
 
 /**
  * The server can't know the visitor's locale, so format with a fixed one until hydration finishes.
  * The server markup then matches the hydration render, and the visitor's locale is applied after.
- * React 17 can't tell hydration from a client-only mount, so it keeps the runtime locale.
  */
-export function useFormatLocale(locale: Intl.LocalesArgument | undefined) {
-  return locale;
+export function useFormatLocale(
+  locale: Accessor<Intl.LocalesArgument | undefined>,
+): Accessor<Intl.LocalesArgument | undefined> {
+  const isHydrating = useIsHydrating();
+  return () => locale() ?? (isHydrating() ? 'en-US' : undefined);
 }

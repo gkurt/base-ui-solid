@@ -25,7 +25,7 @@ export function ProgressValue(componentProps: ProgressValue.Props): JSX.Element 
   const context = useProgressRootContext();
   const { state } = context;
   // Resolved here rather than in Root, since this part can hydrate later, e.g. inside Suspense.
-  const formatLocale = () => useFormatLocale(context.locale);
+  const formatLocale = useFormatLocale(() => context.locale);
   const formattedValue = () =>
     formatRangeValue(context.clampedValue, context.percentageValue, formatLocale(), context.format);
 

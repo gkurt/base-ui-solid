@@ -27,7 +27,7 @@ export function SliderValue(componentProps: SliderValue.Props): JSX.Element {
   const context = useSliderRootContext();
   const { state } = context;
   // Resolved here rather than in Root, since this part can hydrate later, e.g. inside Suspense.
-  const formatLocale = () => useFormatLocale(context.locale);
+  const formatLocale = useFormatLocale(() => context.locale);
 
   const outputFor = () =>
     Array.from(context.thumbMap.values(), ({ inputId }) => inputId)

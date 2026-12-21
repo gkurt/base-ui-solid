@@ -3,13 +3,20 @@
 // - Upstream measures during render and re-renders on resize (`useForcedRerendering`). Here the
 //   measurement is a memo that tracks the selected value, the tab map, the list element and a
 //   version signal bumped by the list's resize observer.
-// - React-only: `PrehydrationScript`. `renderBeforeHydration` is accepted and ignored (no SSR
-//   hydration phase here), and `prehydrationScript.*` is not ported.
+// - Upstream measures with a `null` list element while hydrating (it is set from a ref after the
+//   commit), so it renders what the server did. Here the list element is known while hydrating,
+//   so the measurement waits for `useIsHydrating`: Solid doesn't write attributes while
+//   hydrating, and a measured `hidden`/`style` would otherwise keep the server's values.
+// - `renderBeforeHydration` is read once, at setup.
 // - Upstream returns `null` without a value; here the element renders inside `<Show>`.
 // - Solid-only: without a `render` prop the element is rendered with its attributes bound directly
 //   and the user's other props spread separately (see `utils/directProps.ts`). The style layers
 //   are still merged with `mergeProps`.
 import { createMemo, isStatic, omit, onSettled, Show, untrack } from 'solid-js';
+import { isServer } from '@solidjs/web';
+import { PrehydrationScript } from '../../internals/PrehydrationScript';
+import { useIsHydrating } from '../../utils/useIsHydrating';
+import { script as prehydrationScript } from './prehydrationScript.min';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import { createDirectProps, getOtherPropKeys, spreadOtherProps } from '../../utils/directProps';
 import { resolveClassName } from '../../utils/resolveClassName';
@@ -61,10 +68,12 @@ export function TabsIndicator(componentProps: TabsIndicator.Props): JSX.Element 
     return registerIndicatorUpdateListener(rerender);
   });
 
+  const isHydrating = useIsHydrating();
+
   const measurement = createMemo(() => {
     version();
     const value = rootContext.value;
-    const tabsListElement = listContext.tabsListElement;
+    const tabsListElement = isHydrating() ? null : listContext.tabsListElement;
 
     let activeTabPosition: TabsTab.Position | null = null;
     let activeTabSize: TabsTab.Size | null = null;
@@ -215,7 +224,16 @@ export function TabsIndicator(componentProps: TabsIndicator.Props): JSX.Element 
       });
     });
 
-  return <Show when={rootContext.value != null}>{renderElement()}</Show>;
+  const renderBeforeHydration = untrack(() => componentProps.renderBeforeHydration) ?? false;
+
+  return (
+    <Show when={rootContext.value != null}>
+      {renderElement()}
+      {renderBeforeHydration && (
+        <PrehydrationScript script={isServer ? prehydrationScript : ''} />
+      )}
+    </Show>
+  );
 }
 
 const DIRECT_PROPS = createDirectProps(

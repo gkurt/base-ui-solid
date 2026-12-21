@@ -45,7 +45,7 @@ export function MeterRoot(componentProps: MeterRoot.Props): JSX.Element {
   const min = () => componentProps.min ?? 0;
 
   const [labelId, setLabelId] = signal<string | undefined>();
-  const formatLocale = () => useFormatLocale(componentProps.locale);
+  const formatLocale = useFormatLocale(() => componentProps.locale);
 
   const derived = createMemo(() => {
     const valueProp = componentProps.value;

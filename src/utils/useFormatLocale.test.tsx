@@ -1,22 +1,29 @@
 // Port of packages/react/src/utils/useFormatLocale.test.tsx
-// Dropped: 'returns en-US until hydrated without a locale' and 'returns the passed locale while
-// hydrating' (`renderToString` + `hydrate`: SSR and React hydration; the port has no hydration
-// hook, see useFormatLocale.ts).
+// Solid: the hook returns an accessor; the server render runs in another process, so the cases
+// read the rendered locale instead of collecting every render's value.
 import { expect, describe, it } from 'vitest';
-import { render } from 'test-utils';
-import { useFormatLocale } from './useFormatLocale';
+import { render, renderToString, screen, waitFor } from 'test-utils';
+import { FormatLocaleProbe } from './useFormatLocale.fixtures';
 
 describe('useFormatLocale', () => {
   it('returns the runtime locale on the first client-only render', () => {
-    const locales: Array<Intl.LocalesArgument | undefined> = [];
+    render(() => <FormatLocaleProbe />);
 
-    function TestComponent() {
-      locales.push(useFormatLocale(undefined));
-      return null;
-    }
+    expect(screen.getByTestId('locale')).toHaveTextContent('undefined');
+  });
 
-    render(() => <TestComponent />);
+  it.each([
+    { name: 'en-US until hydrated without a locale', locale: undefined, hydrated: 'undefined' },
+    { name: 'the passed locale while hydrating', locale: 'fr-FR', hydrated: 'fr-FR' },
+  ])('returns $name', async ({ locale, hydrated }) => {
+    const hydrating = locale ?? 'en-US';
 
-    expect(locales).toEqual([undefined]);
+    const { hydrate } = await renderToString(FormatLocaleProbe, locale ? { locale } : {});
+    expect(screen.getByTestId('locale')).toHaveTextContent(hydrating);
+
+    hydrate();
+    await waitFor(() => {
+      expect(screen.getByTestId('locale')).toHaveTextContent(hydrated);
+    });
   });
 });

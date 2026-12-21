@@ -45,7 +45,7 @@ export function ProgressRoot(componentProps: ProgressRoot.Props): JSX.Element {
   const min = () => componentProps.min ?? 0;
 
   const [labelId, setLabelId] = signal<string | undefined>();
-  const formatLocale = () => useFormatLocale(componentProps.locale);
+  const formatLocale = useFormatLocale(() => componentProps.locale);
 
   // `value === null` (or any non-finite value) keeps Progress indeterminate. Otherwise compute a
   // single clamped value and normalized percentage so completion status, `aria-valuenow`, the

@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 import { configDefaults } from 'vitest/config';
 import solid from '@solidjs/vite-plugin';
 import { playwright } from '@vitest/browser-playwright';
+import { renderOnServerCommand, ssrFixturesPlugin } from './test/ssr/ssrFixturesPlugin';
 
 // Port of vitest.shared.mts `getBrowserConfig`: `VITEST_ENV=chromium|firefox|webkit|all-browsers`
 // runs the unit suite in a real browser (upstream's default `pnpm test`); unset runs jsdom.
@@ -23,6 +24,8 @@ function getBrowserConfig() {
     screenshotFailures: false,
     headless: true,
     instances,
+    // `renderToString` (test/utils.ts) renders `*.fixtures.tsx` components on the server.
+    commands: { renderOnServer: renderOnServerCommand },
   };
 }
 
@@ -35,7 +38,15 @@ export default defineConfig(({ mode }) => ({
       mode === 'production' ? 'production' : mode === 'test' ? 'test' : 'development',
     ),
   },
-  plugins: [solid()],
+  // Tests compile the client hydratable, so `renderToString(...).hydrate()` can hydrate what
+  // `*.fixtures.tsx` components rendered on the server (test/ssr/ssrFixturesPlugin.ts).
+  plugins:
+    mode === 'test'
+      ? [
+          solid({ solid: { hydratable: true } }),
+          ssrFixturesPlugin(fileURLToPath(new URL('.', import.meta.url))),
+        ]
+      : [solid()],
   server: { port: 5199 },
   resolve: {
     conditions: ['development', 'browser'],

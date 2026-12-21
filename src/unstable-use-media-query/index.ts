@@ -3,13 +3,14 @@ import { createEffect, createMemo, type Accessor } from 'solid-js';
 import { isServer } from '@solidjs/web';
 import { addEventListener } from '../base-utils/addEventListener';
 import { signal } from '../base-utils/signal';
+import { useIsHydrating } from '../utils/useIsHydrating';
 
 /**
  * Solid:
  * - The hook runs once, so it returns an accessor (upstream: the boolean of the current render).
  *   `query` may be an accessor and `options` are read lazily, so either can change.
- * - `useSyncExternalStore` becomes a version signal bumped by the `change` listener. There is no
- *   hydration pass on the client, so the server snapshot is used only when rendering on the server.
+ * - `useSyncExternalStore` becomes a version signal bumped by the `change` listener. The server
+ *   snapshot is used on the server and while hydrating (`useIsHydrating`).
  */
 export function useMediaQuery(
   query: string | Accessor<string>,
@@ -35,22 +36,26 @@ export function useMediaQuery(
   const ssrMatchMedia = () => options.ssrMatchMedia ?? null;
   const noSsr = () => options.noSsr ?? false;
 
-  if (isServer) {
-    return () => {
-      const matchMediaValue = matchMedia();
-      if (noSsr() && matchMediaValue) {
-        return matchMediaValue(resolvedQuery()).matches;
-      }
-      const ssrMatchMediaValue = ssrMatchMedia();
-      if (ssrMatchMediaValue !== null) {
-        return ssrMatchMediaValue(resolvedQuery()).matches;
-      }
-      return defaultMatches();
-    };
-  }
+  // The value the server renders: a hydrating client renders it too, then switches to the live
+  // value, as upstream's `useSyncExternalStore` server snapshot does.
+  const serverSnapshot = () => {
+    const matchMediaValue = matchMedia();
+    if (noSsr() && matchMediaValue) {
+      return matchMediaValue(resolvedQuery()).matches;
+    }
+    const ssrMatchMediaValue = ssrMatchMedia();
+    if (ssrMatchMediaValue !== null) {
+      return ssrMatchMediaValue(resolvedQuery()).matches;
+    }
+    return defaultMatches();
+  };
+
+  // Solid: the same memos and effect on the server and the client, so the owners (and the
+  // hydration keys counted from them) match.
+  const isHydrating = useIsHydrating();
 
   const mediaQueryList = createMemo(() => {
-    const matchMediaValue = matchMedia();
+    const matchMediaValue = isServer ? null : matchMedia();
     if (matchMediaValue == null) {
       return null;
     }
@@ -68,6 +73,9 @@ export function useMediaQuery(
 
   const match = createMemo(() => {
     version();
+    if (isServer || isHydrating()) {
+      return serverSnapshot();
+    }
     const list = mediaQueryList();
     return list === null ? defaultMatches() : list.matches;
   });

@@ -9,10 +9,12 @@ import { cleanup } from '@solidjs/testing-library';
 import { afterEach, vi } from 'vitest';
 import { configure } from '@testing-library/dom';
 import { flush } from 'solid-js';
+import { cleanupServerRendered } from './utils';
 import { reset as resetBuiltError } from '../src/base-utils/error';
 import { resetAnimationFrameScheduler as resetBuiltScheduler } from '../src/base-utils/useAnimationFrame';
 
 afterEach(cleanup);
+afterEach(cleanupServerRendered);
 
 // Upstream's `screen.findBy*` / `waitFor` come from React Testing Library, whose async wrapper
 // drains a macrotask after the callback settles (`setTimeout(0)`, advanced when fake timers are

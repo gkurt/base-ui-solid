@@ -155,7 +155,7 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
     thumbRefs,
   } = rootContext;
   // Resolved here rather than in Root, since this part can hydrate later, e.g. inside Suspense.
-  const formatLocale = () => useFormatLocale(rootContext.locale);
+  const formatLocale = useFormatLocale(() => rootContext.locale);
 
   const direction = useDirection();
 

@@ -1,13 +1,13 @@
 // Port of packages/react/src/tabs/indicator/TabsIndicator.test.tsx
-// Dropped:
-// - 'pre-hydration rendering' (4 cases): React SSR (`renderToString`/hydration); `PrehydrationScript`
-//   is React-only and not ported.
-// - 'pre-hydration script execution' (4 cases): they execute the generated
-//   `prehydrationScript.min`, which only exists for React SSR and is not ported.
+// Solid: the 'pre-hydration rendering' cases server-render TabsIndicator.fixtures.tsx. Upstream
+// runs two of them in jsdom only, because its browser build stubs the script body; the server
+// render here always runs in Node, so they run in both environments.
 import { afterEach, expect, vi, describe, it } from 'vitest';
 import { createSignal, For, Show } from 'solid-js';
 import { Dynamic, type JSX } from '@solidjs/web';
-import { flush, render, screen, waitFor } from 'test-utils';
+import { flush, render, renderToString, screen, waitFor } from 'test-utils';
+import { IndicatorBeforeHydration } from './TabsIndicator.fixtures';
+import { script as generatedPrehydrationScript } from './prehydrationScript.min';
 import { Tabs } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 import { isJSDOM } from '../../base-utils/testUtils';
@@ -796,6 +796,155 @@ describe('<Tabs.Indicator />', () => {
       });
 
       expect(renderIndicatorSpy.mock.calls.length - initialRenderCount).toBeLessThan(5);
+    });
+  });
+
+  describe('pre-hydration rendering', () => {
+    it('renders the inline pre-hydration script during server-side rendering', async () => {
+      const { container } = await renderToString(IndicatorBeforeHydration);
+
+      // eslint-disable-next-line testing-library/no-container -- script elements have no accessible role
+      expect(container.querySelector('script')).not.toBe(null);
+    });
+
+    it('inlines the script contents during server-side rendering', async () => {
+      const { container } = await renderToString(IndicatorBeforeHydration);
+
+      // eslint-disable-next-line testing-library/no-container -- script elements have no accessible role
+      const script = container.querySelector('script');
+      expect(script).not.toBe(null);
+      expect(script?.innerHTML).not.toBe('');
+    });
+
+    it('applies the CSP nonce to the pre-hydration script', async () => {
+      const { container } = await renderToString(IndicatorBeforeHydration, {
+        nonce: 'test-nonce',
+      });
+
+      // eslint-disable-next-line testing-library/no-container -- script elements have no accessible role
+      expect(container.querySelector('script')).toHaveAttribute('nonce', 'test-nonce');
+    });
+
+    it('keeps the script during hydration and removes it afterwards', async () => {
+      const { container, hydrate, warnings } = await renderToString(IndicatorBeforeHydration);
+      expect(warnings).toEqual([]);
+
+      // eslint-disable-next-line testing-library/no-container -- script elements have no accessible role
+      expect(container.querySelector('script')).not.toBe(null);
+
+      hydrate();
+
+      await waitFor(() => {
+        // eslint-disable-next-line testing-library/no-container -- script elements have no accessible role
+        expect(container.querySelector('script')).toBe(null);
+      });
+    });
+  });
+
+  describe.skipIf(isJSDOM)('pre-hydration script execution', () => {
+    let host: HTMLDivElement;
+
+    afterEach(() => {
+      host?.remove();
+    });
+
+    // Builds the server-emitted markup by hand and executes the real generated
+    // script against it, as the browser would before hydration.
+    function renderServerMarkup({
+      hidden = false,
+      activeTabStyle = 'width: 100px; height: 40px;',
+    } = {}) {
+      host = document.createElement('div');
+      if (hidden) {
+        host.style.display = 'none';
+      }
+      host.innerHTML =
+        '<div role="tablist" style="width: 300px; height: 40px; position: relative;">' +
+        `<button data-active style="${activeTabStyle} padding: 0; border: 0;">One</button>` +
+        '<button style="width: 100px; height: 40px; padding: 0; border: 0;">Two</button>' +
+        '<span hidden></span>' +
+        '</div>';
+      document.body.appendChild(host);
+
+      const tabsList = host.querySelector<HTMLElement>('[role="tablist"]')!;
+      const activeTab = host.querySelector<HTMLElement>('[data-active]')!;
+      const indicator = host.querySelector<HTMLElement>('span')!;
+
+      const scriptElement = document.createElement('script');
+      scriptElement.textContent = generatedPrehydrationScript;
+      // Appending an inline script executes it synchronously with `document.currentScript` set.
+      indicator.after(scriptElement);
+
+      return { tabsList, activeTab, indicator };
+    }
+
+    it('positions the indicator once a hidden streamed segment becomes visible', async () => {
+      const { activeTab, indicator } = renderServerMarkup({ hidden: true });
+
+      expect(indicator).toHaveAttribute('hidden');
+      host.style.display = '';
+
+      await waitFor(() => {
+        expect(indicator).not.toHaveAttribute('hidden');
+      });
+      expect(getComputedStyle(indicator).getPropertyValue('--active-tab-width')).toBe(
+        `${activeTab.offsetWidth}px`,
+      );
+    });
+
+    it('does not resurrect the indicator when the captured tab is no longer active', async () => {
+      const { activeTab, indicator } = renderServerMarkup({ hidden: true });
+
+      // Simulate hydration switching to a value with no matching tab.
+      activeTab.removeAttribute('data-active');
+      host.style.display = '';
+
+      // Give the ResizeObserver a chance to deliver after the reveal.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+      expect(indicator).toHaveAttribute('hidden');
+    });
+
+    it('stops once hydration has revealed the indicator', async () => {
+      const { tabsList, indicator } = renderServerMarkup({ hidden: true });
+
+      // Simulate hydration taking ownership before the observer delivers:
+      // Solid reveals the indicator and writes its own position variables.
+      indicator.removeAttribute('hidden');
+      indicator.style.setProperty('--active-tab-width', '55px');
+      host.style.display = '';
+
+      // Give the ResizeObserver a chance to deliver after the reveal.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+      expect(getComputedStyle(indicator).getPropertyValue('--active-tab-width')).toBe('55px');
+
+      // The observer must have disconnected, so later resizes change nothing.
+      tabsList.style.width = '500px';
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+      expect(getComputedStyle(indicator).getPropertyValue('--active-tab-width')).toBe('55px');
+    });
+
+    it('keeps observing until the active tab is fully measurable', async () => {
+      // The tab has width but no height yet (e.g. styles or images still loading).
+      const { activeTab, indicator } = renderServerMarkup({
+        activeTabStyle: 'width: 100px; height: 0; overflow: hidden;',
+      });
+
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+      expect(indicator).toHaveAttribute('hidden');
+
+      activeTab.style.height = '40px';
+
+      await waitFor(() => {
+        expect(indicator).not.toHaveAttribute('hidden');
+      });
     });
   });
 });

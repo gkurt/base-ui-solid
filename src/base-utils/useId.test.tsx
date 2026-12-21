@@ -1,10 +1,10 @@
 // Port of packages/utils/src/useId.test.tsx
-// Solid: `renderToString` + `hydrate` become a client `render`, and `setProps` a signal; the id
-// override is passed as an accessor to follow the changing prop.
-// Dropped: 'provides an ID on server in React 18' (SSR, `React.useId`).
+// Solid: `TestComponent` is in useId.fixtures.tsx, so it can be rendered on the server; the id
+// override is passed as an accessor to follow the changing prop. 'provides an ID on server in
+// React 18' has no React version gate here.
 import { expect, describe, it } from 'vitest';
-import { createSignal } from 'solid-js';
-import { render, screen, flush } from 'test-utils';
+import { render, renderToString, screen } from 'test-utils';
+import { TestComponent } from './useId.fixtures';
 import { useId } from './useId';
 
 interface TestComponentProps {
@@ -12,34 +12,24 @@ interface TestComponentProps {
 }
 
 describe('useId', () => {
-  it('returns the provided ID', () => {
-    function TestComponent(props: TestComponentProps) {
-      const id = useId(() => props.id);
-      return <span data-testid="target" id={id()} />;
-    }
-    const [idProp, setIdProp] = createSignal('some-id');
-    render(() => <TestComponent id={idProp()} />);
+  it('returns the provided ID', async () => {
+    const { hydrate } = await renderToString(TestComponent, { id: 'some-id' });
+    const { setProps } = hydrate();
 
     expect(screen.getByTestId('target')).toHaveProperty('id', 'some-id');
 
-    setIdProp('another-id');
-    flush();
+    setProps({ id: 'another-id' });
 
     expect(screen.getByTestId('target')).toHaveProperty('id', 'another-id');
   });
 
-  it("generates an ID if one isn't provided", () => {
-    function TestComponent(props: TestComponentProps) {
-      const id = useId(() => props.id);
-      return <span data-testid="target" id={id()} />;
-    }
-    const [idProp, setIdProp] = createSignal<string | undefined>(undefined);
-    render(() => <TestComponent id={idProp()} />);
+  it("generates an ID if one isn't provided", async () => {
+    const { hydrate } = await renderToString(TestComponent);
+    const { setProps } = hydrate();
 
     expect(screen.getByTestId('target').id).not.toBe('');
 
-    setIdProp('another-id');
-    flush();
+    setProps({ id: 'another-id' });
     expect(screen.getByTestId('target')).toHaveProperty('id', 'another-id');
   });
 
@@ -88,6 +78,12 @@ describe('useId', () => {
       'aria-labelledby',
       `${screen.getByTestId('labelA').id} ${screen.getByTestId('labelB').id}`,
     );
+  });
+
+  it('provides an ID on server', async () => {
+    await renderToString(TestComponent);
+
+    expect(screen.getByTestId('target').id).not.toBe('');
   });
 
   it('can be prefixed', () => {
