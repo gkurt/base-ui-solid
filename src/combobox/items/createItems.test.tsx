@@ -1,7 +1,6 @@
 // Port of packages/react/src/combobox/items/createItems.test.tsx
-// Dropped:
-// - 'resolves a server-rendered defaultValue label from the external window' (`renderToString`:
-//   SSR is not ported).
+// 'resolves a server-rendered defaultValue label from the external window' renders
+// createItems.fixtures.tsx on the server.
 // Adapted: `setProps` becomes signals read through getters, `React.useState`/`useEffect` become
 // signals and `onSettled`, `React.useMemo` becomes `createMemo`, `key`ed lists become the List's
 // function child (or `<For>`), `act(fn)` becomes `act`/`flush`. A render that throws is checked
@@ -9,7 +8,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { createMemo, For, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from '../../../test/utils';
+import { fireEvent, flush, render, renderToString, screen, waitFor } from '../../../test/utils';
+import { ExternalWindowCombobox } from './createItems.fixtures';
 import { signal } from '../../base-utils/signal';
 import { Combobox } from '..';
 import { act, flushMicrotasks, setupUser } from '../testUtils';
@@ -1269,6 +1269,12 @@ describe('Combobox.createItems', () => {
       await act(() => setResults([{ id: 'user-2', name: 'Bob' }]));
 
       expect(screen.getByTestId('value')).toHaveTextContent('user-1, Bob');
+    });
+
+    it('resolves a server-rendered defaultValue label from the external window', async () => {
+      await renderToString(ExternalWindowCombobox);
+
+      expect(screen.getByTestId('input')).toHaveValue('Alice');
     });
 
     it('opens a reordered external list at the selected value in rendered-list coordinates', async () => {

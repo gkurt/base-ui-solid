@@ -4,7 +4,8 @@
 //   context reads are accessors, the state is a getter object and the handlers read the latest
 //   values when they fire. Events are native, so `event.nativeEvent` is the event itself.
 // - The value is written to the element imperatively, only when it differs (see
-//   `writeRenderedValue`), so it is not among the props a `render` function receives.
+//   `writeRenderedValue`), so it is not among the props a `render` function receives. The server
+//   HTML carries it as a `value` attribute instead.
 // - React's `onChange` on a text input becomes `onInput`. React puts a controlled input's value
 //   back after its change event when the value didn't change; here the handler writes the rendered
 //   value back once the change has flushed.
@@ -28,7 +29,7 @@ import {
   onSettled,
   untrack,
 } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+import { isServer, type JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
 import { platform } from '../../base-utils/platform';
 import { createLiveProps } from '../../base-utils/createLiveProps';
@@ -639,6 +640,8 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
       : validation.getValidationProps(disabled, elementProps);
     const defaultProps: HTMLProps = createLiveProps(() => ({
       ...(inputOwnsFormValue() && name() && { name: name() }),
+      // The element is never written on the server, so the server HTML renders the value.
+      ...(isServer && { value: String(renderedValue() ?? '') }),
     }));
     return useRenderElement('input', componentProps, {
       state,
