@@ -49,7 +49,6 @@ import { useFieldRootContext } from '../../internals/field-root-context/FieldRoo
 import { useSetFieldFocused } from '../../internals/field-root-context/useSetFieldFocused';
 import { matchesFocusVisible } from '../../utils/popups/element';
 import { useLabelableId } from '../../internals/labelable-provider/useLabelableId';
-import { getMidpoint } from '../utils/getMidpoint';
 import { getSliderValue } from '../utils/getSliderValue';
 import { getDecimalPrecision } from '../../utils/decimal';
 import { roundValueToStep } from '../utils/roundValueToStep';
@@ -150,8 +149,6 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
     controlRef,
     validation,
     handleInputChange,
-    pressedThumbCenterOffsetRef,
-    pressedThumbIndexRef,
     setActive,
     setIndicatorPosition,
     state,
@@ -188,6 +185,8 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
 
   const thumbMetadata = createMemo(() => ({
     inputId: inputId(),
+    disabled: disabled(),
+    valueIndex: componentProps.index,
   }));
 
   const { ref: listItemRef, index: compositeIndex } = useCompositeListItem<ThumbMetadata>({
@@ -631,19 +630,6 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
     );
   };
 
-  const handlePointerDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
-    // Keep disabled thumbs from writing transient pointer state.
-    if (untrack(disabled)) {
-      return;
-    }
-
-    const isVertical = untrack(vertical);
-    pressedThumbIndexRef.current = untrack(index);
-    pressedThumbCenterOffsetRef.current =
-      (isVertical ? event.clientY : event.clientX) -
-      getMidpoint(event.currentTarget, isVertical);
-  };
-
   // Solid-only: see the header.
   const otherKeys = getOtherPropKeys(componentProps, THUMB_DIRECT_PROPS);
   if (
@@ -656,17 +642,6 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
       listItemRef as any,
       thumbRef,
     );
-    // The user's handler runs first and can skip the thumb's with `preventBaseUIHandler()`, as
-    // `mergeProps` chains them.
-    const onPointerDown = (nativeEvent: PointerEvent) => {
-      const event = makeEventPreventable(
-        nativeEvent as BaseUIEvent<PointerEvent> & { currentTarget: HTMLElement },
-      );
-      (componentProps as Record<string, any>).onPointerDown?.(event);
-      if (!event.baseUIHandlerPrevented) {
-        handlePointerDown(event);
-      }
-    };
     const style = () => {
       const userStyle = resolveStyle(componentProps.style as any, thumbState);
       // The user's style is merged over the thumb's, as `mergeProps` does.
@@ -691,7 +666,6 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
         class={resolveClassName(componentProps.class as any, thumbState)}
         style={style()}
         ref={ref ?? undefined}
-        onPointerDown={onPointerDown}
       >
         {componentProps.children}
         {renderInput()}
@@ -719,7 +693,6 @@ export function SliderThumb(componentProps: SliderThumb.Props): JSX.Element {
         get id() {
           return id();
         },
-        onPointerDown: handlePointerDown,
         get style() {
           return thumbStyle();
         },
@@ -751,8 +724,6 @@ const THUMB_DIRECT_PROPS = createDirectProps(
     'tabindex',
     'style',
     'ref',
-    // Chained with the thumb's handler, as the merged path does.
-    'onPointerDown',
   ],
   [
     'data-index',
@@ -775,6 +746,9 @@ function ariaValue(value: unknown): any {
 
 export interface ThumbMetadata {
   inputId: string | undefined;
+  disabled: boolean;
+  // The `index` prop, which names the thumb's value when set.
+  valueIndex: number | undefined;
 }
 
 export interface SliderThumbState extends SliderRootState {}

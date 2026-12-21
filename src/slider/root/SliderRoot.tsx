@@ -146,13 +146,6 @@ export function SliderRoot<Value extends number | readonly number[]>(
   const sliderRef = { current: null as HTMLElement | null };
   const controlRef = { current: null as HTMLElement | null };
   const thumbRefs = { current: [] as (HTMLElement | null)[] };
-  // The px distance between the pointer and the center of a pressed thumb.
-  const pressedThumbCenterOffsetRef = { current: null as number | null };
-  // The index of the pressed thumb, or the closest thumb if the `Control` was pressed.
-  // This is updated on pointerdown, which is sooner than the `active/activeIndex`
-  // state which is updated later when the nested `input` receives focus.
-  const pressedThumbIndexRef = { current: -1 };
-  const lastChangeReasonRef = { current: REASONS.none as SliderRoot.ChangeEventReason };
 
   // We can't use the :active browser pseudo-classes.
   // - The active state isn't triggered when clicking on the rail.
@@ -245,8 +238,6 @@ export function SliderRoot<Value extends number | readonly number[]>(
     if (details.isCanceled) {
       return false;
     }
-
-    lastChangeReasonRef.current = details.reason;
 
     setValueUnwrapped(newValue as Value);
 
@@ -382,7 +373,6 @@ export function SliderRoot<Value extends number | readonly number[]>(
     get lastUsedThumbIndex() {
       return lastUsedThumbIndex();
     },
-    lastChangeReasonRef,
     get form() {
       return componentProps.form;
     },
@@ -393,8 +383,6 @@ export function SliderRoot<Value extends number | readonly number[]>(
       return name();
     },
     onValueCommitted,
-    pressedThumbCenterOffsetRef,
-    pressedThumbIndexRef,
     registerFieldControlRef,
     get renderBeforeHydration() {
       return thumbAlignment() === 'edge';

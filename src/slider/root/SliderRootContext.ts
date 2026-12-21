@@ -35,7 +35,6 @@ export interface SliderRootContext {
    * @default 10
    */
   largeStep: number;
-  lastChangeReasonRef: { current: SliderRoot.ChangeEventReason };
   /**
    * The locale used by `Intl.NumberFormat` when formatting the value.
    * Defaults to the user's runtime locale.
@@ -50,8 +49,6 @@ export interface SliderRootContext {
     newValue: number | readonly number[],
     data: SliderRoot.CommitEventDetails,
   ) => void;
-  pressedThumbCenterOffsetRef: { current: number | null };
-  pressedThumbIndexRef: { current: number };
   renderBeforeHydration: boolean;
   registerFieldControlRef: ((element: Element) => void) | null;
   setActive: (index: number) => void;
