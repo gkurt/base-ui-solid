@@ -21,6 +21,7 @@
 // - `formAutoComplete` is written to the hidden input's `autocomplete` attribute.
 import { createEffect, createMemo, For, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { useIsHydrating } from '../../utils/useIsHydrating';
 import { useControlled } from '../../base-utils/useControlled';
 import { useMergedRefs } from '../../base-utils/useMergedRefs';
 import {
@@ -1935,6 +1936,9 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     inputProps,
     activeTriggerProps: triggerProps,
   });
+  // Upstream derives `inputOwnsFormValue` in a layout effect, so the server HTML (and hydration)
+  // keeps the store's initial value: the input owns the name in `none` mode.
+  const isHydrating = useIsHydrating();
   store.useSyncedValues(
     memoizeGetters({
       get itemRoot() {
@@ -1946,7 +1950,9 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
       // `ComboboxInput` writes `inputInsidePopup` when it mounts; the Root derives the form value
       // owner from it, overriding the input's own guess.
       get inputOwnsFormValue() {
-        return selectionMode() === 'none' && (inlineProp() || !inputInsidePopup());
+        return (
+          selectionMode() === 'none' && (isHydrating() || inlineProp() || !inputInsidePopup())
+        );
       },
     }),
   );

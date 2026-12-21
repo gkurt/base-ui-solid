@@ -1,8 +1,5 @@
 // Port of packages/react/src/autocomplete/root/AutocompleteRoot.test.tsx
-// Dropped:
-// - 'server-renders only the inline input name for native FormData', 'server-renders only the
-//   outside-popup input name for native FormData', 'server-renders the default popup input value
-//   without a form name before hydration' (SSR / `renderToString`).
+// The 'server-renders ...' cases render AutocompleteRoot.fixtures.tsx on the server.
 // Adapted: `React.startTransition` (no Solid 2 counterpart) defers the controlled update to a
 // microtask. `setProps` becomes signals read through getters (`createProps`), React state becomes
 // signals, `act(fn)` becomes `fn(); flush()` or the `act` helper, `React.createRef` becomes a
@@ -14,7 +11,12 @@
 // (React-only). The repeated Portal/Positioner/Popup/List markup is the `ItemsPopup` helper.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
-import { fireEvent, render, screen, waitFor } from '../../../test/utils';
+import { fireEvent, render, renderToString, screen, waitFor } from '../../../test/utils';
+import {
+  InlineAutocompleteForm,
+  OutsidePopupAutocompleteForm,
+  PopupInputAutocompleteForm,
+} from './AutocompleteRoot.fixtures';
 import { signal } from '../../base-utils/signal';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { Autocomplete, AutocompleteSeparatorDataAttributes } from '..';
@@ -2524,6 +2526,26 @@ describe('<Autocomplete.Root />', () => {
       expect(handleSubmit.mock.results.at(-1)?.value).toBe('alp');
     });
 
+    it('server-renders only the inline input name for native FormData', async () => {
+      await renderToString(InlineAutocompleteForm);
+
+      const namedInputs = screen
+        .getAllByDisplayValue('')
+        .filter((element) => element.getAttribute('name') === 'search');
+      expect(namedInputs).toHaveLength(1);
+      expect(screen.getByTestId('input')).toHaveAttribute('name', 'search');
+    });
+
+    it('server-renders only the outside-popup input name for native FormData', async () => {
+      await renderToString(OutsidePopupAutocompleteForm);
+
+      const namedInputs = screen
+        .getAllByDisplayValue('')
+        .filter((element) => element.getAttribute('name') === 'search');
+      expect(namedInputs).toHaveLength(1);
+      expect(screen.getByTestId('input')).toHaveAttribute('name', 'search');
+    });
+
     it('submits a default popup input value through native FormData before the popup opens', async () => {
       const handleSubmit = createFormDataSpy('search');
 
@@ -2559,6 +2581,16 @@ describe('<Autocomplete.Root />', () => {
 
       expect(handleSubmit).toHaveBeenCalledTimes(1);
       expect(handleSubmit.mock.results.at(-1)?.value).toBe('alpha');
+    });
+
+    it('server-renders the default popup input value without a form name before hydration', async () => {
+      await renderToString(PopupInputAutocompleteForm);
+
+      const namedInputs = screen
+        .getAllByDisplayValue('alpha')
+        .filter((element) => element.getAttribute('name') === 'search');
+      expect(namedInputs).toHaveLength(0);
+      expect(screen.queryByTestId('input')).toBe(null);
     });
 
     it.skipIf(isJSDOM)('submits to an external form when `form` is provided', async () => {

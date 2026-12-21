@@ -1,11 +1,12 @@
 // Port of packages/react/src/combobox/store.test.tsx
 // - `setProps` becomes signals read through prop getters; `React.memo` probes become effects.
 // - The earliest-command probe dispatches from `onSettled` instead of its ref (see the case).
-// Dropped: 'keeps form value ownership across hydration' (SSR / hydration).
+// 'keeps form value ownership across hydration' renders store.fixtures.tsx on the server.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, renderToString, screen, waitFor } from 'test-utils';
+import { OutsidePopupAutocomplete } from './store.fixtures';
 import { signal } from '../base-utils/signal';
 import { Combobox } from '.';
 import { Autocomplete } from '../autocomplete';
@@ -198,6 +199,21 @@ describe('combobox store synchronization', () => {
     expect(screen.getByTestId('popup-input')).not.toHaveAttribute('name');
     expect(namedControls('search')).toHaveLength(1);
     expect(namedControls('search')[0]).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('keeps form value ownership across hydration', async () => {
+    // The input is not inside a popup, so it owns the form value itself.
+    const { hydrate } = await renderToString(OutsidePopupAutocomplete);
+
+    expect(screen.getByTestId('input')).toHaveAttribute('role', 'combobox');
+    expect(namedControls('search')).toHaveLength(1);
+    expect(namedControls('search')[0]).toBe(screen.getByTestId('input'));
+
+    hydrate();
+
+    expect(screen.getByTestId('input')).toHaveAttribute('role', 'combobox');
+    expect(namedControls('search')).toHaveLength(1);
+    expect(namedControls('search')[0]).toBe(screen.getByTestId('input'));
   });
 
   describe('interaction anchor', () => {
