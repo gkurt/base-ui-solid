@@ -279,7 +279,7 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
 
   const [queryChangedAfterOpen, setQueryChangedAfterOpen] = signal(false);
   const [closeQuery, setCloseQuery] = signal<string | null>(null);
-  const previousCloseQueryRef = { current: untrack(closeQuery) };
+  let previousCloseQuery = untrack(closeQuery);
 
   const listRef: { current: Array<HTMLElement | null> } = { current: [] };
   const labelsRef: { current: Array<string | null> } = { current: [] };
@@ -1162,44 +1162,29 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
     return popupRef;
   });
 
-  createEffect(
-    () =>
-      [
-        open(),
-        closeQuery(),
-        selectedValue(),
-        selectionMode(),
-        hasItems(),
-        flatFilteredValues(),
-        isItemEqualToValue(),
-      ] as const,
-    function syncSelectedIndex([
-      isOpen,
-      currentCloseQuery,
-      currentSelectedValue,
-      currentSelectionMode,
-      currentHasItems,
-      currentFlatFilteredValues,
-      isEqual,
-    ]) {
-      const closeQueryReleased =
-        previousCloseQueryRef.current !== null && currentCloseQuery === null;
-      previousCloseQueryRef.current = currentCloseQuery;
+  // Solid: upstream's `syncSelectedIndex` layout effect writes `selectedIndex` after every change
+  // of its inputs, so readers of `open` and `selectedIndex` (the trigger's typeahead) ran twice per
+  // close. The key is derived instead: this memo returns a new object where the effect would
+  // write, and the previous one where it would return early, so a write by an item, the input or
+  // the clear button holds until the effect would have overwritten it.
+  const initialSyncedSelectedIndex: { selectedIndex?: number | null } = {};
+  const syncedSelectedIndex = createMemo<{ selectedIndex?: number | null }>(
+    (previous = initialSyncedSelectedIndex) => {
+      const isOpen = open();
+      const currentCloseQuery = closeQuery();
+      const currentHasItems = hasItems();
+      const closeQueryReleased = previousCloseQuery !== null && currentCloseQuery === null;
+      previousCloseQuery = currentCloseQuery;
 
       // Closing indexes against the frozen filtered list. Reopening releases that query, so its
       // rendered coordinates must be synchronized again even though the popup is already open.
       if (isOpen && (!closeQueryReleased || !currentHasItems)) {
-        return;
+        return previous;
       }
 
-      // State-driven (not tied to the internal event path) so controlled closes
-      // also clear a pointerdown that never received a matching item mouseup.
-      if (!isOpen) {
-        pointerDownItemRef.current = null;
-      }
-
+      const currentSelectionMode = selectionMode();
       if (currentSelectionMode === 'none') {
-        return;
+        return previous;
       }
 
       // Without `items`, look the selection up in the live registry of mounted item
@@ -1209,20 +1194,27 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
       // nothing is mounted the lookup resolves to `null` and each item re-registers
       // the index on the next open.
       // Keep the selected index in the coordinates of the list that is actually rendered.
-      const registry: readonly any[] = currentHasItems
-        ? currentFlatFilteredValues
-        : valuesRef.current;
+      const registry: readonly any[] = currentHasItems ? flatFilteredValues() : valuesRef.current;
 
-      setIndices({
+      return {
         selectedIndex: findSelectionIndex(
           registry,
-          currentSelectedValue,
-          isEqual,
+          selectedValue(),
+          isItemEqualToValue(),
           currentSelectionMode === 'multiple',
         ),
-      });
+      };
     },
   );
+  store.useSyncedValuesOnChange(['selectedIndex'], syncedSelectedIndex, { equals: false });
+
+  // State-driven (not tied to the internal event path) so controlled closes
+  // also clear a pointerdown that never received a matching item mouseup.
+  createEffect(open, (isOpen) => {
+    if (!isOpen) {
+      pointerDownItemRef.current = null;
+    }
+  });
 
   createEffect(
     () => [items(), flatFilteredValues()] as const,

@@ -88,13 +88,20 @@ export class ReactStore<
    *
    * @param keys The keys `values` may set.
    * @param values Accessor of the values; read in a memo compared key by key.
+   * @param options.equals `false` when every new object from `values` is a change, even with equal
+   * values: a held write then ends whenever `values` returns a new object. `values` returns the
+   * same object to keep it.
    */
   useSyncedValuesOnChange<const Key extends keyof State>(
     keys: readonly Key[],
     values: Accessor<Partial<Pick<State, Key>>>,
+    options?: { equals?: false },
   ) {
     const snapshot = createMemo(values, {
-      equals: (a, b) => keys.every((key) => Object.is(a[key], b[key])),
+      equals:
+        options?.equals === false
+          ? false
+          : (a, b) => keys.every((key) => Object.is(a[key], b[key])),
     });
     for (const key of keys) {
       this.deriveKey(key, () => snapshot()[key], true, snapshot);
@@ -262,6 +269,11 @@ export class ReactStore<
           return;
         }
         lastValue = value;
+        // Readers already see the new value through the source. Storing it first keeps the
+        // commit below from bumping the key's version, which would re-run them a flush later.
+        if (value !== undefined || !fallback) {
+          this.writeRawKey(key, value);
+        }
         this.notifyListeners();
       },
       { defer: true },

@@ -467,6 +467,17 @@ export abstract class BasePopupStore<
     }
     let resolved: Record<PropertyKey, unknown> | undefined;
     for (const [key, derived] of this.derivedKeys) {
+      // A write to a key synced with `useSyncedValuesOnChange` holds until its source changes.
+      if (
+        derived.token &&
+        derived.writtenUnder &&
+        Object.is(
+          derived.writtenUnder.token,
+          runWithOwner(null, () => untrack(derived.token!)),
+        )
+      ) {
+        continue;
+      }
       // The write may come from a ref callback (a popup element registering itself), where Solid
       // dev forbids creating a computation; a compiled prop such as `open={a() && b()}` creates a
       // memo when read. Reading it outside the ref's owner keeps that transient memo legal.

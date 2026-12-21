@@ -236,7 +236,17 @@ export class Store<State> {
     // Walks the (few) synced keys rather than every key of `changes`, which is often a whole state.
     for (const [key, derived] of this.derivedKeys) {
       if (derived.token && Object.prototype.hasOwnProperty.call(changes, key) && written(key)) {
-        derived.writtenUnder = { token: untrack(derived.token) };
+        const token = untrack(derived.token);
+        const held = derived.writtenUnder && Object.is(derived.writtenUnder.token, token);
+        // Storing the value the key already reads from its source (a commit replaying the state
+        // as it reads) changes nothing until the source changes, when a hold would end anyway.
+        if (
+          !held &&
+          Object.is((changes as Record<PropertyKey, unknown>)[key], untrack(derived.read))
+        ) {
+          continue;
+        }
+        derived.writtenUnder = { token };
         // The stored value may already equal the write while the key read its source.
         this.touchKey(key);
       }
@@ -270,10 +280,28 @@ export class Store<State> {
     const prev = previous as Record<PropertyKey, unknown>;
     const curr = next as Record<PropertyKey, unknown>;
     for (const [key, [, setVersion]] of this.keyVersions) {
-      if (!Object.is(prev[key as string], curr[key as string])) {
+      if (!Object.is(prev[key as string], curr[key as string]) && !this.readsSource(key)) {
         setVersion((v) => v + 1);
       }
     }
+  }
+
+  /**
+   * Whether `key` reads its synced source rather than the stored value. Its readers track the
+   * source, so storing a value they already see must not re-run them a flush later.
+   */
+  private readsSource(key: PropertyKey): boolean {
+    const derived = this.derivedKeys.get(key);
+    if (!derived) {
+      return false;
+    }
+    if (derived.token) {
+      const token = untrack(derived.token);
+      if (derived.writtenUnder && Object.is(derived.writtenUnder.token, token)) {
+        return false;
+      }
+    }
+    return !derived.fallback || untrack(derived.read) !== undefined;
   }
 }
 

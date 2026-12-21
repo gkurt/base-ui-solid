@@ -445,6 +445,9 @@ export function useListNavigation(
         if (openSyncDeps && deps.every((value, index) => value === openSyncDeps![index])) {
           return;
         }
+        // Solid: whether the list was mounted at this effect's previous run, rather than
+        // `previousMountedRef`, which another effect updates and may already hold this run's value.
+        const wasMounted = openSyncDeps ? openSyncDeps[2] != null : previousMountedRef.current;
         openSyncDeps = deps;
         if (!isEnabled) {
           return;
@@ -465,7 +468,7 @@ export function useListNavigation(
               forceScrollIntoViewRef.current = false;
             }
           }
-        } else if (previousMountedRef.current) {
+        } else if (wasMounted) {
           // Reset the active index when the list is no longer open and mounted (closing or
           // unmounting). `onNavigate` is a stable callback that always forwards to the latest
           // `onNavigate` prop.
