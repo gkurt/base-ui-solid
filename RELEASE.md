@@ -38,7 +38,7 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 | C5 | Playground shows no Solid dev diagnostics. | ✅ | [x] |
 | C6 | Bench run against `@base-ui/react` with results committed and summarised in README (the "worth switching to" claim). | ✅ run 2026-12-21; README "Performance" | [x] |
 | C7 | Bundle-size check: per-component import size measured and recorded. | ✅ `bench/scripts/sizes.mjs`, 16 components + all; README "Performance" | [x] |
-| C8 | Upstream sync recorded in README (currently `37df60d`; re-check against latest before tagging). | ⚠️ upstream master is 8 source commits ahead of `ba82e89` (2026-12-20/21: popover, checkbox group, scroll area, slider, number field, navigation menu tests, store, useClientPoint); sync before tagging | [x] |
+| C8 | Upstream sync recorded in README (currently `892b0a5`; re-check against latest before tagging). | ✅ synced to `892b0a5` (2026-12-21); re-check right before tagging | [x] |
 
 ## D. Docs
 

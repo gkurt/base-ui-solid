@@ -11,7 +11,7 @@ Base UI is the source of truth for **what** each component does: its parts, prop
 - **Keep the module layout recognisable.** Use upstream's file names and module boundaries where they still fit, so an upstream change can be found here. Internals may diverge; say so in the file's header comment, with the upstream path.
 - **No inventions where upstream has an answer** for behaviour: find what upstream does and do the same thing, the Solid way.
 - **Cite the source.** Every ported file starts with a comment naming its upstream path(s), e.g. `// Port of packages/react/src/utils/popups/store.ts`.
-- **Record the upstream commit.** Note it in the README "Upstream" line (currently `37df60d`, 2026-12-18) whenever you sync.
+- **Record the upstream commit.** Note it in the README "Upstream" line (currently `892b0a5`, 2026-12-21) whenever you sync.
 - **Measure.** For a change made for speed, check it with the bench (`bench/`, see its README) against `@base-ui/react`.
 
 ## Order of work: shared layer first
