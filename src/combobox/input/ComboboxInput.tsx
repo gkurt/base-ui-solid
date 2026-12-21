@@ -12,7 +12,8 @@
 //   element is published to the store in `onSettled` instead of from its ref, and cleared in
 //   `onCleanup` (Solid never calls refs with `null`).
 // - The start dismiss button is inserted before the input imperatively: inserting a sibling from a
-//   `<Show>` in the same fragment re-inserts the input and drops its focus.
+//   `<Show>` in the same fragment re-inserts the input and drops its focus. It is created the
+//   first time it shows, so server renders and hydration never meet it.
 // - With a positioner parent, the element is created inside the default `FieldRootContext`
 //   provider so its render prop resolves it, as upstream.
 // - Without a `render` prop, the element is rendered with its attributes bound directly (see
@@ -20,6 +21,7 @@
 import {
   children,
   createEffect,
+  createMemo,
   flush,
   omit,
   onCleanup,
@@ -659,8 +661,14 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
   );
 
   // Solid: the start dismiss button is inserted imperatively (see the file header).
+  // It is created the first time it shows, not at setup: a server render and a hydration have no
+  // element for it (hydration would find no server markup to claim).
   const dismissButtonRef: { current: HTMLSpanElement | null } = { current: null };
-  const dismissButton = children(() => <ComboboxInternalDismissButton ref={dismissButtonRef} />);
+  const showDismiss = () => open() && focusManagerModal();
+  const dismissNeeded = createMemo<boolean>((prev) => prev || Boolean(showDismiss()));
+  const dismissButton = children(() =>
+    dismissNeeded() ? <ComboboxInternalDismissButton ref={dismissButtonRef} /> : undefined,
+  );
   const getDismissButton = () => dismissButton.toArray()[0] as HTMLSpanElement | undefined;
   function removeDismissButton(button: HTMLSpanElement | undefined) {
     button?.remove();
@@ -669,7 +677,7 @@ export function ComboboxInput(componentProps: ComboboxInput.Props): JSX.Element 
     }
   }
   createEffect(
-    () => [open() && focusManagerModal(), getDismissButton()] as const,
+    () => [showDismiss(), getDismissButton()] as const,
     ([showDismiss, button]) => {
       const input = inputElement;
       if (!button) {

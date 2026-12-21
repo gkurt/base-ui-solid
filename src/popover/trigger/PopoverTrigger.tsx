@@ -30,6 +30,7 @@ import {
   pressableTriggerOpenStateMapping,
 } from '../../utils/popups/popupStateMapping';
 import { useRenderElement } from '../../internals/useRenderElement';
+import { createAnchorNode } from '../../utils/ssr';
 import { CLICK_TRIGGER_IDENTIFIER } from '../../internals/constants';
 import { safePolygon } from '../../utils/popups/interactions/safePolygon';
 import { useClick } from '../../utils/popups/interactions/useClick';
@@ -314,7 +315,7 @@ export function PopoverTrigger<Payload>(componentProps: PopoverTrigger.Props<Pay
     });
   }
 
-  const guardAnchor = document.createTextNode('');
+  const guardAnchor = createAnchorNode();
 
   // `element` keeps its position, so its DOM node is kept when the focus guards mount.
   // Solid-only: `guardAnchor` is an empty text node that always follows `element`. When both guards

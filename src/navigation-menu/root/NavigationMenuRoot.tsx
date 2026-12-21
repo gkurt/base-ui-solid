@@ -36,6 +36,7 @@ import { useUnmountAfterClose } from '../../internals/useUnmountAfterClose';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
+import { registerAfterHydration } from '../../utils/ssr';
 
 const blockedReturnFocusReasons = new Set<string | undefined>([
   REASONS.triggerHover,
@@ -105,14 +106,15 @@ export function NavigationMenuRoot<Value = any>(
   // closed menu keeps the last store, as upstream's state does.
   const triggerStores = new Set<NavigationMenuTriggerStoreEntry>();
   const [triggerStoresVersion, setTriggerStoresVersion] = signal(0);
-  const registerTriggerStore = (entry: NavigationMenuTriggerStoreEntry) => {
-    triggerStores.add(entry);
-    setTriggerStoresVersion((version) => version + 1);
-    return () => {
-      triggerStores.delete(entry);
+  const registerTriggerStore = (entry: NavigationMenuTriggerStoreEntry) =>
+    registerAfterHydration(() => {
+      triggerStores.add(entry);
       setTriggerStoresVersion((version) => version + 1);
-    };
-  };
+      return () => {
+        triggerStores.delete(entry);
+        setTriggerStoresVersion((version) => version + 1);
+      };
+    });
   const [floatingRootStore, setFloatingRootStore] = createSignal<FloatingRootStore | undefined>(
     (prev) => {
       triggerStoresVersion();

@@ -26,6 +26,7 @@ import type { TabsPanel } from '../panel/TabsPanel';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
+import { registerAfterHydration } from '../../utils/ssr';
 
 interface ActivationDirectionState {
   previousValue: TabsTab.Value;
@@ -167,12 +168,13 @@ export function TabsRoot(componentProps: TabsRoot.Props): JSX.Element {
     );
   };
 
-  const registerMountedTabPanel = (source: MountedTabPanelSource) => {
-    setMountedTabPanelSources((prev) => [...prev, source]);
-    return () => {
-      setMountedTabPanelSources((prev) => prev.filter((entry) => entry !== source));
-    };
-  };
+  const registerMountedTabPanel = (source: MountedTabPanelSource) =>
+    registerAfterHydration(() => {
+      setMountedTabPanelSources((prev) => [...prev, source]);
+      return () => {
+        setMountedTabPanelSources((prev) => prev.filter((entry) => entry !== source));
+      };
+    });
 
   // get the `id` attribute of <Tabs.Panel> to set as the value of `aria-controls` on <Tabs.Tab>
   const getTabPanelIdByValue = (tabValue: TabsTab.Value) => mountedTabPanels().get(tabValue);

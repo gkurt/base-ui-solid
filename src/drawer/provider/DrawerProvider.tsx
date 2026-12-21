@@ -8,6 +8,7 @@ import type { JSX } from '@solidjs/web';
 import { signal } from '../../base-utils/signal';
 import { DrawerProviderContext } from './DrawerProviderContext';
 import type { DrawerVisualState, DrawerVisualStateStore } from './DrawerProviderContext';
+import { registerAfterHydration } from '../../utils/ssr';
 
 /**
  * Provides a shared context for coordinating global Drawer UI, such as indent/background effects based on whether any Drawer is open.
@@ -54,14 +55,15 @@ export function DrawerProvider(props: DrawerProvider.Props): JSX.Element {
     }
     return false;
   });
-  const registerDrawer = (drawer: object, open: Accessor<boolean>) => {
-    registeredDrawers.set(drawer, open);
-    setRegisteredVersion((version) => version + 1);
-    return () => {
-      registeredDrawers.delete(drawer);
+  const registerDrawer = (drawer: object, open: Accessor<boolean>) =>
+    registerAfterHydration(() => {
+      registeredDrawers.set(drawer, open);
       setRegisteredVersion((version) => version + 1);
-    };
-  };
+      return () => {
+        registeredDrawers.delete(drawer);
+        setRegisteredVersion((version) => version + 1);
+      };
+    });
 
   const contextValue: DrawerProviderContext = {
     setDrawerOpen,

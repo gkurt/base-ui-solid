@@ -283,6 +283,7 @@
     "test:regressions:run": "cross-env VITEST_ENV=chromium vitest run --config test/regressions/vitest.config.mts",
     "test:regressions:server": "serve test/regressions -p 5173",
     "pretest:screen-reader": "guidepup install",
+    "test:ssr": "node test/ssr/run.mjs",
     "test:screen-reader": "playwright test --config test/screen-reader/playwright.config.ts",
     "test:screen-reader:setup": "guidepup setup",
     "test:_unit": "cross-env TZ=UTC vitest",

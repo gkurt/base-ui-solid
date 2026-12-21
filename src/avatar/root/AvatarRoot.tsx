@@ -14,6 +14,7 @@ import type { BaseUIComponentProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { AvatarRootContext } from './AvatarRootContext';
 import { avatarStateAttributesMapping } from './stateAttributesMapping';
+import { registerAfterHydration } from '../../utils/ssr';
 
 /**
  * Displays a user's profile picture, initials, or fallback icon.
@@ -43,10 +44,11 @@ export function AvatarRoot(componentProps: AvatarRoot.Props) {
     return lastStatus;
   });
 
-  const registerImageLoadingStatus = (status: Accessor<ImageLoadingStatus>) => {
-    setImageStatusSource(() => status);
-    return () => setImageStatusSource((current) => (current === status ? null : current));
-  };
+  const registerImageLoadingStatus = (status: Accessor<ImageLoadingStatus>) =>
+    registerAfterHydration(() => {
+      setImageStatusSource(() => status);
+      return () => setImageStatusSource((current) => (current === status ? null : current));
+    });
 
   const state: AvatarRootState = {
     get imageLoadingStatus() {

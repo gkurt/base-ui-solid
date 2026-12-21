@@ -18,6 +18,7 @@ import { EMPTY_OBJECT } from '../../base-utils/empty';
 import { contains } from '../../base-utils/shadowDom';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
+import { createAnchorNode } from '../../utils/ssr';
 import { useNavigationMenuRootContext } from '../root/NavigationMenuRootContext';
 import { FocusGuard } from '../../utils/popups/focus/FocusGuard';
 import {
@@ -41,7 +42,7 @@ function Guards(props: { children: JSX.Element }) {
 
   // Solid: see the file header.
   const resolved = resolveChildren(() => props.children);
-  const childrenAnchor = document.createTextNode('');
+  const childrenAnchor = createAnchorNode();
 
   return (
     <>

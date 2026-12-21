@@ -4,6 +4,7 @@
 // so they are accessors, and the trigger-owned state is a getter object. Callbacks are plain
 // functions that read the latest values when called. Layout effects become two-phase effects.
 import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
+import { isServer } from '@solidjs/web';
 import type { ReactStore } from '../../base-utils/store';
 import { EMPTY_OBJECT } from '../../base-utils/empty';
 import type { InteractionType } from '../../base-utils/useEnhancedClickHandler';
@@ -245,6 +246,10 @@ export function usePopupInteractionProps<
 
   store.useSyncedValues(syncedPart);
 
+  // A server render is disposed once it is written out; there is nothing left to clear.
+  if (isServer) {
+    return;
+  }
   onCleanup(() => {
     cleared = true;
     setClearedSignal(true);

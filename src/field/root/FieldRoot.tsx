@@ -25,6 +25,7 @@ import { useRenderElement } from '../../internals/useRenderElement';
 import { useFieldValidation } from './useFieldValidation';
 import { getFormError } from '../utils/getFormError';
 import { useFieldControlRegistration } from '../../internals/field-register-control/useFieldControlRegistration';
+import { registerAfterHydration } from '../../utils/ssr';
 
 type SetStateAction<T> = T | ((prev: T) => T);
 
@@ -58,14 +59,15 @@ function FieldRootInner(componentProps: FieldRoot.Props) {
     const source = filledSource();
     return source ? source() : filledState();
   };
-  const registerFilledSource = (source: () => boolean) => {
-    setFilledSource(() => source);
-    return () => {
-      if (untrack(filledSource) === source) {
-        setFilledSource(undefined);
-      }
-    };
-  };
+  const registerFilledSource = (source: () => boolean) =>
+    registerAfterHydration(() => {
+      setFilledSource(() => source);
+      return () => {
+        if (untrack(filledSource) === source) {
+          setFilledSource(undefined);
+        }
+      };
+    });
   const [focused, setFocused] = signal(false);
   const focusOwnerRef = { current: undefined as unknown };
 

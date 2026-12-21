@@ -21,6 +21,7 @@ import type { BaseUIComponentProps, HTMLProps } from '../../internals/types';
 import { useToastProviderContext } from '../provider/ToastProviderContext';
 import type { ToastStore } from '../store';
 import { useRenderElement } from '../../internals/useRenderElement';
+import { createAnchorNode } from '../../utils/ssr';
 import { isFocusVisible } from '../utils/focusVisible';
 import * as ToastViewportCssVars from './ToastViewportCssVars';
 
@@ -306,8 +307,8 @@ export function ToastViewport(componentProps: ToastViewport.Props): JSX.Element 
   // the leading guard ahead of it. Without them a lone toast (or the viewport) is replaced by the
   // guard and re-inserted (where `moveBefore` is missing: jsdom, Firefox, Safari), which drops
   // focus a viewport `onFocusIn` handler just moved into it. Same fix as `PopoverTrigger`.
-  const childrenGuardAnchor = document.createTextNode('');
-  const elementGuardAnchor = document.createTextNode('');
+  const childrenGuardAnchor = createAnchorNode();
+  const elementGuardAnchor = createAnchorNode();
 
   const element = useRenderElement<ToastViewportState, HTMLElement, 'div'>('div', componentProps, {
     ref: [store.setViewport],

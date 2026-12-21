@@ -23,6 +23,7 @@ import { createLiveProps, shallowEqualRecords } from '../base-utils/createLivePr
 import { dynamic, spread, type JSX } from '@solidjs/web';
 import { detachObjectRefs, useMergedRefs, useMergedRefsN } from '../base-utils/useMergedRefs';
 import { warn } from '../base-utils/warn';
+import { canRenderDirectly } from '../utils/ssr';
 import { EMPTY_OBJECT } from '../base-utils/empty';
 import type { ClassValue, ComponentRenderFn, ElementType, HTMLProps, StyleValue } from './types';
 import type { StateAttributesMapping } from './getStateAttributesProps';
@@ -64,10 +65,12 @@ export function useRenderElement<
   // created directly: its state attributes are written by one effect and only the remaining
   // props go through `spread`. Merging the state attributes in as a props layer made `spread`
   // walk them, with every other layer, key by key through the merged proxies.
+  // Not on the server or while hydrating (`utils/ssr.ts`).
   if (
     !liveEnabled &&
     !liveRef &&
     element !== undefined &&
+    canRenderDirectly() &&
     isStatic(componentProps, 'render') &&
     untrack(() => componentProps.render) === undefined
   ) {

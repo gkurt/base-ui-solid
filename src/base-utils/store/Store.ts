@@ -8,6 +8,7 @@
 // so props flow into the store in the same flush instead of being relayed by an effect.
 import { createSignal, getObserver, untrack } from 'solid-js';
 import { useStore } from './useStore';
+import { isServer } from '@solidjs/web';
 
 type Listener<T> = (state: T) => void;
 
@@ -269,6 +270,10 @@ export class Store<State> {
 
   /** @internal Solid: re-runs the tracked readers of `key` (its source changed outside `setState`). */
   protected touchKey(key: PropertyKey) {
+    // A server render runs once, so there is no reader to re-run (and Solid warns on the write).
+    if (isServer) {
+      return;
+    }
     this.keyVersions.get(key)?.[1]((v) => v + 1);
   }
 
@@ -293,6 +298,10 @@ export class Store<State> {
   private bumpChangedKeys(previous: State, next: State) {
     const prev = previous as Record<PropertyKey, unknown>;
     const curr = next as Record<PropertyKey, unknown>;
+    // As in `touchKey`: the values are stored already, and a server render re-runs no reader.
+    if (isServer) {
+      return;
+    }
     for (const [key, [, setVersion]] of this.keyVersions) {
       if (!Object.is(prev[key as string], curr[key as string]) && !this.readsSource(key)) {
         setVersion((v) => v + 1);

@@ -9,6 +9,7 @@ import { mergeProps } from '../../merge-props';
 import type { HTMLProps } from '../types';
 import { useBaseUiId } from '../useBaseUiId';
 import { LabelableContext, useLabelableContext } from './LabelableContext';
+import { registerAfterHydration } from '../../utils/ssr';
 
 export const LabelableProvider = function LabelableProvider(props: LabelableProvider.Props) {
   // Solid: the generated id is fixed at setup.
@@ -34,12 +35,13 @@ export const LabelableProvider = function LabelableProvider(props: LabelableProv
     },
     { equals: (a, b) => a.length === b.length && a.every((id, index) => id === b[index]) },
   );
-  const registerMessageId = (source: Accessor<string | undefined>) => {
-    setMessageSources((sources) => [...sources, source]);
-    return () => {
-      setMessageSources((sources) => sources.filter((item) => item !== source));
-    };
-  };
+  const registerMessageId = (source: Accessor<string | undefined>) =>
+    registerAfterHydration(() => {
+      setMessageSources((sources) => [...sources, source]);
+      return () => {
+        setMessageSources((sources) => sources.filter((item) => item !== source));
+      };
+    });
 
   // `undefined` only survives until the React 17 fallback id is assigned. Do not use `??`:
   // `null` deliberately suppresses `htmlFor`.

@@ -23,7 +23,7 @@ import {
   useContext,
   type Accessor,
 } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+import { isServer, type JSX } from '@solidjs/web';
 import { useTimeout } from '../../base-utils/useTimeout';
 import { EMPTY_ARRAY, EMPTY_OBJECT } from '../../base-utils/empty';
 import { createLiveProps } from '../../base-utils/createLiveProps';
@@ -285,9 +285,14 @@ export function MenuRootInternal<Payload>(props: MenuRootInternalProps<Payload>)
     );
   }
 
-  // Solid: both contexts are fixed at setup, so only a context menu root registers this.
+  // Solid: both contexts are fixed at setup, so only a context menu root registers this. Upstream
+  // writes it from a layout effect, which a server render doesn't run (Solid runs `onSettled`). The
+  // callback is still registered on the server: it is an owner, and hydration keys count owners.
   if (contextMenuContext && !parentMenuRootContext) {
     onSettled(() => {
+      if (isServer) {
+        return;
+      }
       // This is a context menu root.
       // It doesn't support detached triggers yet, so we have to sync the parent context manually.
       store.set('parent', {

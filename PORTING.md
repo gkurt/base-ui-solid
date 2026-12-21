@@ -166,6 +166,15 @@ Synced keys bypass `setState`. Popup stores therefore commit through `BasePopupS
 - `params.stateAttributesMapping` and `params.enabled` work as upstream.
 - `render` takes a tag name or `(props, state) => JSX`. A React element in `render` has no Solid counterpart.
 
+## Server rendering and hydration
+
+Components render on the server and hydrate (`pnpm test:ssr`, see `test/ssr/README.md`). Helpers are in `src/utils/ssr.ts`.
+
+- Code that builds DOM nodes itself (`document.createElement`, `spread` on a made element, an anchor text node) runs only on the client: `canRenderDirectly()` gates the direct-binding fast paths, which hand over to the generic `dynamic()` path on the server and while hydrating, and `createAnchorNode()` returns nothing on the server.
+- Upstream's layout effects don't run on the server and run after hydration. Where a Solid port does that work at setup instead (a part registering with its parent), wrap it in `registerAfterHydration`, or skip it with `isServer` inside an `onSettled`. Solid doesn't write attributes while hydrating, so a value the hydrating client computes differently from the server stays stale in the DOM.
+- Hydration keys are counted from owners. A server-only branch must create the same owners as the client (`onSettled`, memos, components): skip the work inside the callback, not the call.
+- A server render writes no signal (Solid warns, and will throw). Store version bumps (`Store.touchKey`, `bumpChangedKeys`) are skipped on the server, where no reader re-runs.
+
 ## Not ported (React-only)
 
 `reactVersion`, `safeReact`, `fastHooks`, `getReactElementRef`, `useForcedRerendering`, `useOnMount` (use `onSettled`), `useIsoLayoutEffect` (use `createEffect`), `useStableCallback`, `useValueAsRef`, `useRefWithInit`, `useOnFirstRender`, `hydration`, `useIsHydrating`, `PrehydrationScript`, `StoreInspector` (dev tool).

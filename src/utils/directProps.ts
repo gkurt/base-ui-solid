@@ -10,6 +10,7 @@
 import { $PROXY, isStatic, untrack } from 'solid-js';
 import { spread } from '@solidjs/web';
 import { makeEventPreventable, mergeProps } from '../merge-props';
+import { canRenderDirectly } from './ssr';
 import type { BaseUIEvent } from '../internals/types';
 
 export interface DirectProps {
@@ -32,13 +33,14 @@ export function createDirectProps(consumed: string[], bound: string[]): DirectPr
 
 /**
  * Returns the user's other prop names when the element can be rendered with its attributes bound
- * directly, or `undefined` when the props must go through the merged path.
+ * directly, or `undefined` when the props must go through the merged path, which is also the case
+ * on the server and while hydrating (`utils/ssr.ts`).
  */
 export function getOtherPropKeys(
   props: object,
   directProps: DirectProps,
 ): string[] | undefined {
-  if ((props as any)[$PROXY]) {
+  if (!canRenderDirectly() || (props as any)[$PROXY]) {
     return undefined;
   }
   const keys = Object.keys(props).filter((key) => !directProps.consumed.has(key));
