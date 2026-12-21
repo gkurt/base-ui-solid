@@ -1,0 +1,58 @@
+# Initial release checklist (v0.1.0)
+
+Proposed requirements for the first public release. All items approved on 2026-12-21.
+
+Status column: ✅ already met · ⚠️ partly met · ❌ not done.
+
+## A. Decisions (need your call)
+
+| ID | Requirement | Status | Approved |
+| --- | --- | --- | --- |
+| A1 | **Package name** `@gkurt/base-ui-solid` (unscoped `base-ui-solid` is taken on npm; `@base-ui/*` is MUI's scope). The npm account publishing must own the `@gkurt` scope; publish with `--access public`. | ❌ | [x] |
+| A2 | **Version** `0.1.0`, semver 0.x: minor bumps may break, documented in CHANGELOG. | ❌ (0.0.1) | [x] |
+| A3 | **License** MIT, keeping MUI's copyright notice alongside yours (upstream is MIT; ported/verbatim files require it). | ❌ no LICENSE | [x] |
+| A4 | **Scope of 0.1.0**: client-only (no SSR/hydration), every upstream component included, `*Preview` components (PasswordField, Listbox) shipped as-is. | ⚠️ matches today | [x] |
+| A5 | **Naming/trademark note**: README states it's an unofficial community port, not affiliated with MUI/Base UI. | ❌ | [x] |
+
+## B. Packaging
+
+| ID | Requirement | Status | Approved |
+| --- | --- | --- | --- |
+| B1 | Library build (separate from the playground's `vite build`) emitting ESM to `dist/`. | ❌ `build` builds the playground | [x] |
+| B2 | Ship Solid's two flavours, as Solid libraries do: a `solid` export condition with JSX preserved (compiled by the consumer's plugin) plus a compiled `import` build for non-Solid-plugin tooling. | ❌ | [x] |
+| B3 | Emit `.d.ts` type declarations; `types` in each export. | ❌ | [x] |
+| B4 | `exports` map: root `.` plus per-component subpaths (`./accordion`, …) and `./unstable-use-media-query`, mirroring `@base-ui/react`. | ❌ (`main: src/index.ts`) | [x] |
+| B5 | `solid-js` and `@solidjs/web` as **peerDependencies** (`^2.0.5`), not dependencies; `@floating-ui/*`, `reselect` stay dependencies. | ❌ | [x] |
+| B6 | `"sideEffects": false`, `files` whitelist (`dist`, `LICENSE`, `README.md`), remove `"private": true`, fill `repository`, `license`, `keywords`, `description` (drop "Prototype"). | ❌ | [x] |
+| B7 | Dev-only checks stripped in production (`process.env.NODE_ENV` handled for consumers, as upstream does). | ⚠️ verify | [x] |
+| B8 | Smoke test of the packed tarball: `pnpm pack`, install into a fresh Vite + Solid 2 app, render a Dialog/Select/Combobox, build it, no dev diagnostics. | ❌ | [x] |
+
+## C. Quality gates
+
+| ID | Requirement | Status | Approved |
+| --- | --- | --- | --- |
+| C1 | `pnpm typecheck` green. | ✅ (CI) | [x] |
+| C2 | Unit suite green in jsdom and Chromium. | ✅ (CI) | [x] |
+| C3 | `test:e2e` and `test:regressions` green. | ✅ (CI) | [x] |
+| C4 | Screen-reader job (Windows/NVDA) green, or explicitly non-blocking. | ⚠️ verify | [x] |
+| C5 | Playground shows no Solid dev diagnostics. | ✅ | [x] |
+| C6 | Bench run against `@base-ui/react` with results committed and summarised in README (the "worth switching to" claim). | ⚠️ bench exists | [x] |
+| C7 | Bundle-size check: per-component import size measured and recorded. | ❌ | [x] |
+| C8 | Upstream sync recorded in README (currently `37df60d`; re-check against latest before tagging). | ✅ | [x] |
+
+## D. Docs
+
+| ID | Requirement | Status | Approved |
+| --- | --- | --- | --- |
+| D1 | README for users first: install, a minimal example, peer deps, link to base-ui.com docs as the API reference. Contributor material (porting, test commands) moves below or to `CONTRIBUTING.md`. | ⚠️ contributor-oriented | [x] |
+| D2 | "Differences from `@base-ui/react`" section (already exists: `class`, `render` function, refs, `onInput`). | ✅ | [x] |
+| D3 | Known issues kept in README. | ✅ | [x] |
+| D4 | `CHANGELOG.md` with the 0.1.0 entry. | ❌ | [x] |
+
+## E. Release process
+
+| ID | Requirement | Status | Approved |
+| --- | --- | --- | --- |
+| E1 | Publish workflow on tag `v*` (GitHub Actions, runs gates, `npm publish --provenance`). | ❌ | [x] |
+| E2 | Git tag `v0.1.0` + GitHub release with the changelog. | ❌ | [x] |
+| E3 | Repo public (if currently private) with LICENSE in place first. | ⚠️ verify | [x] |
