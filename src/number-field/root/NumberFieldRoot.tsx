@@ -42,6 +42,7 @@ import type {
   EventWithOptionalKeyState,
   ChangeEventCustomProperties,
   IncrementValueParameters,
+  ValueChangeResult,
 } from '../utils/types';
 import {
   createChangeEventDetails,
@@ -145,7 +146,7 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
     state: 'value',
   });
 
-  // Solid: `useValueAsRef` -> a ref synced when the value changes (parts also write it).
+  // Solid: `useValueAsRef` -> a ref synced when the value changes.
   const valueRef = { current: untrack(value) };
   createEffect(value, (nextValue) => {
     valueRef.current = nextValue;
@@ -187,7 +188,9 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
   };
 
   const allowInputSyncRef = { current: true as boolean | null };
-  const lastChangedValueRef = { current: null as number | null };
+  // The number the unsaved typed text parsed to when it was typed. Parsing the text again later
+  // could read it differently, since `locale` and `format` may have changed since.
+  const draftValueRef = { current: null as number | null };
 
   // During SSR, the value is formatted on the server, whose locale may differ from the client's
   // locale. This causes a hydration mismatch, which we manually suppress. This is preferable to
@@ -228,7 +231,7 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
     details: NumberFieldRoot.ChangeEventDetails,
     signedStep?: number,
     steps?: number,
-  ): boolean =>
+  ): ValueChangeResult =>
     untrack(() => {
       const eventWithOptionalKeyState = details.event as EventWithOptionalKeyState;
       const currentValue = value();
@@ -268,15 +271,13 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
 
         if (details.isCanceled) {
           // Report a vetoed change as not applied, so callers don't commit a value never stored.
-          return false;
+          return { value: valueRef.current, changed: false, canceled: true };
         }
 
         setValueUnwrapped(validatedValue);
         setDirty(validatedValue !== fieldRootContext.validityData.initialValue);
         hasPendingCommitRef.current = true;
       }
-
-      lastChangedValueRef.current = validatedValue;
 
       // Keep the visible input in sync immediately when programmatic changes occur
       // (increment/decrement, wheel, etc). During direct typing we don't want
@@ -289,17 +290,21 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
       // Formatting can change even if the numeric value hasn't, so ensure a re-render when needed.
       forceRender();
 
-      return shouldFireChange;
+      return { value: validatedValue, changed: shouldFireChange };
     });
 
   const incrementValue = ({
     direction,
-    currentValue,
     event,
     reason,
     steps = 1,
-  }: IncrementValueParameters) => {
-    const prevValue = currentValue == null ? valueRef.current : currentValue;
+  }: IncrementValueParameters): ValueChangeResult => {
+    // Every step starts from the visible text when it holds unsaved edits, then the stepped
+    // value replaces that text. Parsing the synced display instead would lose precision that
+    // formatting rounded away, so synced text steps from the stored value.
+    const draftValue = allowInputSyncRef.current ? null : draftValueRef.current;
+    allowInputSyncRef.current = true;
+    const prevValue = draftValue ?? valueRef.current;
     const nativeEvent = event as ReasonToEvent<IncrementValueParameters['reason']> | undefined;
 
     if (typeof prevValue !== 'number') {
@@ -387,20 +392,16 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
 
         // Prevent the default behavior to avoid scrolling the page.
         event.preventDefault();
-        allowInputSyncRef.current = true;
 
         // Each wheel turn is a discrete, final change, so commit it immediately like keyboard
         // steps (gated on an actual change so boundary no-ops don't commit).
-        const changed = incrementValue({
+        const result = incrementValue({
           direction: delta > 0 ? -1 : 1,
           event,
           reason: REASONS.wheel,
         });
-        if (changed) {
-          onValueCommitted(
-            lastChangedValueRef.current,
-            createGenericEventDetails(REASONS.wheel, event),
-          );
+        if (result.changed) {
+          onValueCommitted(result.value, createGenericEventDetails(REASONS.wheel, event));
         }
       }
 
@@ -465,9 +466,9 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
     incrementValue,
     getStepAmount,
     allowInputSyncRef,
+    draftValueRef,
     formatOptionsRef,
     valueRef,
-    lastChangedValueRef,
     hasPendingCommitRef,
     get name() {
       return name();
@@ -511,10 +512,11 @@ export function NumberFieldRoot(componentProps: NumberFieldRoot.Props): JSX.Elem
     const parsedValue = Number.isNaN(nextValue) ? null : nextValue;
 
     // `setValue` updates the dirty flag from the stored (clamped) value, so validate with
-    // that same value rather than the raw autofilled one.
-    setValue(parsedValue, createChangeEventDetails(REASONS.none, event));
+    // that same value rather than the raw autofilled one. A canceled change validates the
+    // value the field kept.
+    const result = setValue(parsedValue, createChangeEventDetails(REASONS.none, event));
     clearErrors(name());
-    validation.change(lastChangedValueRef.current ?? parsedValue);
+    validation.change(result.value ?? parsedValue);
   };
 
   // Solid-only: without a `render` prop, the element is rendered with each attribute bound

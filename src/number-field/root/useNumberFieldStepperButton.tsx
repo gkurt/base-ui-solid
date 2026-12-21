@@ -21,11 +21,7 @@ import { resolveClassName } from '../../utils/resolveClassName';
 import { resolveStyle } from '../../utils/resolveStyle';
 import { useButton } from '../../internals/use-button';
 import { isTouchLikePointerType, usePressAndHold } from '../../internals/usePressAndHold';
-import { parseNumber } from '../utils/parse';
-import {
-  createChangeEventDetails,
-  createGenericEventDetails,
-} from '../../internals/createBaseUIEventDetails';
+import { createGenericEventDetails } from '../../internals/createBaseUIEventDetails';
 import type { NumberFieldRoot, NumberFieldRootState } from './NumberFieldRoot';
 import { REASONS } from '../../internals/reasons';
 import { useNumberFieldRootContext } from './NumberFieldRootContext';
@@ -51,18 +47,7 @@ export function useNumberFieldStepperButton(
     (componentProps.disabled as unknown) === '' || (componentProps.disabled ?? false);
 
   const rootContext = useNumberFieldRootContext();
-  const {
-    allowInputSyncRef,
-    formatOptionsRef,
-    incrementValue,
-    inputRef,
-    focusInput,
-    setValue,
-    state,
-    valueRef,
-    lastChangedValueRef,
-    onValueCommitted,
-  } = rootContext;
+  const { incrementValue, inputRef, focusInput, state, valueRef, onValueCommitted } = rootContext;
   const readOnly = () => state.readOnly;
 
   const isAtBoundary = () => {
@@ -79,48 +64,28 @@ export function useNumberFieldStepperButton(
     ? REASONS.incrementPress
     : REASONS.decrementPress;
 
-  function commitValue(nativeEvent: MouseEvent) {
-    const shouldCommitInputValue = !allowInputSyncRef.current;
-    allowInputSyncRef.current = true;
-
-    if (!shouldCommitInputValue) {
-      // The input is already synced, so step from the authoritative numeric value rather than
-      // re-parsing the rounded display text. Refresh the commit ref to the current value so a
-      // subsequent canceled step can't commit a stale `lastChangedValueRef` left over from an
-      // earlier change (the `setValue` that used to refresh it is now skipped on this path).
-      lastChangedValueRef.current = valueRef.current;
-      return;
-    }
-
-    // The input is dirty but not yet blurred, so the value won't have been committed.
-    const parsedValue = parseNumber(state.inputValue, rootContext.locale, formatOptionsRef.current);
-
-    if (parsedValue !== null) {
-      // Sync the dirty typed value with no direction so it isn't directionally snapped
-      // (`snapOnStep`) before the real increment/decrement runs, which would otherwise emit a
-      // spurious intermediate value.
-      const details = createChangeEventDetails(pressReason, nativeEvent);
-      setValue(parsedValue, details);
-
-      // Only sync the ref base when the commit wasn't canceled, so a subsequent increment in the
-      // same interaction steps from the value actually applied.
-      if (!details.isCanceled) {
-        valueRef.current = parsedValue;
-      }
-    }
-  }
+  // The value this press-and-hold has reached, committed on release. Only this hold's handlers
+  // write it: pointerdown empties it and each tick that wasn't canceled stores its result. A hold
+  // that stored nothing commits the current value. Steps never result in `null`.
+  let heldValue: number | null = null;
 
   const { pointerHandlers, shouldSkipClick } = usePressAndHold({
     get disabled() {
       return disabled() || readOnly();
     },
     elementRef: inputRef,
-    tick: (triggerEvent) => incrementValue({ direction, event: triggerEvent, reason: pressReason }),
+    tick(triggerEvent) {
+      const result = incrementValue({ direction, event: triggerEvent, reason: pressReason });
+      if (!result.canceled) {
+        heldValue = result.value;
+      }
+      return result.changed;
+    },
     onStop(nativeEvent: PointerEvent) {
-      // `onStop` fires on every release; fall back to the current value when no tick changed it.
-      // Step interactions never commit `null`, so the `??` can't mask a legitimate null commit.
-      const committed = lastChangedValueRef.current ?? valueRef.current;
-      onValueCommitted(committed, createGenericEventDetails(pressReason, nativeEvent));
+      onValueCommitted(
+        heldValue ?? valueRef.current,
+        createGenericEventDetails(pressReason, nativeEvent),
+      );
     },
   });
 
@@ -143,15 +108,9 @@ export function useNumberFieldStepperButton(
         return;
       }
 
-      commitValue(event);
-
-      const prev = valueRef.current;
-
-      incrementValue({ direction, event, reason: pressReason });
-
-      const committed = lastChangedValueRef.current ?? valueRef.current;
-      if (committed !== prev) {
-        onValueCommitted(committed, createGenericEventDetails(pressReason, event));
+      const result = incrementValue({ direction, event, reason: pressReason });
+      if (result.changed) {
+        onValueCommitted(result.value, createGenericEventDetails(pressReason, event));
       }
     },
     onPointerDown(event: PointerEvent) {
@@ -159,11 +118,7 @@ export function useNumberFieldStepperButton(
         return;
       }
 
-      // Sync dirty input value before starting the hold sequence.
-      commitValue(event);
-      // Treat `lastChangedValueRef` as a per-hold result slot. If the first tick is a no-op or is
-      // canceled, `onStop` should fall back to the current value, not a previous interaction.
-      lastChangedValueRef.current = null;
+      heldValue = null;
 
       if (!isTouchLikePointerType(event.pointerType)) {
         // Focus the input so the user can continue with keyboard interactions.

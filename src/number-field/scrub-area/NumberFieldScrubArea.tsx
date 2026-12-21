@@ -65,10 +65,8 @@ export function NumberFieldScrubArea(componentProps: NumberFieldScrubArea.Props)
     inputRef,
     focusInput,
     incrementValue,
-    allowInputSyncRef,
     getStepAmount,
     onValueCommitted,
-    lastChangedValueRef,
     valueRef,
   } = useNumberFieldRootContext();
   const disabled = () => state.disabled;
@@ -82,6 +80,10 @@ export function NumberFieldScrubArea(componentProps: NumberFieldScrubArea.Props)
   const nativeClickReceivedRef = { current: false };
   const scrubAreaCursorRef = { current: null as HTMLSpanElement | null };
   const virtualCursorCoords = { current: { x: 0, y: 0 } };
+  // The value this scrub has reached, committed on release. Only this scrub's handlers write it:
+  // pointerdown empties it and each step that wasn't canceled stores its result. A scrub that
+  // stored nothing commits the current value. Steps never result in `null`.
+  const scrubbedValueRef = { current: null as number | null };
 
   const exitPointerLockTimeout = useTimeout();
   const syntheticClickTimeout = useTimeout();
@@ -162,7 +164,7 @@ export function NumberFieldScrubArea(componentProps: NumberFieldScrubArea.Props)
           isScrubbingRef.current = false;
           onScrubbingChange(false, event);
           onValueCommitted(
-            lastChangedValueRef.current ?? valueRef.current,
+            scrubbedValueRef.current ?? valueRef.current,
             createGenericEventDetails(REASONS.scrub, event),
           );
 
@@ -224,14 +226,16 @@ export function NumberFieldScrubArea(componentProps: NumberFieldScrubArea.Props)
           const rawAmount = dValue * getStepAmount(event);
 
           if (rawAmount !== 0) {
-            allowInputSyncRef.current = true;
             const stepDirection = rawAmount >= 0 ? 1 : -1;
-            incrementValue({
+            const result = incrementValue({
               steps: dValue * stepDirection,
               direction: stepDirection,
               event,
               reason: REASONS.scrub,
             });
+            if (!result.canceled) {
+              scrubbedValueRef.current = result.value;
+            }
           }
         }
       }
@@ -303,6 +307,7 @@ export function NumberFieldScrubArea(componentProps: NumberFieldScrubArea.Props)
       }
 
       isScrubbingRef.current = true;
+      scrubbedValueRef.current = null;
       didMoveRef.current = false;
       nativeClickReceivedRef.current = false;
       syntheticClickTimeout.clear();
