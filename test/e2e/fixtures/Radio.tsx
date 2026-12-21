@@ -1,6 +1,6 @@
 // Port of test/e2e/fixtures/Radio.tsx
-import { Radio } from 'base-ui-solid/radio';
-import { RadioGroup } from 'base-ui-solid/radio-group';
+import { Radio } from 'solidjs-base-ui/radio';
+import { RadioGroup } from 'solidjs-base-ui/radio-group';
 import styles from './Radio.module.css';
 
 export default function ExampleRadioGroup() {

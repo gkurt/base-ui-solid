@@ -1,5 +1,5 @@
 // Port of test/e2e/fixtures/slider/RangeSliderMax.tsx
-import { Slider } from 'base-ui-solid/slider';
+import { Slider } from 'solidjs-base-ui/slider';
 import styles from './RangeSliderMax.module.css';
 
 export default function RangeSliderMax() {

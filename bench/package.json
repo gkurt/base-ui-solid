@@ -1,5 +1,5 @@
 {
-  "name": "base-ui-solid-bench",
+  "name": "solidjs-base-ui-bench",
   "private": true,
   "type": "module",
   "description": "Benchmarks @base-ui/react against the Solid port on identical UIs",

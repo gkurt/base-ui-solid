@@ -1,10 +1,10 @@
-# base-ui-solid
+# solidjs-base-ui
 
 Unstyled, accessible UI components for **SolidJS 2.0**: a port of [Base UI](https://base-ui.com) (`@base-ui/react`).
 
 Every component keeps Base UI's parts, props, state, `data-*` attributes, CSS variables, ARIA wiring and keyboard and focus behaviour, and upstream's tests are ported and pass. Inside, it is written as Solid: components set up once and update through fine-grained reactivity.
 
-> **Unofficial.** This is a community port. It is not affiliated with or endorsed by MUI or the Base UI team. Report issues with this port [here](https://github.com/gkurt/base-ui-solid/issues), not upstream.
+> **Unofficial.** This is a community port. It is not affiliated with or endorsed by MUI or the Base UI team. Report issues with this port [here](https://github.com/gkurt/solidjs-base-ui/issues), not upstream.
 
 ## Install
 

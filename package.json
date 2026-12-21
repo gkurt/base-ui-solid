@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gkurt/base-ui-solid.git"
+    "url": "git+https://github.com/gkurt/solidjs-base-ui.git"
   },
   "keywords": [
     "solid",

@@ -11,7 +11,7 @@ import { closeServerRenderer, renderOnServer } from './renderOnServer.ts';
 
 export function ssrFixturesPlugin(root: string): Plugin {
   return {
-    name: 'base-ui-solid:ssr-fixtures',
+    name: 'solidjs-base-ui:ssr-fixtures',
     // After the Solid compiler: its refresh pass turns `export function X` into `export { X }`
     // with `X` the refresh-wrapped component, which is what importers get.
     enforce: 'post',

@@ -3,7 +3,7 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom/vitest"],
-    "paths": { "test-utils": ["./utils.ts"], "base-ui-solid/*": ["../src/*"] }
+    "paths": { "test-utils": ["./utils.ts"], "solidjs-base-ui/*": ["../src/*"] }
   },
   "include": ["e2e/**/*", "regressions/**/*", "screen-reader/**/*", "../src/global.d.ts"],
   "exclude": ["node_modules", "build", "e2e/build", "regressions/build"]

@@ -1,7 +1,7 @@
 // Port of test/e2e/fixtures/field/validate-on-change/Select.tsx
 import { For } from 'solid-js';
-import { Field } from 'base-ui-solid/field';
-import { Select } from 'base-ui-solid/select';
+import { Field } from 'solidjs-base-ui/field';
+import { Select } from 'solidjs-base-ui/select';
 import styles from './Select.module.css';
 
 const items = [

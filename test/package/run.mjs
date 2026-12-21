@@ -31,7 +31,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 // --- install the packed package into a scratch app ----------------------------------------------
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'base-ui-solid-package-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'solidjs-base-ui-package-'));
 const appDir = path.join(work, 'app');
 const modules = path.join(appDir, 'node_modules');
 fs.mkdirSync(modules, { recursive: true });
@@ -153,7 +153,7 @@ async function solidDevMode() {
   });
   try {
     const rendered = (await vite.ssrLoadModule('/src/server.js')).render();
-    const loaded = [...vite.moduleGraph.idToModuleMap.keys()].filter((id) => id.includes(pkg.name));
+    const loaded = [...vite.moduleGraph.idToModuleMap.keys()].filter((id) => id.includes(`/node_modules/${pkg.name}/`));
     assert(
       loaded.length > 0 && loaded.every((id) => id.includes('/dist/source/')),
       `the server render took ${loaded.find((id) => !id.includes('/dist/source/')) ?? 'nothing'} (expected dist/source)`,

@@ -1,5 +1,5 @@
 // Port of test/e2e/fixtures/slider/Inset.tsx
-import { Slider } from 'base-ui-solid/slider';
+import { Slider } from 'solidjs-base-ui/slider';
 import styles from './Inset.module.css';
 
 export default function InsetSlider() {

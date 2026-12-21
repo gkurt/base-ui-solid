@@ -1,5 +1,5 @@
 // Port of test/e2e/fixtures/slider/Range.tsx
-import { Slider } from 'base-ui-solid/slider';
+import { Slider } from 'solidjs-base-ui/slider';
 import styles from './Range.module.css';
 
 export default function RangeSlider() {

@@ -4,7 +4,7 @@
 // fixtures app's `explicitLinks` router it opts in with the `link` attribute. So
 // `render={<Link to=… />}` becomes a render function returning `<a link>`. The file name is kept so
 // the route (and test) match upstream's.
-import { Menu } from 'base-ui-solid/menu';
+import { Menu } from 'solidjs-base-ui/menu';
 import styles from './LinkItemNavigation.module.css';
 
 export default function ReactRouterLinkItemNavigation() {

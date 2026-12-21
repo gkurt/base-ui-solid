@@ -1,5 +1,5 @@
 // Port of test/e2e/fixtures/menu/LinkItemNavigation.tsx
-import { Menu } from 'base-ui-solid/menu';
+import { Menu } from 'solidjs-base-ui/menu';
 import styles from './LinkItemNavigation.module.css';
 
 export default function MenuLinkItemNavigation() {

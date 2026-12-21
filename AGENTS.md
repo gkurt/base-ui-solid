@@ -1,4 +1,4 @@
-# base-ui-solid: porting rules
+# solidjs-base-ui: porting rules
 
 This is a Solid 2.0 port of Base UI (`@base-ui/react`). The upstream clone is the source of truth.
 

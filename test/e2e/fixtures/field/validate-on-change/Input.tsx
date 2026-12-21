@@ -1,5 +1,5 @@
 // Port of test/e2e/fixtures/field/validate-on-change/Input.tsx
-import { Field } from 'base-ui-solid/field';
+import { Field } from 'solidjs-base-ui/field';
 import styles from './Input.module.css';
 
 export default function InputValidateOnChange() {

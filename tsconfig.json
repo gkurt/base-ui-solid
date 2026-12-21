@@ -12,7 +12,7 @@
     "isolatedModules": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client", "@testing-library/jest-dom"],
-    "paths": { "test-utils": ["./test/utils.ts"], "base-ui-solid/*": ["./src/*"] }
+    "paths": { "test-utils": ["./test/utils.ts"], "solidjs-base-ui/*": ["./src/*"] }
   },
   "include": ["src", "playground", "test"],
   "exclude": ["node_modules", "test/e2e/build", "test/regressions/build", "test/screen-reader"]

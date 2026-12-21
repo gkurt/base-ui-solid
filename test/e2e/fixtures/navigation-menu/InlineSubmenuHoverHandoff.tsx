@@ -4,7 +4,7 @@
 // `render={<a … />}` element becomes a render function.
 import { omit } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { NavigationMenu } from 'base-ui-solid/navigation-menu';
+import { NavigationMenu } from 'solidjs-base-ui/navigation-menu';
 
 const topTriggerStyle: JSX.CSSProperties = {
   'box-sizing': 'border-box',

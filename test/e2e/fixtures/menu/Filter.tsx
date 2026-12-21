@@ -1,5 +1,5 @@
 // Port of test/e2e/fixtures/menu/Filter.tsx
-import { Menu } from 'base-ui-solid/menu';
+import { Menu } from 'solidjs-base-ui/menu';
 
 export default function MenuFilter() {
   return (
