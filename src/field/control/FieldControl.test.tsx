@@ -7,13 +7,14 @@
 // - React render-count cases (Solid components run once, there is nothing to count):
 //   'avoids rerendering for uncontrolled input changes',
 //   'renders once per keystroke for controlled input changes'.
-// - React SSR/hydration (`renderToString`, `skipIf(isJSDOM)` upstream): 'should sync focused state
-//   when autoFocus is used with SSR'.
+// 'should sync focused state when autoFocus is used with SSR' renders FieldControl.fixtures.tsx on
+// the server.
 // FieldControl.spec.tsx (type test for `ref` with a `<textarea>` render element) is not ported:
 // `render` takes a tag name or a function here, and `ref` typing follows the JSX props.
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
-import { render, screen, fireEvent, flush, waitFor } from 'test-utils';
+import { render, renderToString, screen, fireEvent, flush, waitFor } from 'test-utils';
+import { AutoFocusField } from './FieldControl.fixtures';
 import { Field } from '..';
 import { Form } from '../../form';
 import { isJSDOM } from '../../base-utils/testUtils';
@@ -622,6 +623,23 @@ describe('<Field.Control />', () => {
       expect(screen.getByTestId('root')).not.toHaveAttribute('data-focused');
       expect(screen.getByTestId('label')).not.toHaveAttribute('data-focused');
     });
+  });
+
+  it.skipIf(isJSDOM)('should sync focused state when autoFocus is used with SSR', async () => {
+    const { hydrate } = await renderToString(AutoFocusField);
+
+    const control = screen.getByRole('textbox');
+    expect(control).toHaveAttribute('autofocus');
+
+    // Simulate focused by browser before hydration
+    control.focus();
+    expect(control).toBe(document.activeElement);
+
+    hydrate();
+
+    expect(screen.getByTestId('root')).toHaveAttribute('data-focused', '');
+    expect(control).toHaveAttribute('data-focused', '');
+    expect(screen.getByText('Name')).toHaveAttribute('data-focused', '');
   });
 
   describe('id', () => {

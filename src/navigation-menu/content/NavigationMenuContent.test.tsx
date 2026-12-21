@@ -1,15 +1,13 @@
 // Port of packages/react/src/navigation-menu/content/NavigationMenuContent.test.tsx
 //
 // Solid: rewritten against `test-utils`; `act(fn)` becomes `fn(); flush()`.
-// Dropped:
-// - 'server-side rendering' ('keeps the content mounted (hidden) in the DOM when keepMounted is
-//   true', 'does not keep the content mounted in the DOM when keepMounted is false'): React SSR
-//   (`renderToString`). The client-render counterparts below cover the same `keepMounted` output.
-// The 'post-hydration' cases run as plain client renders.
+// 'server-side rendering' renders NavigationMenuContent.fixtures.tsx on the server. The
+// 'post-hydration' cases run as plain client renders, as upstream.
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, renderToString, screen, waitFor } from 'test-utils';
+import { SingleItemMenu as ServerSingleItemMenu } from './NavigationMenuContent.fixtures';
 import { NavigationMenu } from '..';
 import { describeConformance } from '../../../test/describeConformance';
 
@@ -60,6 +58,22 @@ describe('<NavigationMenu.Content />', () => {
       ));
     },
   }));
+
+  describe('server-side rendering', () => {
+    it('keeps the content mounted (hidden) in the DOM when keepMounted is true', async () => {
+      await renderToString(ServerSingleItemMenu, { keepMounted: true });
+
+      const contents = screen.queryAllByTestId('content-1');
+      expect(contents.length).toBe(1);
+    });
+
+    it('does not keep the content mounted in the DOM when keepMounted is false', async () => {
+      await renderToString(ServerSingleItemMenu, { keepMounted: false });
+
+      const contents = screen.queryAllByTestId('content-1');
+      expect(contents.length).toBe(0);
+    });
+  });
 
   it('keeps the content mounted (hidden) post-hydration when keepMounted is true', () => {
     render(() => (

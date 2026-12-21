@@ -5,19 +5,22 @@
 // `className` is `class`, a React element in `render` becomes a render function, and
 // `useRefWithInit(() => new Menu.Handle())` is a plain `Menu.createHandle()`.
 //
+// "shows the empty state after hydration when no items are rendered" renders
+// MenuFilterRoot.fixtures.tsx on the server.
+//
 // Dropped:
 // - React render counts: "does not rerender unaffected items when the highlight moves" and
 //   "renders the trigger as often as a plain menu on mount".
-// - Server rendering and React Server Components: "shows the empty state after hydration when no
-//   items are rendered" (`renderToString`) and "points aria-controls at the id of a
-//   server-created render element" (a `react.lazy` render element, `reactMajor < 19` gate).
+// - React Server Components: "points aria-controls at the id of a server-created render element"
+//   (a `react.lazy` render element, `reactMajor < 19` gate).
 // - `MenuFilterRoot.react17.test.tsx` (the React 17 `useId` fallback) is not ported: Solid has no
 //   React-version id branches.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { For, Show, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, flush, render, screen, waitFor } from 'test-utils';
+import { fireEvent, flush, render, renderToString, screen, waitFor } from 'test-utils';
+import { OpenFilterMenuWithoutItems } from './MenuFilterRoot.fixtures';
 import { firePointer } from '../../../test/pointer';
 import { filterablePopupConformanceTests } from '../../../test/filterablePopupConformanceTests';
 import { resetBrowserPointer } from '../../../test/resetBrowserPointer';
@@ -4300,6 +4303,20 @@ describe('<Menu.FilterProvider><Menu.Root/></Menu.FilterProvider>', () => {
       expect(screen.queryByText('No actions found')).toBe(null);
     });
     expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  });
+
+  describe('server-side rendering', () => {
+    it('shows the empty state after hydration when no items are rendered', async () => {
+      const { hydrate } = await renderToString(OpenFilterMenuWithoutItems);
+
+      expect(screen.queryByTestId('empty')).toBe(null);
+
+      hydrate();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('empty')).toHaveTextContent('No actions found');
+      });
+    });
   });
 
   it('does not set aria-selected on highlighted items outside WebKit', async () => {

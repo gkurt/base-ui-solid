@@ -2,15 +2,16 @@
 // Solid: `rerender` becomes a signal; style numbers get explicit `px`; the missing-context error is
 // caught by an `Errored` boundary instead of rejecting the render call; a React component that
 // drops its ref becomes a render function that omits it.
+// 'keeps a mask fade with var() fallbacks in nested viewports before hydration' renders
+// ScrollAreaContent.fixtures.tsx on the server and never hydrates it.
 // Dropped:
-// - 'keeps a mask fade with var() fallbacks in nested viewports before hydration': React
-//   `renderToString` markup that is never hydrated.
 // - 'keeps the reset when the rendered element changes': it re-renders with a new `render` element.
 //   A Solid `render` is read once when the part mounts, so there is no element change to follow.
 import { describe, expect, it, vi } from 'vitest';
 import { Errored, omit } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { fireEvent, render, screen, waitFor } from 'test-utils';
+import { fireEvent, render, renderToString, screen, waitFor } from 'test-utils';
+import { NestedMaskedAreas } from './ScrollAreaContent.fixtures';
 import { signal } from '../../base-utils/signal';
 import { isJSDOM } from '../../base-utils/testUtils';
 import { platform } from '../../base-utils/platform';
@@ -112,6 +113,18 @@ describe('<ScrollArea.Content />', () => {
       // The variables still inherit outside the content element.
       expect(getOverflowYStart('sibling')).toBe('50px');
       expect(getOverflowYStart('descendant')).toBe('');
+    });
+
+    it('keeps a mask fade with var() fallbacks in nested viewports before hydration', async () => {
+      // Server-rendered markup that is not hydrated: no viewport has written its variables.
+      await renderToString(NestedMaskedAreas);
+
+      const endFadeOnly =
+        'linear-gradient(rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 0px, ' +
+        'rgb(0, 0, 0) calc(100% - 40px), rgba(0, 0, 0, 0) 100%)';
+
+      expect(getComputedStyle(screen.getByTestId('outer')).maskImage).toBe(endFadeOnly);
+      expect(getComputedStyle(screen.getByTestId('inner')).maskImage).toBe(endFadeOnly);
     });
 
     it('lets a stylesheet opt the content back in', async () => {
