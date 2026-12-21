@@ -34,11 +34,11 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 | C1 | `pnpm typecheck` green. | ✅ (CI) | [x] |
 | C2 | Unit suite green in jsdom and Chromium. | ✅ (CI) | [x] |
 | C3 | `test:e2e` and `test:regressions` green. | ✅ (CI) | [x] |
-| C4 | Screen-reader job (Windows/NVDA) green, or explicitly non-blocking. | ⚠️ verify | [x] |
+| C4 | Screen-reader job (Windows/NVDA) green, or explicitly non-blocking. | ⚠️ green on the last pushed commit (2026-12-20); rerun on HEAD after the next push | [x] |
 | C5 | Playground shows no Solid dev diagnostics. | ✅ | [x] |
-| C6 | Bench run against `@base-ui/react` with results committed and summarised in README (the "worth switching to" claim). | ⚠️ bench exists | [x] |
-| C7 | Bundle-size check: per-component import size measured and recorded. | ❌ | [x] |
-| C8 | Upstream sync recorded in README (currently `37df60d`; re-check against latest before tagging). | ✅ | [x] |
+| C6 | Bench run against `@base-ui/react` with results committed and summarised in README (the "worth switching to" claim). | ✅ run 2026-12-21; README "Performance" | [x] |
+| C7 | Bundle-size check: per-component import size measured and recorded. | ✅ `bench/scripts/sizes.mjs`, 16 components + all; README "Performance" | [x] |
+| C8 | Upstream sync recorded in README (currently `37df60d`; re-check against latest before tagging). | ⚠️ upstream master is 8 source commits ahead of `ba82e89` (2026-12-20/21: popover, checkbox group, scroll area, slider, number field, navigation menu tests, store, useClientPoint); sync before tagging | [x] |
 
 ## D. Docs
 

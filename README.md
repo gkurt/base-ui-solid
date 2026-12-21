@@ -71,6 +71,16 @@ One subpath per component (`@gkurt/base-ui-solid/dialog`, `/merge-props`, `/use-
 
 Both keep one file per module. Development-only warnings are behind `process.env.NODE_ENV` checks for the app's bundler to strip, as upstream ships them.
 
+## Performance
+
+[`bench/`](bench/README.md) renders the same UIs with `@base-ui/react` 1.10.0 and with this port, and drives them in Chromium. Medians at 4x CPU throttling (a mid-range phone), run on 2026-12-21; full tables in [`bench/results/summary.md`](bench/results/summary.md).
+
+- **Updates are faster.** In a 300-row table, select all / deselect all take 3.4–3.6× less CPU (69 vs 324 ms to paint), updating every 10th row 2× less, toggling one row 1.4× less. Selecting a Combobox item and closing takes 2.3× less CPU; type-to-filter 1.3×. Menu, Accordion and Dialog interactions take 1.0–1.6× less CPU.
+- **Mounting is about even, and slower for popup triggers.** Mounting 300 Checkboxes, Switches, NumberFields or Selects is 1.0–1.2× faster, 300 Buttons or Progress bars 1.1× slower, and 300 Tooltip, Popover or Menu triggers 1.3–1.5× slower. The 300-row table mounts 1.1× slower (and unmounts 1.2× slower), the settings form 1.2× slower; opening a Combobox with 1,000 unvirtualized items takes 1.3× longer.
+- **Boot:** evaluating the app's script takes 5 ms against 47 ms.
+- **Memory:** the mounted table takes 13% more heap (73 vs 65 MB) with 42% fewer DOM nodes; neither retains anything after unmount.
+- **Size:** the library's own code is larger than `@base-ui/react`'s (gzip, framework excluded: Dialog 25.8 vs 21.9 kB, Select 58.2 vs 49.9 kB, everything 222 vs 174 kB), but Solid's runtime is 11 kB against React DOM's 67 kB. An app using Dialog ships about 37 kB against 89 kB; with every component, 234 vs 241 kB.
+
 ## Browsers
 
 The test suite runs in Chromium and jsdom in CI. In Firefox and WebKit it fails only where upstream's own suite fails in those test browsers (mostly touch-event emulation).
