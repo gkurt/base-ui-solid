@@ -200,6 +200,20 @@ export class Store<State> {
     return (this.raw as Record<PropertyKey, unknown>)[key];
   }
 
+  /**
+   * @internal Solid: the value `key` reads while its source (a `useSyncedValuesOnChange` value)
+   * holds `sourceValue`, without reading the source. For a source that computes `key` from the
+   * key's own value.
+   */
+  readKeyUnder(key: PropertyKey, sourceValue: Record<PropertyKey, unknown>): unknown {
+    const derived = this.derivedKeys.get(key);
+    const held = derived?.writtenUnder && Object.is(derived.writtenUnder.token, sourceValue);
+    const value = sourceValue[key];
+    return derived?.token && !held && value !== undefined
+      ? value
+      : (this.raw as Record<PropertyKey, unknown>)[key];
+  }
+
   /** @internal */
   rawKeys(): PropertyKey[] {
     return Reflect.ownKeys(this.raw as object);

@@ -1414,10 +1414,77 @@ export function AriaCombobox<Value = any, Mode extends SelectionMode = 'none', I
       return;
     }
 
+    // Solid: `highlightCorrection` already moved the highlight with its item; report it as
+    // upstream does from the branch above, so it keeps following the query's results.
+    const correction = untrack(highlightCorrection);
+    if (
+      correction.rebased &&
+      correction.activeIndex === storeActiveIndex &&
+      lastHighlight.index !== storeActiveIndex &&
+      isSameItem
+    ) {
+      emitHighlight(itemValue, storeActiveIndex);
+      return;
+    }
+
     if (lastHighlight.index !== storeActiveIndex || !isSameItem) {
       emitHighlight(itemValue, storeActiveIndex, REASONS.none);
     }
   }
+
+  // Solid: when the `items` list changes under the highlight, `syncHighlight` moves it to where the
+  // highlighted item went, or clears it once its index is past the end of the list (typing a query
+  // that filters out every item). As writes from the effect, the corrections landed a flush after
+  // the list, and the effect re-ran on its own write (EFFECT_WRITES_OWN_SOURCE). The key is derived
+  // here in the flush where the list changes, the way `syncedSelectedIndex` is; the effect then
+  // finds the corrected index and only reports it. Directly rendered items register their values
+  // outside the graph, so their list keeps the effect's correction.
+  type HighlightCorrection = { activeIndex?: number | null; rebased?: boolean };
+  const initialHighlightCorrection: HighlightCorrection = {};
+  const highlightCorrection = createMemo<HighlightCorrection>(
+    (previous = initialHighlightCorrection) => {
+      const currentOpen = open();
+      const currentInline = inline();
+      const currentHasItemData = hasItemData();
+      const currentFlatFilteredValues = flatFilteredValues();
+      const currentListQuery = listQuery();
+      const isEqual = isItemEqualToValue();
+      if (!currentHasItemData || (!currentOpen && !currentInline)) {
+        return previous;
+      }
+      // A kept-mounted dialog hides its inline list on close; `syncHighlight` leaves it alone.
+      if (!currentOpen && currentInline && untrack(resolvedPopupRef).current) {
+        return previous;
+      }
+      // `activeIndex` is derived from this memo, so read it as it stands under `previous`.
+      const currentActiveIndex = store.readKeyUnder('activeIndex', previous) as number | null;
+      if (currentActiveIndex == null) {
+        return previous;
+      }
+
+      // On a refresh, the item can survive even when its old index is out of bounds.
+      const previousValue = lastHighlight.value;
+      if (
+        lastHighlight.query !== null &&
+        lastHighlight.query === currentListQuery &&
+        !pendingQueryHighlightRef.current &&
+        previousValue !== undefined &&
+        lastHighlight.index === currentActiveIndex &&
+        !compareItemEquality(currentFlatFilteredValues[currentActiveIndex], previousValue, isEqual)
+      ) {
+        const newIndex = findItemIndex(currentFlatFilteredValues, previousValue, isEqual);
+        if (newIndex !== -1) {
+          return { activeIndex: newIndex, rebased: true };
+        }
+      }
+
+      if (currentActiveIndex >= currentFlatFilteredValues.length) {
+        return { activeIndex: null };
+      }
+      return previous;
+    },
+  );
+  store.useSyncedValuesOnChange(['activeIndex'], highlightCorrection, { equals: false });
 
   createEffect(
     () => [
