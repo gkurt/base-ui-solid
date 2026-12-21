@@ -11,7 +11,7 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 | A1 | **Package name** `@gkurt/solid-base-ui` (npm refused unscoped `solid-base-ui` as too similar to `solid-baseui`; `base-ui-solid` is taken and `@base-ui/*` is MUI's scope). The `gkurt` npm org is owned by `kurtgokhan`; `publishConfig.access` is `public`. | ✅ | [x] |
 | A2 | **Version** `0.1.0`, semver 0.x: minor bumps may break, documented in CHANGELOG. | ✅ | [x] |
 | A3 | **License** MIT, keeping MUI's copyright notice alongside yours (upstream is MIT; ported/verbatim files require it). | ✅ | [x] |
-| A4 | **Scope of 0.1.0**: client-only (no SSR/hydration), every upstream component included, `*Preview` components (PasswordField, Listbox) shipped as-is. | ⚠️ matches today | [x] |
+| A4 | **Scope of 0.1.0**: server rendering and hydration supported (upstream's hydration behaviour and its server-rendering tests ported), every upstream component included, `*Preview` components (PasswordField, Listbox) shipped as-is. | ✅ SSR added 2026-12-21 (was client-only); `pnpm test:ssr`, `pnpm test:package` | [x] |
 | A5 | **Naming/trademark note**: README states it's an unofficial community port, not affiliated with MUI/Base UI. | ✅ README | [x] |
 
 ## B. Packaging
@@ -19,13 +19,13 @@ Status column: ✅ already met · ⚠️ partly met · ❌ not done.
 | ID | Requirement | Status | Approved |
 | --- | --- | --- | --- |
 | B1 | Library build (separate from the playground's `vite build`) emitting ESM to `dist/`. | ✅ `pnpm build` (`scripts/build.mjs`); playground is `build:playground` | [x] |
-| B2 | Ship Solid's two flavours, as Solid libraries do: a `solid` export condition with JSX preserved (compiled by the consumer's plugin) plus a compiled `import` build for non-Solid-plugin tooling. | ✅ | [x] |
+| B2 | Ship Solid's two flavours, as Solid libraries do: a `solid` export condition with JSX preserved (compiled by the consumer's plugin) plus compiled builds for non-Solid-plugin tooling: a server build (`node`/`worker`/`deno`) and a hydratable DOM build (`browser`/`default`). | ✅ | [x] |
 | B3 | Emit `.d.ts` type declarations; `types` in each export. | ✅ | [x] |
 | B4 | `exports` map: root `.` plus per-component subpaths (`./accordion`, …) and `./unstable-use-media-query`, mirroring `@base-ui/react`. | ✅ (exports checked against the entries at build time) | [x] |
 | B5 | `solid-js` and `@solidjs/web` as **peerDependencies** (`^2.0.5`), not dependencies; `@floating-ui/*`, `reselect` stay dependencies. | ✅ | [x] |
 | B6 | `"sideEffects": false`, `files` whitelist (`dist`, `LICENSE`, `README.md`), remove `"private": true`, fill `repository`, `license`, `keywords`, `description` (drop "Prototype"). | ✅ | [x] |
 | B7 | Dev-only checks stripped in production (`process.env.NODE_ENV` handled for consumers, as upstream does). | ✅ left raw as upstream; replaced in a Vite consumer build | [x] |
-| B8 | Smoke test of the packed tarball: `pnpm pack`, install into a fresh Vite + Solid 2 app, render a Dialog/Select/Combobox, build it, no dev diagnostics. | ✅ done once by hand (dev, prod build, typecheck, no-compiler esm consumer); CI builds and packs | [x] |
+| B8 | Smoke test of the packed tarball: `pnpm pack`, install into a fresh Vite + Solid 2 app, render a Dialog/Select/Combobox, build it, no dev diagnostics. | ✅ done once by hand (dev, prod build, typecheck, no-compiler esm consumer); CI builds and packs, and `pnpm test:package` (CI) installs the tarball and renders/hydrates it with and without the Solid compiler | [x] |
 
 ## C. Quality gates
 
