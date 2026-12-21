@@ -71,11 +71,7 @@ Each is commented where it shows, and skipped tests say why in the test file:
 - Native focus/blur events aren't cancelable, so a handler's `preventDefault()` leaves `defaultPrevented` false where React's synthetic events set it (2 NumberField and 2 OTPField cases).
 - Solid delegates events through `composedPath()`, so a touch whose path is only `window` never reaches the handler (1 Drawer case); a component body runs once, so cases that swap refs or parents on re-render don't apply (3 cases).
 
-Solid dev diagnostics the playground can still show, all from Combobox, which keeps `selectedIndex` and `activeIndex` in sync from several effects and parts (Root, Input, Chip, Clear, Item) as upstream does:
-
-- On close, `AriaCombobox` re-indexes the selection against the list from an effect (`syncSelectedIndex`), so the typeahead's reset effect, which reads `selectedIndex` while closed, runs twice per close (`EFFECT_RELAY_TEAR`). Deriving `selectedIndex` would replace the parts' own writes to it.
-- With `autoHighlight`, a query that filters every item out leaves `activeIndex` past the end of the list, and the highlight-sync effect clears it, re-running on its own write (`EFFECT_WRITES_OWN_SOURCE`).
-- With the input inside the popup, list navigation highlights an item once the positioner mounts, so the focus-sync effect runs twice on the first open (`EFFECT_RELAY_TEAR`).
+The playground shows no Solid dev diagnostics (warnings or errors). Combobox derives `selectedIndex` and its highlight corrections with `useSyncedValuesOnChange`, where upstream writes them from layout effects; a write from a part (Input, Chip, Clear, Item) holds until upstream's effect would have overwritten it.
 
 Field.Root's `dirty` and validity are written when a control's value changes (`useValueChanged`), as upstream does from a layout effect. Validation reads the control's DOM validity, so Solid reports the re-run at `info`; `dirty` could be derived, but that means changing how each of the 12 controls reports it.
 
