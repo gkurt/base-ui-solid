@@ -2,7 +2,7 @@
 
 Versions follow semver. While the version is 0.x, a minor bump (0.1 → 0.2) may break the API; patches don't.
 
-## Unreleased
+## 0.1.1 (2026-12-22)
 
 Fixes for composing parts through `render` (a tooltip's trigger rendered as a Button, a Toggle or another popup's trigger):
 
