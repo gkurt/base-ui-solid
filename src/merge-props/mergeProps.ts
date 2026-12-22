@@ -18,7 +18,7 @@
 // - A merged proxy passed to another merge contributes its layers instead of itself, so reads
 //   don't recurse through nested proxies (each `key in proxy` would walk the inner layers again).
 //   The result is the same: the merge rules are associative.
-import { $PROXY, getObserver, untrack } from 'solid-js';
+import { $PROXY, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { mergeObjects } from '../base-utils/mergeObjects';
 import type { BaseUIEvent } from '../internals/types';
@@ -111,7 +111,10 @@ function pushLayer(layers: PropsOf[], inputProps: PropsOf) {
 function hasKey(layers: PropsOf[], key: string) {
   // Untracked: live layers (e.g. state attributes) read their memo in `has`, and a presence
   // check must not subscribe whoever asks (Solid checks `'children' in props` while rendering).
-  return getObserver() === null ? someLayerHas(layers, key) : untrack(() => someLayerHas(layers, key));
+  // Also untracked with no observer: a component body that receives such props (spread from a
+  // part's `render` props) checks presence at setup, which Solid's dev build would report as
+  // STRICT_READ_UNTRACKED. The values stay live: they are read through `get`.
+  return untrack(() => someLayerHas(layers, key));
 }
 
 function someLayerHas(layers: PropsOf[], key: string) {

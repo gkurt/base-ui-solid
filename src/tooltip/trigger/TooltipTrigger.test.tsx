@@ -1,12 +1,20 @@
 // Port of packages/react/src/tooltip/trigger/TooltipTrigger.test.tsx
 //
-// Solid: rewritten against `test-utils`.
+// Solid: rewritten against `test-utils`. Adds Solid-only cases for a trigger whose `render` props are spread
+// on another part (Button, Toggle, other popups' triggers): no dev diagnostics on mount, and props
+// that change later reach the inner part.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
 import { fireEvent, flush, isJSDOM, render, resetBrowserPointer, screen, waitFor } from 'test-utils';
 import { Tooltip } from '..';
 import { Toolbar } from '../../toolbar';
+import { Button } from '../../button';
+import { Toggle } from '../../toggle';
+import { Menu } from '../../menu';
+import { Popover } from '../../popover';
+import { Select } from '../../select';
+import { Combobox } from '../../combobox';
 import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
@@ -252,5 +260,197 @@ describe('<Tooltip.Trigger />', () => {
 
       expect(onOpenChange).not.toHaveBeenCalled();
     });
+  });
+});
+
+// Solid-only: the props handed to `render` are a live props object. Spreading them on another part
+// must not trip Solid's dev diagnostics (STRICT_READ_UNTRACKED from presence checks at setup), and
+// what changes later must still reach the inner part.
+describe('<Tooltip.Trigger /> composed with another part', () => {
+  function collectWarnings() {
+    const messages: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...args) => {
+      messages.push(args.map(String).join(' '));
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation((...args) => {
+      messages.push(args.map(String).join(' '));
+    });
+    return {
+      messages,
+      restore() {
+        warn.mockRestore();
+        error.mockRestore();
+      },
+    };
+  }
+
+  const parts = {
+    Button: () => (
+      <Tooltip.Root>
+        <Tooltip.Trigger render={(props) => <Button {...props}>x</Button>} />
+      </Tooltip.Root>
+    ),
+    Toggle: () => (
+      <Tooltip.Root>
+        <Tooltip.Trigger render={(props) => <Toggle {...props}>x</Toggle>} />
+      </Tooltip.Root>
+    ),
+    'Menu.Trigger': () => (
+      <Menu.Root>
+        <Tooltip.Root>
+          <Tooltip.Trigger render={(props) => <Menu.Trigger {...props}>x</Menu.Trigger>} />
+        </Tooltip.Root>
+      </Menu.Root>
+    ),
+    'Popover.Trigger': () => (
+      <Popover.Root>
+        <Tooltip.Root>
+          <Tooltip.Trigger render={(props) => <Popover.Trigger {...props}>x</Popover.Trigger>} />
+        </Tooltip.Root>
+      </Popover.Root>
+    ),
+    'Select.Trigger': () => (
+      <Select.Root>
+        <Tooltip.Root>
+          <Tooltip.Trigger render={(props) => <Select.Trigger {...props}>x</Select.Trigger>} />
+        </Tooltip.Root>
+      </Select.Root>
+    ),
+    'Combobox.Trigger': () => (
+      <Combobox.Root>
+        <Tooltip.Root>
+          <Tooltip.Trigger render={(props) => <Combobox.Trigger {...props}>x</Combobox.Trigger>} />
+        </Tooltip.Root>
+      </Combobox.Root>
+    ),
+  };
+
+  it.each(Object.keys(parts) as Array<keyof typeof parts>)(
+    'logs no Solid dev diagnostics when spread on %s',
+    (name) => {
+      const warnings = collectWarnings();
+      try {
+        render(parts[name]);
+        flush();
+      } finally {
+        warnings.restore();
+      }
+      expect(warnings.messages).toEqual([]);
+    },
+  );
+
+  it('passes later changes through to a Button', () => {
+    const [open, setOpen] = createSignal(false);
+    const [disabled, setDisabled] = createSignal(false);
+    render(() => (
+      <Tooltip.Root open={open()}>
+        <Tooltip.Trigger
+          render={(props) => (
+            <Button {...props} disabled={disabled()}>
+              x
+            </Button>
+          )}
+        />
+      </Tooltip.Root>
+    ));
+    const button = screen.getByRole('button');
+    expect(button).not.toHaveAttribute('data-popup-open');
+    expect(button).not.toHaveAttribute('disabled');
+
+    setOpen(true);
+    flush();
+    expect(button).toHaveAttribute('data-popup-open');
+
+    setDisabled(true);
+    flush();
+    expect(button).toHaveAttribute('disabled');
+
+    setOpen(false);
+    flush();
+    expect(button).not.toHaveAttribute('data-popup-open');
+  });
+
+  it('passes later changes through to a Toggle', () => {
+    const [disabled, setDisabled] = createSignal(false);
+    const [pressed, setPressed] = createSignal(false);
+    render(() => (
+      <Tooltip.Root>
+        <Tooltip.Trigger
+          render={(props) => (
+            <Toggle {...props} disabled={disabled()} pressed={pressed()}>
+              x
+            </Toggle>
+          )}
+        />
+      </Tooltip.Root>
+    ));
+    const toggle = screen.getByRole('button');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    setPressed(true);
+    setDisabled(true);
+    flush();
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle).toHaveAttribute('disabled');
+  });
+
+  it.each([
+    [
+      'Menu.Trigger',
+      (open: () => boolean) => (
+        <Menu.Root open={open()}>
+          <Tooltip.Root>
+            <Tooltip.Trigger render={(props) => <Menu.Trigger {...props} data-testid="trigger">x</Menu.Trigger>} />
+          </Tooltip.Root>
+        </Menu.Root>
+      ),
+    ],
+    [
+      'Popover.Trigger',
+      (open: () => boolean) => (
+        <Popover.Root open={open()}>
+          <Tooltip.Root>
+            <Tooltip.Trigger render={(props) => <Popover.Trigger {...props} data-testid="trigger">x</Popover.Trigger>} />
+          </Tooltip.Root>
+        </Popover.Root>
+      ),
+    ],
+    [
+      'Select.Trigger',
+      (open: () => boolean) => (
+        <Select.Root open={open()}>
+          <Tooltip.Root>
+            <Tooltip.Trigger render={(props) => <Select.Trigger {...props} data-testid="trigger">x</Select.Trigger>} />
+          </Tooltip.Root>
+        </Select.Root>
+      ),
+    ],
+    [
+      'Combobox.Trigger',
+      (open: () => boolean) => (
+        <Combobox.Root open={open()}>
+          <Tooltip.Root>
+            <Tooltip.Trigger
+              render={(props) => (
+              <Combobox.Trigger {...props} data-testid="trigger">
+                x
+              </Combobox.Trigger>
+            )}
+            />
+          </Tooltip.Root>
+        </Combobox.Root>
+      ),
+    ],
+  ])('passes its own popup state through to a %s', (_name, ui) => {
+    const [open, setOpen] = createSignal(false);
+    render(() => ui(open));
+    const trigger = screen.getByTestId('trigger');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).not.toHaveAttribute('data-popup-open');
+
+    setOpen(true);
+    flush();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(trigger).toHaveAttribute('data-popup-open');
   });
 });
