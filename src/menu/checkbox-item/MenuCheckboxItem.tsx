@@ -279,7 +279,7 @@ export interface MenuCheckboxItemProps
   /**
    * @ignore
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Whether to close the menu when the item is clicked.
    * @default false

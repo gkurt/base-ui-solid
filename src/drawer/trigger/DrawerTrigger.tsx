@@ -31,7 +31,7 @@ export interface DrawerTriggerProps<Payload = unknown>
    * ID of the trigger. In addition to being forwarded to the rendered element,
    * it is also used to specify the active trigger for drawers in controlled mode (with the Drawer.Root `triggerId` prop).
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
 }
 
 export interface DrawerTriggerState {

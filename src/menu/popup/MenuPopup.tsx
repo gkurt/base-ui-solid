@@ -329,7 +329,7 @@ export interface MenuPopupProps extends BaseUIComponentProps<'div', MenuPopupSta
   /**
    * @ignore
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Determines the element to focus when the menu is closed.
    *

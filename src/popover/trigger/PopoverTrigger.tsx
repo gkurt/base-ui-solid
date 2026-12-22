@@ -449,7 +449,7 @@ export type PopoverTriggerProps<Payload = unknown> = NativeButtonProps &
      * ID of the trigger. In addition to being forwarded to the rendered element,
      * it is also used to specify the active trigger for the popover in controlled mode (with the PopoverRoot `triggerId` prop).
      */
-    id?: string | undefined;
+    id?: string | false | undefined;
     /**
      * Whether the popover should also open when the trigger is hovered.
      * @default false

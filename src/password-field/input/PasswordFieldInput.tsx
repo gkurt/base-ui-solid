@@ -215,7 +215,7 @@ export interface PasswordFieldInputProps
    * server-rendered markup, set `id` on `PasswordField.Root` instead. Inside a Field, the Field's
    * id is used until hydration.
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * The browser autofill hint for the input.
    * Use `'new-password'` on sign-up or change-password forms so browsers and password managers

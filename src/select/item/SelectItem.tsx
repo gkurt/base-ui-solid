@@ -43,7 +43,7 @@ import type { SelectItemMetadata } from '../store';
 
 interface SelectItemPlainProps extends SelectItemProps {
   /** Set by the filter, which points the input's `aria-activedescendant` at the option. */
-  id?: string | undefined;
+  id?: string | false | undefined;
 }
 
 export function SelectItemPlain(componentProps: SelectItemPlainProps): JSX.Element {

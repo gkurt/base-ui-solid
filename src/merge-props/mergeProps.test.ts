@@ -191,6 +191,15 @@ describe('mergeProps', () => {
     });
   });
 
+  // Solid: `false` removes the attribute; it merges as no style, on either side.
+  it('merges a `false` style as no style', () => {
+    expect(mergeProps({ style: 'color:red' }, { style: false }).style).toBe('color:red');
+    expect(mergeProps({ style: false }, { style: 'color:red' }).style).toBe('color:red');
+    expect(mergeProps({ style: { color: 'red' } }, { style: false }).style).toEqual({
+      color: 'red',
+    });
+  });
+
   it('does not merge styles if both are undefined', () => {
     const theirProps = {};
     const ourProps = {};

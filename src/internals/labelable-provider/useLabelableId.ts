@@ -3,6 +3,7 @@
 import { createEffect, onSettled, type Accessor } from 'solid-js';
 import { NOOP } from '../noop';
 import { useBaseUiId } from '../useBaseUiId';
+import { idFromProp, type IdProp } from '../../base-utils/useId';
 import { useLabelableContext } from './LabelableContext';
 
 export function useLabelableId(params: UseLabelableIdParameters = {}): Accessor<string> {
@@ -15,11 +16,13 @@ export function useLabelableId(params: UseLabelableIdParameters = {}): Accessor<
   // `id` prop is removed, leaving the control on a stale id forever.
   // Solid: the generated id is fixed at setup.
   const defaultId = useBaseUiId()();
+  // Solid: `false` (no id) reads as upstream's empty id.
+  const idParam = () => (params.id === null ? null : idFromProp(params.id));
 
   // Solid: outside a labelable provider there is nothing to register with, so no effect is
   // created (the context is fixed for the component's lifetime).
   if (registerControlId === NOOP) {
-    return () => (params.id ?? defaultId)!;
+    return () => (idParam() ?? defaultId)!;
   }
 
   const controlSourceRef = { current: Symbol() };
@@ -36,7 +39,7 @@ export function useLabelableId(params: UseLabelableIdParameters = {}): Accessor<
   };
 
   createEffect(
-    () => [params.id, enabled()] as const,
+    () => [idParam(), enabled()] as const,
     ([id, enabledValue]) => {
       if (!enabledValue || registerControlId === NOOP) {
         unregisterControlId();
@@ -80,7 +83,7 @@ export function useLabelableId(params: UseLabelableIdParameters = {}): Accessor<
   // The provider's id wins until registration runs: the label renders `htmlFor` from the
   // provider's pre-registration state, so preempting it with an explicit `id` here would
   // leave the pair unassociated in server-rendered markup.
-  return () => ((enabled() ? labelableContext.controlId : undefined) ?? params.id ?? defaultId)!;
+  return () => ((enabled() ? labelableContext.controlId : undefined) ?? idParam() ?? defaultId)!;
 }
 
 export interface UseLabelableIdParameters {
@@ -88,7 +91,7 @@ export interface UseLabelableIdParameters {
    * The control's `id`. Pass `null` for a control that takes its name from `aria-labelledby`
    * instead, so that the label omits `htmlFor`.
    */
-  id?: string | null | undefined;
+  id?: IdProp | null;
   /**
    * Whether the control owns the label association of its labelable scope.
    * @default true

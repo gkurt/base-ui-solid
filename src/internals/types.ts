@@ -34,8 +34,12 @@ export type WithBaseUIEvent<T> = {
 /** Solid: the value types `class` accepts. */
 export type ClassValue = JSX.HTMLAttributes<any>['class'];
 
-/** Solid: the value types `style` accepts. */
-export type StyleValue = JSX.CSSProperties | string;
+/**
+ * Solid: the value types `style` accepts, as Solid's JSX types them: `false` (or `undefined`)
+ * removes the attribute. The props a part hands to `render` carry this type, so a part spread
+ * from them has to accept it.
+ */
+export type StyleValue = JSX.HTMLAttributes<any>['style'];
 
 /** Solid: the counterpart of `React.ElementType` for intrinsic elements. */
 export type ElementType = keyof JSX.IntrinsicElements;

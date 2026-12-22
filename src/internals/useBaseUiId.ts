@@ -1,7 +1,7 @@
 // Port of packages/react/src/internals/useBaseUiId.ts
 // Solid: `idOverride` may be an accessor (to follow an `id` prop); the result is an accessor.
 import type { Accessor } from 'solid-js';
-import { useId } from '../base-utils/useId';
+import { useId, type IdProp } from '../base-utils/useId';
 
 /**
  * Wraps `useId` and prefixes generated `id`s with `base-ui-`
@@ -9,7 +9,7 @@ import { useId } from '../base-utils/useId';
  * @returns {Accessor<string | undefined>}
  */
 export function useBaseUiId(
-  idOverride?: Accessor<string | undefined> | string,
+  idOverride?: Accessor<IdProp> | string | false,
 ): Accessor<string | undefined> {
   return useId(idOverride, 'base-ui');
 }

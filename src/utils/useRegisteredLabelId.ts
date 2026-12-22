@@ -4,11 +4,12 @@
 import { createEffect, type Accessor } from 'solid-js';
 import { useBaseUiId } from '../internals/useBaseUiId';
 import { resolveRenderedId } from '../internals/resolveRenderedId';
+import type { IdProp } from '../base-utils/useId';
 
 type SetStateAction<T> = T | ((prev: T) => T);
 
 export function useRegisteredLabelId(
-  props: { id?: string | undefined; render?: unknown },
+  props: { id?: IdProp; render?: unknown },
   setLabelId: (action: SetStateAction<string | undefined>) => void,
 ): Accessor<string | undefined> {
   const defaultId = useBaseUiId(() => props.id);

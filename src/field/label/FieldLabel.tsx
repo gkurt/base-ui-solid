@@ -185,7 +185,7 @@ export interface FieldLabelProps extends BaseUIComponentProps<'label', FieldLabe
   /**
    * Solid: narrowed from the JSX attribute type (which also accepts `false`).
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Whether the component renders a native `<label>` element when replacing it via the `render` prop.
    * Set to `false` if the rendered element is not a label (for example, `<div>`).

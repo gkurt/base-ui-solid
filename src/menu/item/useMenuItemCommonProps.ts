@@ -4,6 +4,7 @@
 // returned props have getters for the values upstream recomputes on every render. Events are
 // native, and `tabIndex` is the `tabindex` attribute.
 import { platform } from '../../base-utils/platform';
+import type { IdProp } from '../../base-utils/useId';
 import type { HTMLProps } from '../../internals/types';
 import { REASONS } from '../../internals/reasons';
 import { useContextMenuRootContext } from '../../context-menu/root/ContextMenuRootContext';
@@ -28,7 +29,7 @@ export interface UseMenuItemCommonPropsParameters {
   /**
    * The id of the menu item.
    */
-  id: string | undefined;
+  id: IdProp;
   /**
    * Ref to the item element.
    */

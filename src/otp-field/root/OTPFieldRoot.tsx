@@ -570,7 +570,7 @@ export interface OTPFieldRootProps extends Omit<
    * The id of the first input element.
    * Subsequent inputs derive their ids from it (`{id}-2`, `{id}-3`, and so on).
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * The input autocomplete attribute. Applied to the first slot and hidden validation input.
    * @default 'one-time-code'

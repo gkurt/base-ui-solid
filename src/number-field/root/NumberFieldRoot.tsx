@@ -652,7 +652,7 @@ export interface NumberFieldRootProps extends Omit<
   /**
    * The id of the input element.
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * The minimum value of the input element.
    */

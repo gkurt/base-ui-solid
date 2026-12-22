@@ -188,7 +188,7 @@ export interface MenuItemProps
   /**
    * @ignore
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Whether to close the menu when the item is clicked.
    *

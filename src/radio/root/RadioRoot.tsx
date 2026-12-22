@@ -700,7 +700,7 @@ export interface RadioRootProps<Value = any>
   /**
    * Solid: narrowed from the JSX attribute type.
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Solid: narrowed from the JSX attribute type.
    */

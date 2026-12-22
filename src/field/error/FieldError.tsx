@@ -192,7 +192,7 @@ export interface FieldErrorProps extends BaseUIComponentProps<'div', FieldErrorS
   /**
    * Solid: narrowed from the JSX attribute type (which also accepts `false`).
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Determines whether to show the error message according to the field's
    * [ValidityState](https://developer.mozilla.org/en-US/docs/Web/API/ValidityState).

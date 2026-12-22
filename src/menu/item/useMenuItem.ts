@@ -8,6 +8,7 @@
 // `getItemProps`, split for items that bind their element's attributes directly in JSX (see
 // `utils/directProps.ts`).
 import { untrack, type Accessor } from 'solid-js';
+import type { IdProp } from '../../base-utils/useId';
 import { useSelection } from '../../base-utils/store/useStore';
 import { useButton } from '../../internals/use-button';
 import { makeEventPreventable, mergeProps, mergePropsN } from '../../merge-props';
@@ -202,7 +203,7 @@ export const MENU_ITEM_BOUND_ATTRIBUTES = [
 ];
 
 export interface MenuItemAttributes {
-  id: string | undefined;
+  id: IdProp;
   tabindex: number;
   'aria-selected': 'true' | 'false' | undefined;
   'aria-disabled': 'true' | 'false' | undefined;

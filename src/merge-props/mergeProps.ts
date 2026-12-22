@@ -276,6 +276,13 @@ function readEventHandler(
 }
 
 function mergeStyles(a: any, b: any) {
+  // Solid: `false` removes the attribute; it merges as no style.
+  if (a === false) {
+    a = undefined;
+  }
+  if (b === false) {
+    b = undefined;
+  }
   if (typeof a === 'string' || typeof b === 'string') {
     if (a == null) {
       return b;

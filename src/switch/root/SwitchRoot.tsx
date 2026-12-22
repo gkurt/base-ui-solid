@@ -611,7 +611,7 @@ export interface SwitchRootProps
    *
    * When `nativeButton` is `true`, the id is applied to the root element.
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Solid: narrowed from the JSX attribute type.
    */

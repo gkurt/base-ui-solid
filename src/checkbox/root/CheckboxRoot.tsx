@@ -877,7 +877,7 @@ export interface CheckboxRootProps
   /**
    * The id of the input element.
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Solid: narrowed from the JSX attribute type.
    */

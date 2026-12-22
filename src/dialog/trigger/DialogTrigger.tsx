@@ -154,7 +154,7 @@ export interface DialogTriggerProps<Payload = unknown>
    * ID of the trigger. In addition to being forwarded to the rendered element,
    * it is also used to specify the active trigger for the dialog in controlled mode (with the DialogRoot `triggerId` prop).
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
 }
 
 export interface DialogTriggerState {

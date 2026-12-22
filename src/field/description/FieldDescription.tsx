@@ -122,7 +122,7 @@ export interface FieldDescriptionProps extends BaseUIComponentProps<'p', FieldDe
   /**
    * Solid: narrowed from the JSX attribute type (which also accepts `false`).
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
 }
 
 export namespace FieldDescription {

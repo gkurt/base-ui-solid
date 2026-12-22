@@ -2,6 +2,7 @@
 // Solid: `params` fields that change are read lazily (getters), and the result is a live props
 // object (`id` and `for` are getters). Events are native DOM events.
 import { untrack, type Accessor } from 'solid-js';
+import type { IdProp } from '../../base-utils/useId';
 import { isHTMLElement, isShadowRoot } from '@floating-ui/utils/dom';
 import { ownerDocument } from '../../base-utils/owner';
 import { closest, getTarget } from '../../base-utils/shadowDom';
@@ -98,7 +99,7 @@ export function useLabel(params: UseLabelParameters = {}): UseLabelReturnValue {
 }
 
 export interface UseLabelParameters {
-  id?: string | undefined;
+  id?: IdProp;
   /**
    * The label's `render` prop. An id on the render element replaces `id`.
    */

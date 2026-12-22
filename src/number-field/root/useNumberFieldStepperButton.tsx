@@ -333,8 +333,8 @@ const STEPPER_DIRECT_PROPS = createDirectProps(
 );
 
 /** Solid: `SELECT_NONE_STYLE` merged with the user's style, as `mergeProps` merges styles. */
-function mergeSelectNoneStyle(style: JSX.CSSProperties | string | undefined) {
-  if (style == null) {
+function mergeSelectNoneStyle(style: JSX.HTMLAttributes<any>['style']) {
+  if (style == null || style === false) {
     return SELECT_NONE_STYLE;
   }
   if (typeof style === 'string') {

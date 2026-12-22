@@ -517,7 +517,7 @@ export interface MenuSubmenuTriggerProps
   /**
    * @ignore
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * Whether the component should ignore user interaction.
    * @default false

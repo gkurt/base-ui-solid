@@ -105,7 +105,7 @@ export interface FilterDropdownListProps extends BaseUIComponentProps<
   'div',
   FilterDropdownListState
 > {
-  id?: string | undefined;
+  id?: string | false | undefined;
   /**
    * The host's own props, kept apart from the consumer's so that `class` and `style`
    * functions are resolved rather than merged as strings.

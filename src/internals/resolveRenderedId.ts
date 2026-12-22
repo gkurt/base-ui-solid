@@ -2,9 +2,10 @@
 // Solid: `render` is a tag name or a function, never an element whose props could be read, so
 // upstream's `React.isValidElement(render)` branch (and `unwrapLazyRenderProp`) has no counterpart.
 import { createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
+import { idFromProp, type IdProp } from '../base-utils/useId';
 
 interface ResolveRenderedIdProps {
-  id?: string | undefined;
+  id?: IdProp;
   render?: unknown;
 }
 
@@ -16,7 +17,7 @@ interface ResolveRenderedIdProps {
  * them.
  */
 export function resolveRenderedId(props: ResolveRenderedIdProps, fallbackId: string | undefined) {
-  return props.id ?? fallbackId;
+  return idFromProp(props.id) ?? fallbackId;
 }
 
 /**

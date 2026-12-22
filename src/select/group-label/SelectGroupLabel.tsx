@@ -76,7 +76,7 @@ export interface SelectGroupLabelProps extends BaseUIComponentProps<'div', Selec
   /**
    * Solid: narrowed from the JSX attribute type (which also accepts `false`).
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
 }
 
 export namespace SelectGroupLabel {

@@ -10,10 +10,8 @@ import type { JSX } from '@solidjs/web';
  */
 export function resolveStyle<State>(
   style:
-    | JSX.CSSProperties
-    | string
-    | ((state: State) => JSX.CSSProperties | string | undefined)
-    | undefined,
+    | JSX.HTMLAttributes<any>['style']
+    | ((state: State) => JSX.HTMLAttributes<any>['style']),
   state: State,
 ) {
   return typeof style === 'function' ? style(state) : style;

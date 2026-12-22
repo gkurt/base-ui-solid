@@ -11,10 +11,24 @@ import { createUniqueId, type Accessor } from 'solid-js';
  * @returns {Accessor<string | undefined>}
  */
 export function useId(
-  idOverride?: Accessor<string | undefined> | string,
+  idOverride?: Accessor<IdProp> | string | false,
   prefix?: string,
 ): Accessor<string | undefined> {
   const generated = createUniqueId();
   const id = prefix ? `${prefix}-${generated}` : generated;
-  return () => (typeof idOverride === 'function' ? idOverride() : idOverride) ?? id;
+  return () => idFromProp(typeof idOverride === 'function' ? idOverride() : idOverride) ?? id;
+}
+
+/**
+ * Solid: an `id` prop as Solid's JSX types it. `false` removes the attribute, so parts accept it
+ * as a native element does (the props a part hands to `render` carry this type).
+ */
+export type IdProp = string | false | undefined;
+
+/**
+ * Solid: reads an `id` prop. `false` (no id) becomes upstream's explicitly empty id, `''`, which
+ * consumers treat as "no id" rather than falling back to a generated one.
+ */
+export function idFromProp(id: IdProp): string | undefined {
+  return id === false ? '' : id;
 }

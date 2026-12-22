@@ -48,7 +48,7 @@ export interface AutocompleteTriggerProps
    * Solid: narrowed from the JSX attribute type (which also accepts `false`), as in
    * `ComboboxTrigger`.
    */
-  id?: string | undefined;
+  id?: string | false | undefined;
 }
 
 export interface AutocompleteTrigger {
