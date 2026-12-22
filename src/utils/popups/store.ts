@@ -324,12 +324,22 @@ export function createPopupOpenState(
   open: boolean,
   trigger: Element | undefined,
   preventUnmountOnClose: boolean,
+  triggerElements?: PopupTriggerMap,
 ): PopupOpenState {
   // A request to stay mounted lasts until the popup opens again, so a later close can't drop it.
   const preventUnmountingOnClose =
     !open && (state.preventUnmountingOnClose || preventUnmountOnClose);
 
-  const triggerId = trigger?.id ?? null;
+  // Solid: the id the trigger element is registered under, when it differs from the element's own
+  // `id` (a `render` element with its own id, or a part spread from the trigger's props that
+  // replaces it). Upstream records `trigger.id` and the Root's layout effect matches the element
+  // to its registered id before paint (`useImplicitActiveTrigger`). Here that effect reads
+  // `activeTriggerId` and would write it back, re-running on its own write
+  // (EFFECT_WRITES_OWN_SOURCE), so the id is resolved where it is written.
+  const triggerId =
+    (trigger && triggerElements ? getRegisteredTriggerId(triggerElements, trigger) : undefined) ??
+    trigger?.id ??
+    null;
   // A controlled `triggerId` can move the popup to another trigger without updating the stored id,
   // so the kept id is the one the popup currently resolves.
   let activeTriggerId = activeTriggerIdSelector(state);
@@ -355,6 +365,21 @@ export function createPopupOpenState(
     // popup is effectively closed.
     openedWithoutTrigger: open ? trigger == null : state.openedWithoutTrigger,
   };
+}
+
+/**
+ * Solid-only: the id `element` is registered under in `triggerElements`, if any.
+ */
+function getRegisteredTriggerId(triggerElements: PopupTriggerMap, element: Element) {
+  if (element.id && triggerElements.getById(element.id) === element) {
+    return element.id;
+  }
+  for (const [id, registered] of triggerElements.entries()) {
+    if (registered === element) {
+      return id;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -610,7 +635,13 @@ export abstract class BasePopupStore<
     const commit = () => {
       this.update({
         ...extraState,
-        ...createPopupOpenState(this.state, nextOpen, details.trigger, preventUnmountOnClose),
+        ...createPopupOpenState(
+          this.state,
+          nextOpen,
+          details.trigger,
+          preventUnmountOnClose,
+          this.context.triggerElements,
+        ),
         openChangeReason: details.reason,
       } as Pick<State, keyof State>);
     };

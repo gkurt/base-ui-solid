@@ -15,6 +15,7 @@ import { Menu } from '../../menu';
 import { Popover } from '../../popover';
 import { Select } from '../../select';
 import { Combobox } from '../../combobox';
+import { attribution } from 'solid-js/attribution';
 import { describeConformance } from '../../../test/describeConformance';
 
 async function flushMicrotasks() {
@@ -452,5 +453,59 @@ describe('<Tooltip.Trigger /> composed with another part', () => {
     flush();
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(trigger).toHaveAttribute('data-popup-open');
+  });
+});
+
+// Solid-only: a rendered element can carry an id other than the one the trigger registered under
+// (its own `id`, or a part that replaces the handed `id`). The store records the registered id
+// when the popup opens from that element; matching it from the Root's effect afterwards wrote
+// `activeTriggerId` back into the effect's own input, which Solid's attribution reports
+// (EFFECT_WRITES_OWN_SOURCE, EFFECT_RELAY_TEAR).
+describe('<Tooltip.Trigger /> rendering an element with another id', () => {
+  it.each([
+    [
+      'a native button with its own id',
+      (props: any) => <button {...props} id="custom-button" data-testid="trigger" type="button" />,
+    ],
+    [
+      'a Select.Trigger whose id is replaced',
+      (props: any) => (
+        <Select.Root>
+          <Select.Trigger {...props} id={undefined} data-testid="trigger">
+            x
+          </Select.Trigger>
+        </Select.Root>
+      ),
+    ],
+  ])('records the registered trigger id when opened from %s', async (_name, renderTrigger) => {
+    const messages: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...args) => {
+      messages.push(args.map(String).join(' '));
+    });
+    const release = attribution.enable();
+    try {
+      const user = userEvent.setup();
+      render(() => (
+        <Tooltip.Root>
+          <Tooltip.Trigger delay={0} closeDelay={0} render={renderTrigger} />
+          <Tooltip.Portal>
+            <Tooltip.Positioner>
+              <Tooltip.Popup data-testid="popup">Content</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      ));
+      const trigger = screen.getByTestId('trigger');
+
+      await user.hover(trigger);
+      await waitFor(() => {
+        expect(screen.getByTestId('popup')).not.toBe(null);
+      });
+      expect(trigger).toHaveAttribute('data-popup-open');
+    } finally {
+      release();
+      warn.mockRestore();
+    }
+    expect(messages.filter((message) => message.includes('activeTriggerId'))).toEqual([]);
   });
 });
